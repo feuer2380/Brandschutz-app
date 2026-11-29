@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-11-27 11:15';
-var APP_VERSION_TEXT = '27.11. 11:15';
+var APP_VERSION = '2026-11-29 18:50';
+var APP_VERSION_TEXT = '29.11. 18:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -4549,8 +4549,69 @@ function treueKartenVonKunde(kundeId){
 }
 
 // --- Oeffentlicher Punktestand fuers Kundenportal (ohne Namen) ---
+// PIN fuer die Punkte-Abfrage: ohne PIN findet die Kundenseite die Daten nicht (Schluessel = Kartencode + PIN)
+// Freischalt-Code (8 Zeichen): verbindet die Karte mit dem Handy des Kunden, ohne dass er ein Passwort tippen muss
+var TREUE_CODE_ZEICHEN = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function treuePinNeu(){
+  var p = '';
+  for(var i = 0; i < 8; i++){
+    var n = 0;
+    try{ var a = new Uint32Array(1); crypto.getRandomValues(a); n = a[0]; }catch(e){ n = Math.floor(Math.random() * 1000000); }
+    p += TREUE_CODE_ZEICHEN.charAt(n % TREUE_CODE_ZEICHEN.length);
+  }
+  return p;
+}
+function treueCodeAnzeige(p){ p = String(p || ''); return p.length === 8 ? p.substring(0, 4) + '-' + p.substring(4) : p; }
+function treueVerbindenUrl(k){
+  var karten = treueKartenVonKunde(k.id).filter(function(c){ return !c.gesperrt; });
+  if(!karten.length) return '';
+  return treueKarteUrl(karten[0].code) + '&s=' + treuePinVon(k);
+}
+function treueQrDataUrl(text, px){
+  try{
+    var tmp = document.createElement('div'); tmp.style.position = 'absolute'; tmp.style.left = '-9999px'; document.body.appendChild(tmp);
+    new QRCode(tmp, { text: text, width: px || 400, height: px || 400, correctLevel: QRCode.CorrectLevel.M });
+    var qc = tmp.querySelector('canvas');
+    var url = qc ? qc.toDataURL('image/png') : '';
+    document.body.removeChild(tmp);
+    return url;
+  }catch(e){ return ''; }
+}
+function modalTreueVerbinden(k){
+  var url = treueVerbindenUrl(k);
+  if(!url){ toast('Zuerst eine Treuekarte zuordnen'); return; }
+  treuePortalSync(k);
+  var h = '<div class="modal-head"><h3>&#128241; Handy des Kunden verbinden</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:10px;">Der Kunde scannt diesen Code <b>einmal</b> mit der Kamera seines Handys. Danach zeigt seine Treuekarte auf seinem Handy den Punktestand. Wer die Karte findet und mit einem anderen Handy scannt, sieht nichts.</div>';
+  h += '<div style="text-align:center; background:#fff; padding:10px; border-radius:12px;"><img src="' + treueQrDataUrl(url, 500) + '" style="width:240px; height:240px; image-rendering:pixelated;"></div>';
+  h += '<div style="text-align:center; margin-top:8px;">Freischalt-Code: <b style="font-size:18px; letter-spacing:2px;">' + treueCodeAnzeige(treuePinVon(k)) + '</b></div>';
+  h += '<div class="meta" style="text-align:center; font-size:12px;">Steht auch als QR-Code auf dem Anmeldeformular (für ein neues Handy).</div>';
+  h += '<button class="btn block secondary" id="tvFormular" style="margin-top:14px;">&#128221; Anmeldeformular mit diesem Code drucken</button>';
+  h += '<button class="btn block secondary" id="tvNeu" style="margin-top:8px;">Neuen Freischalt-Code vergeben</button>';
+  h += '<div class="meta" style="font-size:12px;">z.B. wenn die Karte verloren wurde: alle bisher verbundenen Handys sehen dann nichts mehr.</div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('tvFormular').onclick = function(){
+    bsvDruckenOderTeilen(buildTreueAnmeldungHtml(k, k.treueAnmeldung || {}), 'Treue-Anmeldung_' + String(kundeAnzeigeName(k)).replace(/[^A-Za-z0-9\u00c0-\u017f]+/g, '_') + '.pdf');
+  };
+  document.getElementById('tvNeu').onclick = function(){
+    customConfirm('Neuen Freischalt-Code vergeben? Alle bisher verbundenen Handys werden getrennt.', function(){
+      k.treuePinAlt = k.treuePin; k.treuePin = treuePinNeu();
+      dbPut('kunden', k, function(){ treuePortalSync(k, true); modalTreueVerbinden(k); });
+    });
+  };
+}
+function treuePinVon(k){
+  if(!k) return '';
+  if(!k.treuePin || String(k.treuePin).length < 8){
+    k.treuePin = treuePinNeu();
+    try{ dbPut('kunden', k, function(){}); }catch(e){}
+  }
+  return k.treuePin;
+}
 function treuePortalSync(k, melden){
   if(!k || !db) return;
+  var pin = treuePinVon(k);
   var karten = treueKartenVonKunde(k.id);
   if(!karten.length){ if(melden) toast('Diesem Kunden ist noch keine Treuekarte zugeordnet'); return; }
   var buch = (k.treueBuchungen || []).slice().sort(function(a, b){ return String(b.d).localeCompare(String(a.d)); }).slice(0, 15)
@@ -4561,7 +4622,10 @@ function treuePortalSync(k, melden){
   var tkAk = treueAktion();
   daten.aktion = (tkAk && tkAk.aktiv && tkAk.bis >= treueTagKey(new Date())) ? { name: tkAk.name, von: tkAk.von, bis: tkAk.bis, faktor: tkAk.faktor, startBonus: tkAk.startBonus, geschenkBonus: tkAk.geschenkBonus } : null;
   karten.forEach(function(kt){
-    portalSchluessel('treue-' + kt.code, function(key, fehler){
+    // alte Daten ohne PIN entfernen (damals reichte der QR-Code allein)
+    portalSchluessel('treue-' + kt.code, function(altKey){ if(altKey) db.collection(PORTAL_STORE).doc(altKey).collection('geraete').doc('treue').delete().catch(function(){}); });
+    if(k.treuePinAlt && k.treuePinAlt !== pin) portalSchluessel('treue-' + kt.code + '-' + k.treuePinAlt, function(altKey2){ if(altKey2) db.collection(PORTAL_STORE).doc(altKey2).collection('geraete').doc('treue').delete().catch(function(){}); });
+    portalSchluessel('treue-' + kt.code + '-' + pin, function(key, fehler){
       if(fehler || !key){ toast('Kundenportal: Verschl\u00fcsselung auf diesem Ger\u00e4t nicht m\u00f6glich'); return; }
       var ref = db.collection(PORTAL_STORE).doc(key).collection('geraete').doc('treue');
       if(kt.gesperrt || !treueAktiv(k)) ref.delete().catch(function(){});
@@ -4780,12 +4844,14 @@ function modalTreueKunde(kundeId, kAlt){
     });
   }
   var tkKarten = treueKartenVonKunde(k.id);
+  if(tkKarten.length) html += '<button type="button" class="btn small" id="tkVerbinden2" style="margin-top:14px; background:#1565c0;">&#128241; Handy des Kunden verbinden</button>';
   html += '<div class="meta" style="margin-top:14px;">' + (tkKarten.length ? 'Karten: ' + tkKarten.map(function(c){ return 'Nr. ' + c.nr + (c.gesperrt ? ' (gesperrt)' : ''); }).join(', ') : 'Noch keine Karte zugeordnet') + '</div>';
   html += '<button type="button" class="btn block secondary" id="tkPortal" style="margin-top:8px;">Kundenportal jetzt aktualisieren</button>';
   html += '<button type="button" class="btn block secondary" id="tkZumKunden" style="margin-top:8px;">Zur Kundenkartei</button>';
   openModal(html);
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('tkPortal').onclick = function(){ treuePortalSync(k, true); };
+  var tkV2 = document.getElementById('tkVerbinden2'); if(tkV2) tkV2.onclick = function(){ modalTreueVerbinden(k); };
   var tkW = document.getElementById('tkWillkommen');
   if(tkW) tkW.onclick = function(){
     treueBuchen(k, TREUE_ERSTANMELDUNG_BONUS, 'Willkommensbonus Erstanmeldung', 'erstanmeldung', function(){ toast('+' + TREUE_ERSTANMELDUNG_BONUS + ' Willkommensbonus'); modalTreueKunde(k.id, k); });
@@ -4956,6 +5022,7 @@ function treueKundenKarteHtml(k){
   } else {
     h += '<div class="meta" style="margin-top:6px; color:#1e8449;"><b>Alle Prämien erreichbar!</b></div>';
   }
+  if(karten.length) h += '<div style="margin-top:8px; padding:8px 10px; border-radius:10px; background:#fff4e5; border:1px solid #f0c98a;"><button type="button" class="btn small" id="tkVerbinden" style="background:#1565c0;">&#128241; Handy des Kunden verbinden</button><div class="meta" style="font-size:12px; margin-top:4px;">Den Punktestand sieht nur ein Handy, das einmal verbunden wurde. Wer die Karte findet, sieht nichts.</div></div>';
   h += '<div class="meta" style="margin-top:6px;">' + (karten.length ? 'Karten: ' + karten.map(function(c){ return 'Nr. ' + c.nr + (c.gesperrt ? ' (gesperrt)' : ''); }).join(', ') : 'Noch keine Karte ausgegeben') + '</div>';
   h += '<div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">';
   h += '<button type="button" class="btn small" id="tkOeffnen">Punkte buchen / Prämien</button>';
@@ -4972,6 +5039,8 @@ function bindTreueKunde(){
   var o = document.getElementById('tkOeffnen'); if(o) o.onclick = function(){ modalTreueKunde(k.id, k); };
   var rk = document.getElementById('tkRueck'); if(rk) rk.onclick = function(){ modalRueckseiten(1); };
   var an = document.getElementById('tkAnmeldung'); if(an) an.onclick = function(){ modalTreueAnmeldung(k.id); };
+  var tv = document.getElementById('tkVerbinden'); if(tv) tv.onclick = function(){ modalTreueVerbinden(k); };
+
   var d = document.getElementById('tkKarteDruck');
   if(d) d.onclick = function(){
     customConfirm('Neue Treuekarte für ' + kundeAnzeigeName(k) + ' anlegen und drucken?', function(){
@@ -5049,6 +5118,8 @@ function buildTreueAnmeldungHtml(k, a){
   h += '</table>';
   h += '<div style="font-weight:800; font-size:13px; margin:12px 0 4px;">Vom Betrieb auszufüllen</div><table style="width:100%; border-collapse:collapse;">';
   h += '<tr><td style="' + tl + '">Kartennummer</td><td style="' + td + '">' + (karten.length ? 'Nr. ' + karten.map(function(c){ return c.nr; }).join(', ') : '') + '</td><td style="' + tl + '">Kundennummer</td><td style="' + td + '">' + e(k && k.kundennummer) + '</td></tr>';
+  var vUrl = k ? treueVerbindenUrl(k) : '';
+  if(vUrl) h += '<tr><td style="' + tl + '">Handy freischalten</td><td style="' + td + '" colspan="3"><div style="display:flex; gap:10px; align-items:center;"><img src="' + treueQrDataUrl(vUrl, 300) + '" style="width:26mm; height:26mm;"><span style="font-size:10.5px; line-height:1.4;">Diesen QR-Code <b>einmal</b> mit Ihrem Handy scannen. Danach zeigt Ihre Treuekarte auf diesem Handy Ihren Punktestand. Auf anderen Handys bleibt er verborgen. Bitte gut aufbewahren.<br>Freischalt-Code: <b>' + treueCodeAnzeige(treuePinVon(k)) + '</b></span></div></td></tr>';
   h += '<tr><td style="' + tl + '">Ausgegeben am</td><td style="' + td + '">' + (a.datum ? fmtDate(a.datum) : '') + '</td><td style="' + tl + '">Willkommensbonus gebucht</td><td style="' + td + '">' + box(!!a.bonus) + 'ja</td></tr>';
   h += '</table>';
   h += '<div style="display:flex; gap:16px; margin-top:12px;"><div style="flex:1;"><div style="font-weight:800; font-size:13px; margin-bottom:4px;">Prämien</div><table style="width:100%; border-collapse:collapse;">';

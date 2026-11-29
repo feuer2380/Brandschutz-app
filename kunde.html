@@ -510,11 +510,71 @@ function startTreue(code){
   try{
     firebase.initializeApp(FIREBASE_CONFIG);
   }catch(e){}
-  berechneSchluessel('treue-' + code, function(schluessel){
+  var gemerkt = '';
+  // Freischalt-Link (QR aus dem Geschaeft / vom Anmeldeformular): Code merken und aus der Adresse entfernen
+  var neuS = '';
+  try{ neuS = String(new URLSearchParams(location.search).get('s') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }catch(e){}
+  if(neuS){
+    try{ localStorage.setItem('treuePin_' + code, neuS); }catch(e){}
+    try{ history.replaceState(null, '', location.pathname + '?karte=' + encodeURIComponent(code)); }catch(e){}
+    treueMitPin(code, neuS, false, true);
+    return;
+  }
+  try{ gemerkt = localStorage.getItem('treuePin_' + code) || ''; }catch(e){}
+  if(gemerkt) treueMitPin(code, gemerkt, true);
+  else treuePinFragen(code, '');
+}
+// Ohne PIN gibt es keine Daten: der Speicherort ergibt sich aus Kartencode + PIN
+function treuePinFragen(code, meldung){
+  var h = '<div class="card" style="text-align:center;">';
+  h += '<div style="font-size:40px;">&#128274;</div>';
+  h += '<h2 style="margin:6px 0 4px;">Karte nicht freigeschaltet</h2>';
+  h += '<div style="color:#6b6157; font-size:14px; margin-bottom:12px;">Diese Treuekarte ist auf diesem Handy noch nicht freigeschaltet. Der Punktestand ist nur auf dem Handy des Karteninhabers sichtbar.</div>';
+  if(meldung) h += '<div style="color:#b3261e; font-weight:700; margin-bottom:10px;">' + escapeHtml(meldung) + '</div>';
+  h += '<div style="text-align:left; font-size:14px; line-height:1.5; background:#f6f1ea; border-radius:10px; padding:10px 12px;"><b>Ihre Karte?</b> Scannen Sie einmal den <b>QR-Code auf Ihrem Anmeldeformular</b> oder lassen Sie ihn sich bei uns zeigen. Danach funktioniert die Karte auf Ihrem Handy.</div>';
+  h += '<details style="margin-top:12px; text-align:left;"><summary style="color:#6b6157; font-size:13px; cursor:pointer;">Freischalt-Code eintippen</summary>';
+  h += '<input id="pinFeld" type="text" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX" style="margin-top:8px; font-size:22px; letter-spacing:4px; text-align:center; width:100%; box-sizing:border-box; padding:10px; border:2px solid #d9d1c4; border-radius:12px;">';
+  h += '<button id="pinOk" style="margin-top:10px; width:100%; padding:12px; font-size:16px; font-weight:700; border:none; border-radius:12px; background:#c23f12; color:#fff;">Freischalten</button></details>';
+  h += '<div style="color:#8a8070; font-size:12px; margin-top:12px;">Fragen? 0676 / 305 83 98</div>';
+  h += '</div>';
+  document.getElementById('inhalt').innerHTML = h;
+  var f = document.getElementById('pinFeld');
+  document.getElementById('pinOk').onclick = function(){
+    var p = String(f.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if(p.length !== 8){ treuePinFragen(code, 'Der Freischalt-Code hat 8 Zeichen.'); return; }
+    document.getElementById('pinOk').disabled = true;
+    treueMitPin(code, p, false, true);
+  };
+}
+var treueFehlversuche = 0;
+function treueMitPin(code, pin, ausSpeicher, merken){
+  document.getElementById('inhalt').innerHTML = '<div class="zustand">L&auml;dt&hellip;</div>';
+  berechneSchluessel('treue-' + code + '-' + pin, function(schluessel){
     if(!schluessel){ zeigeFehler('Ihr Browser unterstützt diese Seite leider nicht.'); return; }
     firebase.firestore().collection('portal').doc(schluessel).collection('geraete').doc('treue').get().then(function(doc){
-      if(!doc.exists || !doc.data().aktiv){ zeigeFehler('Diese Treuekarte ist noch nicht aktiviert. Bitte bei Ihrem nächsten Besuch vorzeigen.'); return; }
+      if(!doc.exists || !doc.data().aktiv){
+        try{ localStorage.removeItem('treuePin_' + code); }catch(e){}
+        treueFehlversuche++;
+        var warte = treueFehlversuche >= 3 ? 30 : 0;
+        if(warte){
+          document.getElementById('inhalt').innerHTML = '<div class="zustand">Zu viele falsche Eingaben. Bitte ' + warte + ' Sekunden warten&hellip;</div>';
+          setTimeout(function(){ treuePinFragen(code, 'Code falsch oder Karte noch nicht aktiviert.'); }, warte * 1000);
+          return;
+        }
+        treuePinFragen(code, ausSpeicher ? 'Die Freischaltung ist nicht mehr gültig. Bitte neu freischalten.' : 'Code falsch oder Karte noch nicht aktiviert.');
+        return;
+      }
+      treueFehlversuche = 0;
+      if(merken || ausSpeicher){ try{ localStorage.setItem('treuePin_' + code, pin); }catch(e){} }
       zeigeTreue(doc.data());
+      var ab = document.createElement('div');
+      ab.style.cssText = 'text-align:center; margin:14px 0 4px;';
+      ab.innerHTML = '<button id="pinAbmelden" style="background:none; border:1px solid #d9d1c4; border-radius:10px; padding:8px 14px; color:#6b6157; font-size:13px;">&#128274; Karte auf diesem Handy trennen</button>';
+      document.getElementById('inhalt').appendChild(ab);
+      document.getElementById('pinAbmelden').onclick = function(){
+        try{ localStorage.removeItem('treuePin_' + code); }catch(e){}
+        treuePinFragen(code, '');
+      };
     }).catch(function(err){
       console.error(err);
       zeigeFehler('Die Daten konnten nicht geladen werden. Bitte Internetverbindung prüfen und Seite neu laden.');
