@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-01 15:25';
-var APP_VERSION_TEXT = '01.12. 15:25';
+var APP_VERSION = '2026-12-01 16:05';
+var APP_VERSION_TEXT = '01.12. 16:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -5401,7 +5401,9 @@ function schnellUebersichtHtml(){
     return '<div style="display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line);">' +
       '<span style="flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:' + farbe + '; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">' + (mangel ? '&#9881;' : '&#10003;') + '</span>' +
       '<span style="flex:1; min-width:0; font-size:14px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + (mangel ? ' <span style="color:#c98a1c; font-weight:700;">&ndash; Reparatur</span>' : '') + '</span>' +
-      '<button type="button" class="btn small schnellMangelBtn" data-gid="' + g.id + '" style="flex:0 0 auto; margin:0;' + (mangel ? ' background:#c98a1c; color:#fff; border-color:#c98a1c;' : ' background:transparent; color:#c98a1c; border-color:#e6c9a3;') + '">' + (mangel ? 'Mangel \u2713' : 'Mangel') + '</button></div>';
+      '<button type="button" class="btn small schnellMangelBtn" data-gid="' + g.id + '" style="flex:0 0 auto; margin:0;' + (mangel ? ' background:#c98a1c; color:#fff; border-color:#c98a1c;' : ' background:transparent; color:#c98a1c; border-color:#e6c9a3;') + '">' + (mangel ? 'Mangel \u2713' : 'Mangel') + '</button>' +
+      (mangel ? '<button type="button" class="btn small schnellFotoBtn" data-gid="' + g.id + '" style="flex:0 0 auto; margin:0;">\ud83d\udcf7' + ((g.mangelFotos && g.mangelFotos.length) ? ' ' + g.mangelFotos.length : '') + '</button>' : '') +
+      '</div>' + (mangel ? fotoThumbsHtml(g) : '');
   };
   var h = '<div class="card" style="margin-top:12px;">';
   h += '<div class="section-title">Diese Runde &ndash; ' + (k ? escapeHtml(kundeAnzeigeName(k)) : '') + '</div>';
@@ -5446,6 +5448,10 @@ function bindScan(){
       render();
     };
   });
+  document.querySelectorAll('.schnellFotoBtn').forEach(function(b){
+    b.onclick = function(){ fotoAnGeraet(b.getAttribute('data-gid'), function(){ render(); }); };
+  });
+  fotoThumbsBinden();
 }
 
 var miniScannerInstance = null;
@@ -5603,6 +5609,78 @@ function scanPiep(erfolg){
     }
   }catch(e){}
   try{ if(navigator.vibrate) navigator.vibrate(erfolg ? 60 : [40, 60, 40]); }catch(e){}
+}
+// ---------- Mangel-Fotos (klein gerechnet, im getrennten "dateien"-Bereich, nur bei Bedarf geladen) ----------
+function fotoKomprimieren(file, cb){
+  var reader = new FileReader();
+  reader.onload = function(ev){
+    var img = new Image();
+    img.onload = function(){
+      var maxK = 1000;
+      var w = img.width, h = img.height;
+      if(w > h){ if(w > maxK){ h = Math.round(h * maxK / w); w = maxK; } }
+      else { if(h > maxK){ w = Math.round(w * maxK / h); h = maxK; } }
+      var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      try{ cb(cv.toDataURL('image/jpeg', 0.5)); }catch(e){ cb(null); }
+    };
+    img.onerror = function(){ cb(null); };
+    img.src = ev.target.result;
+  };
+  reader.onerror = function(){ cb(null); };
+  reader.readAsDataURL(file);
+}
+// Foto aufnehmen und an ein Geraet haengen. Bytes kommen in den "dateien"-Store,
+// im Geraet steht nur ein kleiner Verweis -> normaler Abgleich bleibt schlank.
+function fotoAnGeraet(geraetId, cb){
+  var g = geraetById(geraetId);
+  if(!g){ if(cb) cb(); return; }
+  var inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
+  inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.onchange = function(){
+    var file = inp.files && inp.files[0];
+    if(inp.parentNode) inp.parentNode.removeChild(inp);
+    if(!file){ if(cb) cb(); return; }
+    toast('Foto wird verarbeitet...');
+    fotoKomprimieren(file, function(dataURL){
+      if(!dataURL){ toast('Foto konnte nicht verarbeitet werden'); if(cb) cb(); return; }
+      var fotoId = uid();
+      var did = 'foto_' + fotoId;
+      var von = (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || 'Mitarbeiter'));
+      var am = new Date().toISOString();
+      try{ dateiSpeicher[did] = dataURL; }catch(eC){}
+      try{ db.collection(DATEIEN_STORE).doc(did).set({ id: did, dataUrl: dataURL }).catch(function(err){ console.error('Foto speichern', err); }); }catch(e){ console.error(e); }
+      if(!g.mangelFotos) g.mangelFotos = [];
+      g.mangelFotos.push({ id: fotoId, dateiId: did, am: am, von: von });
+      dbPut('geraete', g, function(){ toast('Foto gespeichert'); if(cb) cb(); });
+    });
+  };
+  inp.click();
+}
+function fotoThumbsHtml(g){
+  if(!g || !g.mangelFotos || !g.mangelFotos.length) return '';
+  var h = '<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">';
+  g.mangelFotos.forEach(function(f){
+    h += '<img class="mangelFotoThumb" data-dateiid="' + escapeHtml(f.dateiId || ('foto_' + f.id)) + '" style="width:72px; height:72px; object-fit:cover; border-radius:8px; cursor:pointer; background:#2c231f;">';
+  });
+  h += '</div>';
+  return h;
+}
+function fotoThumbsBinden(){
+  document.querySelectorAll('.mangelFotoThumb').forEach(function(im){
+    var did = im.getAttribute('data-dateiid');
+    dateiLaden({ dateiId: did }, function(src){ if(src){ im.src = src; } });
+    im.onclick = function(){
+      if(!im.src || im.src.indexOf('data:') < 0) return;
+      var ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,.9); z-index:10000; display:flex; align-items:center; justify-content:center;';
+      ov.innerHTML = '<img src="' + im.src + '" style="max-width:96%; max-height:96%; border-radius:8px;">';
+      ov.onclick = function(){ if(ov.parentNode) ov.parentNode.removeChild(ov); };
+      document.body.appendChild(ov);
+    };
+  });
 }
 function schnellScanSetzen(an){
   state.schnellScan = !!an;
@@ -5874,6 +5952,13 @@ function renderGeraetCheck(geraetId){
   }
   if(!g.ausgeschieden && g.kategorie !== 'Brandschutzbegehung' && !istPerchtlZisch){
     html += '<button type="button" class="btn block" id="btnSchnellOk" style="background:var(--ok); margin-top:12px;">&#10003; Schnell bestätigen (In Ordnung, ohne Unterschrift)</button>';
+  }
+  if(!g.ausgeschieden){
+    html += '<div style="margin-top:12px; border-top:1px solid var(--line); padding-top:10px;">';
+    html += '<button type="button" class="btn block secondary" id="btnMangelFoto">\ud83d\udcf7 Foto zum Mangel aufnehmen' + ((g.mangelFotos && g.mangelFotos.length) ? ' (' + g.mangelFotos.length + ')' : '') + '</button>';
+    html += '<div class="meta" style="margin-top:4px;">Nur für die App als Nachweis. Kommt nicht auf den Prüfbericht.</div>';
+    html += fotoThumbsHtml(g);
+    html += '</div>';
   }
   html += '</div>';
 
@@ -20297,6 +20382,9 @@ function bindDynamic(){
   if(btnOk) btnOk.onclick = function(){ checkAbschliessen(state.activeGeraetId, 'in_ordnung'); };
   var btnSchnellOk = document.getElementById('btnSchnellOk');
   if(btnSchnellOk) btnSchnellOk.onclick = function(){ checkAbschliessen(state.activeGeraetId, 'in_ordnung'); };
+  var btnMangelFoto = document.getElementById('btnMangelFoto');
+  if(btnMangelFoto) btnMangelFoto.onclick = function(){ fotoAnGeraet(state.activeGeraetId, function(){ render(); }); };
+  fotoThumbsBinden();
   var btnAbgefuellt = document.getElementById('btnAbgefuellt');
   if(btnAbgefuellt) btnAbgefuellt.onclick = function(){ checkAbgefuellt(state.activeGeraetId); };
   var btnAngeschlossen = document.getElementById('btnAngeschlossen');
