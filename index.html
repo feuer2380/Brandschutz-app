@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-01 16:05';
-var APP_VERSION_TEXT = '01.12. 16:05';
+var APP_VERSION = '2026-12-01 19:40';
+var APP_VERSION_TEXT = '01.12. 19:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16466,6 +16466,36 @@ function datensicherungSchreiben(dateien, pdfSoll, pdfFehler){
   sicherungHerunterladen(blob, name);
   fertig();
 }
+// PC (Windows/Mac) statt Handy/Tablet: dort kein Teilen-Fenster, sondern Datei speichern + Mail-Programm
+function istPcGeraet(){
+  var ua = navigator.userAgent || '';
+  if(/iPhone|iPad|iPod|Android|Mobile/i.test(ua)) return false;
+  if(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return false; // iPad meldet sich als Mac
+  return true;
+}
+function pcMailMitPdf(blob, dateiname, an, betreff, text){
+  sicherungHerunterladen(blob, dateiname);
+  var mailto = 'mailto:' + encodeURIComponent(an || '') + '?subject=' + encodeURIComponent(betreff || '') + '&body=' + encodeURIComponent(text || '');
+  var h = '<div class="modal-head"><h3>&#9993; Per E-Mail senden</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div style="padding:10px 12px; border-radius:10px; background:#e4f2e8; color:#1e7b34; font-weight:700;">&#10003; PDF gespeichert: ' + escapeHtml(dateiname) + '</div>';
+  h += '<div class="meta" style="margin-top:6px;">Liegt im Ordner <b>Downloads</b>.</div>';
+  h += '<ol style="margin:12px 0 0 18px; padding:0; line-height:1.6;"><li>Auf <b>E-Mail öffnen</b> klicken &ndash; Empfänger und Betreff sind schon ausgefüllt.</li><li>Im Mail-Fenster die PDF aus <b>Downloads</b> anhängen (Büroklammer oder hineinziehen).</li><li>Senden.</li></ol>';
+  h += '<a class="btn block" href="' + mailto + '" style="margin-top:14px; text-align:center; text-decoration:none; display:block;">&#9993; E-Mail öffnen</a>';
+  h += '<div class="meta" style="margin-top:10px;">Oder im Webmail selbst schreiben:</div>';
+  h += '<div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">';
+  if(an) h += '<button type="button" class="btn small secondary" id="pmAn">Adresse kopieren</button>';
+  h += '<button type="button" class="btn small secondary" id="pmBetreff">Betreff kopieren</button></div>';
+  if(an) h += '<div class="meta" style="margin-top:6px;">An: <b>' + escapeHtml(an) + '</b></div>';
+  else h += '<div class="meta" style="margin-top:6px; color:#c23f12;">Beim Kunden ist keine E-Mail-Adresse eingetragen.</div>';
+  h += '<div class="meta">Betreff: <b>' + escapeHtml(betreff || '') + '</b></div>';
+  h += '<button type="button" class="btn block secondary" id="pmNochmal" style="margin-top:12px;">PDF nochmal speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  var kop = function(t, m){ try{ navigator.clipboard.writeText(t); toast(m); }catch(e){ toast(t); } };
+  var e1 = document.getElementById('pmAn'); if(e1) e1.onclick = function(){ kop(an, 'Adresse kopiert'); };
+  document.getElementById('pmBetreff').onclick = function(){ kop(betreff, 'Betreff kopiert'); };
+  document.getElementById('pmNochmal').onclick = function(){ sicherungHerunterladen(blob, dateiname); };
+}
 function sicherungHerunterladen(blob, name){
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
@@ -18468,13 +18498,26 @@ function modalTagesberichtAnsicht(tbId){
     pa.innerHTML = buildTagesberichtDruckHtml(tb, k, qrIdDruck);
     tbQrEinfuegen(qrIdDruck, k);
     var dn = 'Tagesbericht_' + String(k ? k.name : 'Kunde').replace(/[^A-Za-z0-9ÄÖÜäöüß]+/g, '_').substring(0, 40) + '_' + String(tb.datum || '').substring(0, 10) + '.pdf';
+    var zurueck = function(){ btn.disabled = false; btn.innerHTML = '&#9993; An Kunden senden (PDF)'; };
+    if(istPcGeraet()){
+      // Am PC: PDF speichern + E-Mail-Fenster mit Empfaenger/Betreff oeffnen (kein Windows-Teilen-Fenster)
+      setTimeout(function(){
+        window.__bsvPdfErzwingen = true;
+        window.__bsvPdfBlobZiel = function(blob, fehler){
+          zurueck();
+          if(!blob){ toast('PDF konnte nicht erstellt werden'); return; }
+          var betreff = 'Tagesbericht ' + (tb.datum ? fmtDate(tb.datum) : '') + ' - ' + (k ? k.name : '');
+          var text = 'Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie den Tagesbericht vom ' + (tb.datum ? fmtDate(tb.datum) : '') + '.\n\nMit freundlichen Grüßen\nWolfgang Janiba Brandschutztechnik GmbH\nTel. 0676 / 305 83 98';
+          pcMailMitPdf(blob, dn, k ? k.email : '', betreff, text);
+        };
+        bsvDruckenOderTeilen(null, dn, function(){});
+      }, 300);
+      return;
+    }
     if(k && k.email){ try{ navigator.clipboard.writeText(k.email); toast('E-Mail-Adresse kopiert'); }catch(eC){} }
     setTimeout(function(){
       window.__bsvPdfErzwingen = true;
-      bsvDruckenOderTeilen(null, dn, function(){
-        btn.disabled = false;
-        btn.innerHTML = '&#9993; An Kunden senden (PDF)';
-      });
+      bsvDruckenOderTeilen(null, dn, zurueck);
     }, 300);
   };
   document.getElementById('druckBtnTb').onclick = function(){
