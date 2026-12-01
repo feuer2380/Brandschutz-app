@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-01 15:10';
-var APP_VERSION_TEXT = '01.12. 15:10';
+var APP_VERSION = '2026-12-01 15:25';
+var APP_VERSION_TEXT = '01.12. 15:25';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1209,6 +1209,7 @@ var state = {
   rolle: null,
   schnellScan: (function(){ try{ return localStorage.getItem('bsvSchnellScan') === '1'; }catch(e){ return false; } })(),
   schnellListe: [],
+  schnellMangel: {},
   schnellKundeId: null,
   kunden: [],
   geraete: [],
@@ -5389,18 +5390,26 @@ function schnellUebersichtHtml(){
   // offene Geraete desselben Kunden, die schnell-faehig und noch nicht gescannt sind
   var offen = state.geraete.filter(function(g){ return g.kundeId === state.schnellKundeId && geraetSchnellFaehig(g) && state.schnellListe.indexOf(g.id) < 0; });
   offen.sort(geraeteSortierVergleich);
-  var zeile = function(g, ok){
+  var zeileOffen = function(g){
     return '<div style="display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line);">' +
-      '<span style="flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:' + (ok ? 'var(--ok)' : '#c98a1c') + '; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">' + (ok ? '&#10003;' : '&#8226;') + '</span>' +
+      '<span style="flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:#c98a1c; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">&#8226;</span>' +
       '<span style="flex:1; min-width:0; font-size:14px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</span></div>';
+  };
+  var zeileGescannt = function(g){
+    var mangel = !!state.schnellMangel[g.id];
+    var farbe = mangel ? '#c98a1c' : 'var(--ok)';
+    return '<div style="display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line);">' +
+      '<span style="flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:' + farbe + '; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">' + (mangel ? '&#9881;' : '&#10003;') + '</span>' +
+      '<span style="flex:1; min-width:0; font-size:14px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + (mangel ? ' <span style="color:#c98a1c; font-weight:700;">&ndash; Reparatur</span>' : '') + '</span>' +
+      '<button type="button" class="btn small schnellMangelBtn" data-gid="' + g.id + '" style="flex:0 0 auto; margin:0;' + (mangel ? ' background:#c98a1c; color:#fff; border-color:#c98a1c;' : ' background:transparent; color:#c98a1c; border-color:#e6c9a3;') + '">' + (mangel ? 'Mangel \u2713' : 'Mangel') + '</button></div>';
   };
   var h = '<div class="card" style="margin-top:12px;">';
   h += '<div class="section-title">Diese Runde &ndash; ' + (k ? escapeHtml(kundeAnzeigeName(k)) : '') + '</div>';
   h += '<div style="margin-top:4px; font-weight:800; color:var(--ok);">&#10003; Gescannt (' + gescannt.length + ')</div>';
-  gescannt.forEach(function(g){ h += zeile(g, true); });
+  gescannt.forEach(function(g){ h += zeileGescannt(g); });
   if(offen.length){
     h += '<div style="margin-top:12px; font-weight:800; color:#c98a1c;">Noch offen (' + offen.length + ')</div>';
-    offen.forEach(function(g){ h += zeile(g, false); });
+    offen.forEach(function(g){ h += zeileOffen(g); });
   } else {
     h += '<div style="margin-top:12px; font-weight:800; color:var(--ok);">Alle Löscher dieses Kunden gescannt &#127881;</div>';
   }
@@ -5426,9 +5435,17 @@ function bindScan(){
   };
   var sl = document.getElementById('schnellLeeren');
   if(sl) sl.onclick = function(){
-    state.schnellListe = []; state.schnellKundeId = null;
+    state.schnellListe = []; state.schnellKundeId = null; state.schnellMangel = {};
     render();
   };
+  document.querySelectorAll('.schnellMangelBtn').forEach(function(b){
+    b.onclick = function(){
+      var gid = b.getAttribute('data-gid');
+      if(state.schnellMangel[gid]) delete state.schnellMangel[gid]; else state.schnellMangel[gid] = true;
+      try{ if(navigator.vibrate) navigator.vibrate(30); }catch(e){}
+      render();
+    };
+  });
 }
 
 var miniScannerInstance = null;
@@ -5569,6 +5586,24 @@ function geraetSchnellFaehig(g){
   if(istFuellKategorie(kat)) return false;
   return true;
 }
+var scanAudioCtx = null;
+function scanPiep(erfolg){
+  try{
+    if(!scanAudioCtx){ var AC = window.AudioContext || window.webkitAudioContext; if(AC) scanAudioCtx = new AC(); }
+    if(scanAudioCtx){
+      if(scanAudioCtx.state === 'suspended'){ try{ scanAudioCtx.resume(); }catch(e){} }
+      var osc = scanAudioCtx.createOscillator(), gain = scanAudioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = erfolg ? 880 : 300;
+      gain.gain.setValueAtTime(0.0001, scanAudioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.25, scanAudioCtx.currentTime + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, scanAudioCtx.currentTime + (erfolg ? 0.14 : 0.3));
+      osc.connect(gain); gain.connect(scanAudioCtx.destination);
+      osc.start(); osc.stop(scanAudioCtx.currentTime + (erfolg ? 0.15 : 0.32));
+    }
+  }catch(e){}
+  try{ if(navigator.vibrate) navigator.vibrate(erfolg ? 60 : [40, 60, 40]); }catch(e){}
+}
 function schnellScanSetzen(an){
   state.schnellScan = !!an;
   try{ localStorage.setItem('bsvSchnellScan', an ? '1' : '0'); }catch(e){}
@@ -5593,12 +5628,14 @@ function schnellErfassen(g){
     return;
   }
   if(state.schnellListe.indexOf(g.id) > -1){
+    scanPiep(false);
     toast('Nr. ' + geraeteNummerWert(g) + ' war schon dabei');
     render();
     return;
   }
   state.schnellKundeId = g.kundeId;
   state.schnellListe.push(g.id);
+  scanPiep(true);
   toast('\u2713 Nr. ' + geraeteNummerWert(g) + ' erfasst · ' + state.schnellListe.length + ' gesamt');
   render();
 }
@@ -17385,6 +17422,7 @@ function modalSammelbericht(kundeId, nurIds){
 
   var auswahl = {};
   geraeteSortiert.forEach(function(g){
+    if(state.schnellMangel && state.schnellMangel[g.id]){ auswahl[g.id] = 'reparatur'; return; }
     var letzte = letztePruefungFuerGeraet(g.id);
     if(letzte && letzte.ergebnis === 'Reparatur nötig') auswahl[g.id] = 'reparatur';
     else if(letzte && letzte.ergebnis === 'Ausgeschieden') auswahl[g.id] = 'ausscheiden';
@@ -17632,7 +17670,7 @@ function modalSammelbericht(kundeId, nurIds){
         function speichereNaechstenBericht(){
           if(bi >= berichteZuSpeichern.length){
             fertigMarkiert = true;
-            state.schnellListe = []; state.schnellKundeId = null;
+            state.schnellListe = []; state.schnellKundeId = null; state.schnellMangel = {};
             loadAll(function(){ state.tab = 'berichte'; render(); closeModal(); toast(berichteZuSpeichern.length + ' Prüfbericht(e) erstellt'); var kLs = kundeById(kundeId); modalLieferschein(berichteZuSpeichern, kLs); });
             return;
           }
