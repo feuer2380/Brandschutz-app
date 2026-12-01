@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-11-29 18:50';
-var APP_VERSION_TEXT = '29.11. 18:50';
+var APP_VERSION = '2026-12-01 15:10';
+var APP_VERSION_TEXT = '01.12. 15:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1207,6 +1207,9 @@ document.addEventListener('visibilitychange', function(){
 var state = {
   tab: 'dashboard',
   rolle: null,
+  schnellScan: (function(){ try{ return localStorage.getItem('bsvSchnellScan') === '1'; }catch(e){ return false; } })(),
+  schnellListe: [],
+  schnellKundeId: null,
   kunden: [],
   geraete: [],
   pruefungen: [],
@@ -1894,7 +1897,7 @@ function renderInner(){
   if(state.tab === 'infodok') bindInfoDok();
   document.body.classList.toggle('flammenSeite', state.tab === 'infodok');
   document.body.classList.toggle('bgFlammenDunkel', state.tab !== 'infodok');
-  if(state.tab === 'scan') startScanner();
+  if(state.tab === 'scan'){ bindScan(); startScanner(); }
   if(fabEl && m.scrollHeight > m.clientHeight + 30){
     fabEl.classList.add('fab-hidden');
   }
@@ -5369,10 +5372,63 @@ function modalTreueUebersicht(){
 
 function renderScan(){
   var html = '';
+  // Schnell-Scan Schalter
+  html += '<label class="card" style="display:flex; align-items:center; gap:10px; padding:12px 14px; margin-bottom:10px; cursor:pointer;">';
+  html += '<input type="checkbox" id="schnellScanChk" style="width:22px; height:22px;"' + (state.schnellScan ? ' checked' : '') + '>';
+  html += '<div style="flex:1;"><div style="font-weight:800;">Schnell-Scan</div><div class="meta">Mehrere Löscher hintereinander scannen. Jeder gilt als &bdquo;in Ordnung&ldquo;. Gesamtbericht am Schluss.</div></div></label>';
   html += '<div class="card" style="text-align:center; padding:10px;">';
   html += '<div id="reader" style="width:100%; border-radius:8px; overflow:hidden;"></div>';
   html += '</div>';
+  html += schnellUebersichtHtml();
   return html;
+}
+function schnellUebersichtHtml(){
+  if(!state.schnellScan || !state.schnellListe.length) return '';
+  var k = kundeById(state.schnellKundeId);
+  var gescannt = state.schnellListe.map(function(id){ return geraetById(id); }).filter(function(x){ return x; });
+  // offene Geraete desselben Kunden, die schnell-faehig und noch nicht gescannt sind
+  var offen = state.geraete.filter(function(g){ return g.kundeId === state.schnellKundeId && geraetSchnellFaehig(g) && state.schnellListe.indexOf(g.id) < 0; });
+  offen.sort(geraeteSortierVergleich);
+  var zeile = function(g, ok){
+    return '<div style="display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line);">' +
+      '<span style="flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:' + (ok ? 'var(--ok)' : '#c98a1c') + '; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">' + (ok ? '&#10003;' : '&#8226;') + '</span>' +
+      '<span style="flex:1; min-width:0; font-size:14px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</span></div>';
+  };
+  var h = '<div class="card" style="margin-top:12px;">';
+  h += '<div class="section-title">Diese Runde &ndash; ' + (k ? escapeHtml(kundeAnzeigeName(k)) : '') + '</div>';
+  h += '<div style="margin-top:4px; font-weight:800; color:var(--ok);">&#10003; Gescannt (' + gescannt.length + ')</div>';
+  gescannt.forEach(function(g){ h += zeile(g, true); });
+  if(offen.length){
+    h += '<div style="margin-top:12px; font-weight:800; color:#c98a1c;">Noch offen (' + offen.length + ')</div>';
+    offen.forEach(function(g){ h += zeile(g, false); });
+  } else {
+    h += '<div style="margin-top:12px; font-weight:800; color:var(--ok);">Alle Löscher dieses Kunden gescannt &#127881;</div>';
+  }
+  h += '<button type="button" class="btn block" id="schnellBericht" style="margin-top:14px;">Gesamtbericht erstellen (' + gescannt.length + ')</button>';
+  h += '<button type="button" class="btn block secondary" id="schnellLeeren" style="margin-top:8px;">Liste leeren</button>';
+  h += '</div>';
+  return h;
+}
+function bindScan(){
+  var chk = document.getElementById('schnellScanChk');
+  if(chk) chk.onchange = function(){
+    schnellScanSetzen(chk.checked);
+    toast(chk.checked ? 'Schnell-Scan ein' : 'Schnell-Scan aus');
+    render();
+  };
+  var sb = document.getElementById('schnellBericht');
+  if(sb) sb.onclick = function(){
+    if(!state.schnellListe.length){ toast('Noch nichts gescannt'); return; }
+    var ids = state.schnellListe.slice();
+    var kid = state.schnellKundeId;
+    stopScanner();
+    modalSammelbericht(kid, ids);
+  };
+  var sl = document.getElementById('schnellLeeren');
+  if(sl) sl.onclick = function(){
+    state.schnellListe = []; state.schnellKundeId = null;
+    render();
+  };
 }
 
 var miniScannerInstance = null;
@@ -5504,6 +5560,49 @@ function zeigeGeraetAuswahl(matches){
   });
 }
 
+// Schnell-Scan: welche Geraete koennen ohne Einzelseite als "in Ordnung" gesammelt werden
+function geraetSchnellFaehig(g){
+  if(!g || g.ausgeschieden) return false;
+  var kat = (g.kategorie || 'Feuerlöscher').trim();
+  if(kat === 'Brandschutzbegehung') return false;
+  if(kat === 'Perchtl Zisch' || kat === 'CO2-Flaschen') return false;
+  if(istFuellKategorie(kat)) return false;
+  return true;
+}
+function schnellScanSetzen(an){
+  state.schnellScan = !!an;
+  try{ localStorage.setItem('bsvSchnellScan', an ? '1' : '0'); }catch(e){}
+}
+function schnellErfassen(g){
+  // anderer Kunde als die laufende Liste?
+  if(state.schnellListe.length && state.schnellKundeId && g.kundeId !== state.schnellKundeId){
+    stopScanner();
+    var kAlt = kundeById(state.schnellKundeId), kNeu = kundeById(g.kundeId);
+    var hw = '<div class="modal-head"><h3>Anderer Kunde</h3></div>';
+    hw += '<div style="font-size:14px; margin-bottom:16px;">Dieser Löscher gehört zu <b>' + escapeHtml(kNeu ? kundeAnzeigeName(kNeu) : 'einem anderen Kunden') + '</b>. Die laufende Liste ist von <b>' + escapeHtml(kAlt ? kundeAnzeigeName(kAlt) : '') + '</b>.<br><br>Zuerst für den vorigen Kunden den Gesamtbericht erstellen \u2013 oder die Liste verwerfen und mit diesem Löscher neu beginnen?</div>';
+    hw += '<button class="btn block" id="schNeu">Liste verwerfen & neu beginnen</button>';
+    hw += '<button class="btn block secondary" id="schZurueck" style="margin-top:10px;">Zurück zum Scannen</button>';
+    openModal(hw);
+    document.getElementById('schNeu').onclick = function(){
+      closeModal();
+      state.schnellListe = [g.id]; state.schnellKundeId = g.kundeId;
+      toast('Neue Liste · Nr. ' + geraeteNummerWert(g) + ' erfasst');
+      render();
+    };
+    document.getElementById('schZurueck').onclick = function(){ closeModal(); render(); };
+    return;
+  }
+  if(state.schnellListe.indexOf(g.id) > -1){
+    toast('Nr. ' + geraeteNummerWert(g) + ' war schon dabei');
+    render();
+    return;
+  }
+  state.schnellKundeId = g.kundeId;
+  state.schnellListe.push(g.id);
+  toast('\u2713 Nr. ' + geraeteNummerWert(g) + ' erfasst · ' + state.schnellListe.length + ' gesamt');
+  render();
+}
+
 function verarbeiteScan(text){
   stopScanner();
   var id = text.trim();
@@ -5564,6 +5663,7 @@ function verarbeiteScan(text){
       if(params.id){
         var externTreffer = state.geraete.filter(function(x){ return x.externeId === params.id; });
         if(externTreffer.length === 1){
+          if(state.schnellScan && geraetSchnellFaehig(externTreffer[0])){ schnellErfassen(externTreffer[0]); return; }
           state.activeGeraetId = externTreffer[0].id;
           state.checkRueckkehrZuKunde = null;
           state.tab = 'geraetCheck';
@@ -5605,6 +5705,7 @@ function verarbeiteScan(text){
   if(treffer.length > 1){
     var aktiveTreffer = treffer.filter(function(x){ return !x.ausgeschieden; });
     if(aktiveTreffer.length === 1){
+      if(state.schnellScan && geraetSchnellFaehig(aktiveTreffer[0])){ schnellErfassen(aktiveTreffer[0]); return; }
       state.activeGeraetId = aktiveTreffer[0].id;
       state.checkRueckkehrZuKunde = null;
       state.tab = 'geraetCheck';
@@ -5619,6 +5720,7 @@ function verarbeiteScan(text){
     zeigeAusgeschiedenScanDialog(g, id);
     return;
   }
+  if(state.schnellScan && geraetSchnellFaehig(g)){ schnellErfassen(g); return; }
   state.activeGeraetId = g.id;
   state.checkRueckkehrZuKunde = null;
   state.tab = 'geraetCheck';
@@ -17272,10 +17374,11 @@ function buildBegehungsberichtHtml(bericht, k){
 }
 
 
-function modalSammelbericht(kundeId){
+function modalSammelbericht(kundeId, nurIds){
   var k = kundeById(kundeId);
   if(!k) return;
   var geraeteAlle = state.geraete.filter(function(g){ return g.kundeId === kundeId && !g.ausgeschieden; });
+  if(nurIds && nurIds.length){ geraeteAlle = geraeteAlle.filter(function(g){ return nurIds.indexOf(g.id) > -1; }); }
   var geraeteSortiert = geraeteAlle.slice().sort(function(a,b){
     return geraeteSortierVergleich(a, b);
   });
@@ -17529,6 +17632,7 @@ function modalSammelbericht(kundeId){
         function speichereNaechstenBericht(){
           if(bi >= berichteZuSpeichern.length){
             fertigMarkiert = true;
+            state.schnellListe = []; state.schnellKundeId = null;
             loadAll(function(){ state.tab = 'berichte'; render(); closeModal(); toast(berichteZuSpeichern.length + ' Prüfbericht(e) erstellt'); var kLs = kundeById(kundeId); modalLieferschein(berichteZuSpeichern, kLs); });
             return;
           }
