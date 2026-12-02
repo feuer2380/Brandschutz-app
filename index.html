@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-01 19:40';
-var APP_VERSION_TEXT = '01.12. 19:40';
+var APP_VERSION = '2026-12-02 22:00';
+var APP_VERSION_TEXT = '02.12. 22:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1750,8 +1750,28 @@ function statusFuerBaldFaellig(iso){
 }
 
 // ---------- Render Router ----------
+// Einmal je Sitzung: schon gepruefte, aber noch offen stehende Termine abschliessen und fehlende Folgetermine anlegen
+var pruefungenAufgeraeumt = false;
+function pruefungenAufraeumenAuto(){
+  if(pruefungenAufgeraeumt || !(state.rolle === 'chef' || darfStundenVoll()) || !state.geraete || !state.geraete.length || !state.pruefungen) return;
+  pruefungenAufgeraeumt = true;
+  var betroffen = state.geraete.filter(function(g){
+    if(g.ausgeschieden || !g.letztePruefung) return false;
+    var bis = String(g.letztePruefung).substring(0, 10);
+    return state.pruefungen.some(function(p){ return p.geraetId === g.id && !p.erledigt && String(p.datum || '').substring(0, 10) <= bis; });
+  });
+  if(!betroffen.length) return;
+  var i = 0;
+  (function weiter(){
+    if(i >= betroffen.length){ loadAll(function(){ render(); toast(betroffen.length + ' bereits geprüfte Termin(e) abgeschlossen'); }); return; }
+    var g = betroffen[i++];
+    var ok = g.naechstePruefung && String(g.naechstePruefung) > String(g.letztePruefung);
+    if(ok) neuenOffenenTerminAnlegen(g, weiter); else altePruefungenSchliessen(g, weiter);
+  })();
+}
 function render(){
   try { treueUmstellungAuto(); } catch(eU){}
+  try { pruefungenAufraeumenAuto(); } catch(eA){}
   try {
     renderInner();
   } catch(err){
@@ -6875,8 +6895,29 @@ function naechsterTerminBeiAbschluss(g, jetztIso){
   return r;
 }
 
-function neuenOffenenTerminAnlegen(g, cb){
+// Offene Pruefungen, deren Datum schon durch die letzte Pruefung abgedeckt ist (z.B. doppelt angelegt), mit abschliessen
+function altePruefungenSchliessen(g, cb){
+  var bis = String((g && g.letztePruefung) || '').substring(0, 10);
+  if(!bis){ if(cb) cb(); return; }
+  var alt = state.pruefungen.filter(function(p){ return p.geraetId === g.id && !p.erledigt && String(p.datum || '').substring(0, 10) <= bis; });
+  var i = 0;
+  (function weiter(){
+    if(i >= alt.length){ if(cb) cb(); return; }
+    var p = alt[i++];
+    p.erledigt = true;
+    p.erledigtAm = bis + 'T12:00:00';
+    p.erledigtVon = 'automatisch (bereits geprüft am ' + fmtDate(bis) + ')';
+    p.ergebnis = p.ergebnis || 'In Ordnung';
+    p.mitErledigt = true;
+    dbPut('pruefungen', p, weiter);
+  })();
+}
+function neuenOffenenTerminAnlegen(g, cb, altSchonGeschlossen){
   if(!g || !g.naechstePruefung){ if(cb) cb(); return; }
+  if(!altSchonGeschlossen){
+    altePruefungenSchliessen(g, function(){ neuenOffenenTerminAnlegen(g, cb, true); });
+    return;
+  }
   var hatOffene = state.pruefungen.some(function(p){ return p.geraetId === g.id && !p.erledigt; });
   if(hatOffene){ if(cb) cb(); return; }
   var pNeu = { id: uid(), kundeId: g.kundeId, geraetId: g.id, typ: g.typ, datum: g.naechstePruefung, erledigt: false };
