@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-03 22:00';
-var APP_VERSION_TEXT = '03.12. 22:00';
+var APP_VERSION = '2026-12-03 22:30';
+var APP_VERSION_TEXT = '03.12. 22:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -14833,6 +14833,7 @@ function bindAufgaben(){
     b.onclick = function(){
       var id = b.getAttribute('data-aufgtb');
       if(!(state.tagesberichte || []).some(function(x){ return x.id === id; })){ toast('Tagesbericht nicht gefunden'); return; }
+      window.__tbAusUebersicht = false;
       modalTagesberichtAnsicht(id);
     };
   });
@@ -16703,6 +16704,9 @@ function modalMehrMenu(){
     html += '<button type="button" class="btn block secondary" id="mehrTreue" style="justify-content:flex-start; gap:10px; margin-top:8px;">';
     html += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:19px; height:19px; flex-shrink:0;"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>';
     html += 'Treueprogramm (Treuekarten)</button>';
+    html += '<button type="button" class="btn block secondary" id="mehrTagesberichte" style="justify-content:flex-start; gap:10px; margin-top:8px;">';
+    html += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:19px; height:19px; flex-shrink:0;"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg>';
+    html += 'Tagesberichte (alle)</button>';
   }
   html += '<label style="display:flex; align-items:center; gap:10px; margin-top:16px; font-size:15px;"><input type="checkbox" id="mehrQuer" style="width:22px; height:22px;"' + (bsvQuerformat() ? ' checked' : '') + '> Berichte im Querformat drucken</label>';
   if(darfInfoVerwalten()){
@@ -16721,6 +16725,7 @@ function modalMehrMenu(){
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('mehrGeraetAbmelden').onclick = function(){ closeModal(); geraetAbmelden(); };
   if(document.getElementById('mehrTreue')) document.getElementById('mehrTreue').onclick = function(){ closeModal(); setTimeout(modalTreueUebersicht, 50); };
+  if(document.getElementById('mehrTagesberichte')) document.getElementById('mehrTagesberichte').onclick = function(){ closeModal(); setTimeout(function(){ modalTagesberichtUebersicht(); }, 50); };
   if(document.getElementById('mehrSichern')) document.getElementById('mehrSichern').onclick = function(){ closeModal(); datensicherungErstellen(); };
   if(document.getElementById('mehrFluor')) document.getElementById('mehrFluor').onclick = function(){ closeModal(); modalFluorfreiListe(); };
   if(document.getElementById('mehrFluorGesamt')) document.getElementById('mehrFluorGesamt').onclick = function(){ closeModal(); modalFluorGesamt('alle'); };
@@ -18325,6 +18330,7 @@ function buildSammelberichtHtml(sb, k){
 
 // ---------- Tagesbericht ----------
 function modalTagesberichtListe(kundeId){
+  window.__tbAusUebersicht = false;
   var k = kundeById(kundeId);
   if(!k) return;
   var liste = state.tagesberichte.filter(function(t){ return t.kundeId === kundeId; })
@@ -18667,6 +18673,136 @@ function modalTagesberichtAnSekretariat(tb, k){
     });
   };
 }
+// ---------- Uebersicht aller Tagesberichte + Monats-Paket ----------
+function tbRechnungStatus(tb){
+  var a = tb.rechnungAufgabeId ? (state.aufgaben || []).filter(function(x){ return x.id === tb.rechnungAufgabeId; })[0] : null;
+  if(!a) return { t: 'Rechnung offen', f: '#b26a00', bg: 'rgba(230,150,0,0.15)', w: 'offen' };
+  if(a.erledigt) return { t: 'Rechnung erledigt', f: '#1e7b34', bg: 'rgba(30,123,52,0.15)', w: 'erledigt' };
+  return { t: 'beim Sekretariat', f: '#1565c0', bg: 'rgba(21,101,192,0.15)', w: 'sekretariat' };
+}
+function tbMonatText(key){
+  if(key === 'alle') return 'Alle Monate';
+  var t = String(key).split('-');
+  return TREUE_MONATSNAMEN[parseInt(t[1], 10) - 1] + ' ' + t[0];
+}
+function tbMonatSchieben(key, n){
+  if(key === 'alle') key = aufgMonatKey(new Date());
+  var t = key.split('-');
+  return aufgMonatKey(new Date(parseInt(t[0], 10), parseInt(t[1], 10) - 1 + n, 1));
+}
+function tbUebersichtListe(){
+  var f = window.__tbUeb || {};
+  var such = String(f.such || '').toLowerCase().trim();
+  return (state.tagesberichte || []).filter(function(t){
+    if(f.monat && f.monat !== 'alle' && String(t.datum || '').substring(0, 7) !== f.monat) return false;
+    if(f.status && f.status !== 'alle' && tbRechnungStatus(t).w !== f.status) return false;
+    if(such){
+      var k = kundeById(t.kundeId);
+      var heu = [k ? kundeAnzeigeName(k) : '', k ? (k.kundennummer || '') : '', k ? (k.adresse || '') : '', t.techniker || '', t.anlageBereich || '', t.taetigkeitenAuftrag || '', t.durchgefuehrt || '', t.feststellungen || ''].join(' ').toLowerCase();
+      if(heu.indexOf(such) < 0) return false;
+    }
+    return true;
+  }).sort(function(a, b){ return String(b.datum || '').localeCompare(String(a.datum || '')); });
+}
+function modalTagesberichtUebersicht(){
+  if(!window.__tbUeb) window.__tbUeb = { monat: aufgMonatKey(new Date()), such: '', status: 'alle' };
+  window.__tbAusUebersicht = true;
+  var f = window.__tbUeb;
+  var h = '<div class="modal-head"><h3>&#128196; Tagesberichte</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">';
+  h += '<button type="button" class="btn small secondary" id="tbuZur" style="white-space:nowrap;">&#8249;</button>';
+  h += '<div style="flex:1; text-align:center; font-weight:700; font-size:16px;">' + escapeHtml(tbMonatText(f.monat)) + '</div>';
+  h += '<button type="button" class="btn small secondary" id="tbuVor" style="white-space:nowrap;">&#8250;</button>';
+  h += '<button type="button" class="btn small secondary" id="tbuAlle" style="white-space:nowrap;">' + (f.monat === 'alle' ? 'Monat' : 'Alle') + '</button>';
+  h += '</div>';
+  h += '<input type="search" id="tbuSuch" placeholder="Suchen: Kunde, Kd.Nr., Techniker, Text ..." value="' + escapeHtml(f.such || '') + '" style="margin-bottom:8px;">';
+  var stOpt = [['alle', 'Alle'], ['offen', 'Rechnung offen'], ['sekretariat', 'Beim Sekretariat'], ['erledigt', 'Erledigt']];
+  h += '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">';
+  stOpt.forEach(function(o){
+    var akt = (f.status || 'alle') === o[0];
+    h += '<button type="button" class="btn small' + (akt ? '' : ' secondary') + '" data-tbustatus="' + o[0] + '" style="white-space:nowrap;">' + o[1] + '</button>';
+  });
+  h += '</div>';
+  var liste = tbUebersichtListe();
+  h += '<button type="button" class="btn block" id="tbuPaket" style="background:#2f7a4f; border-color:#2f7a4f;"' + (liste.length ? '' : ' disabled') + '>&#128230; Paket als PDF (' + liste.length + ' Bericht' + (liste.length === 1 ? '' : 'e') + ')</button>';
+  h += '<div id="tbuStatus" class="meta" style="text-align:center; margin:4px 0 8px;"></div>';
+  if(!liste.length) h += '<div class="empty">Keine Tagesberichte gefunden</div>';
+  liste.forEach(function(t){
+    var k = kundeById(t.kundeId);
+    var st = tbRechnungStatus(t);
+    var was = String(t.taetigkeitenAuftrag || t.anlageBereich || t.durchgefuehrt || '').split('\n')[0];
+    h += '<div class="card" data-tbuoeffnen="' + escapeHtml(t.id) + '" style="cursor:pointer; padding:10px 12px;">';
+    h += '<div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">';
+    h += '<div style="font-weight:700; min-width:0;">' + escapeHtml(k ? kundeAnzeigeName(k) : 'Kunde gelöscht') + '</div>';
+    h += '<div style="white-space:nowrap; font-weight:700;">' + fmtDate(t.datum) + '</div></div>';
+    h += '<div class="meta">' + (k && k.kundennummer ? 'Kd.Nr. ' + escapeHtml(k.kundennummer) + ' &middot; ' : '') + escapeHtml(t.techniker || '') + '</div>';
+    if(was) h += '<div class="meta" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(was) + '</div>';
+    h += '<div style="margin-top:6px;"><span style="display:inline-block; padding:2px 10px; border-radius:12px; font-size:12px; font-weight:700; color:' + st.f + '; background:' + st.bg + ';">' + st.t + '</span></div>';
+    h += '</div>';
+  });
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ window.__tbAusUebersicht = false; closeModal(); };
+  document.getElementById('tbuZur').onclick = function(){ f.monat = tbMonatSchieben(f.monat, -1); modalTagesberichtUebersicht(); };
+  document.getElementById('tbuVor').onclick = function(){ f.monat = tbMonatSchieben(f.monat, 1); modalTagesberichtUebersicht(); };
+  document.getElementById('tbuAlle').onclick = function(){ f.monat = (f.monat === 'alle') ? aufgMonatKey(new Date()) : 'alle'; modalTagesberichtUebersicht(); };
+  var su = document.getElementById('tbuSuch'), suT = null;
+  su.oninput = function(){
+    clearTimeout(suT);
+    suT = setTimeout(function(){ f.such = su.value; modalTagesberichtUebersicht(); var n = document.getElementById('tbuSuch'); if(n){ n.focus(); try{ n.setSelectionRange(n.value.length, n.value.length); }catch(e){} } }, 500);
+  };
+  document.querySelectorAll('[data-tbustatus]').forEach(function(b){ b.onclick = function(){ f.status = b.getAttribute('data-tbustatus'); modalTagesberichtUebersicht(); }; });
+  document.querySelectorAll('[data-tbuoeffnen]').forEach(function(c){ c.onclick = function(){ modalTagesberichtAnsicht(c.getAttribute('data-tbuoeffnen')); }; });
+  document.getElementById('tbuPaket').onclick = function(){
+    var btn = this;
+    var sortiert = liste.slice().sort(function(a, b){ return String(a.datum || '').localeCompare(String(b.datum || '')); });
+    btn.disabled = true;
+    tbPaketErstellen(sortiert, f, document.getElementById('tbuStatus'), function(){ btn.disabled = false; });
+  };
+}
+// Jeden Tagesbericht einzeln als PDF zeichnen (schont den Speicher am iPhone) und dann zu einer Datei zusammenfuegen
+function tbPaketErstellen(liste, f, statusEl, fertig){
+  var meld = function(t, fehler){ if(statusEl) statusEl.innerHTML = fehler ? '<span style="color:#c23f12;">' + escapeHtml(t) + '</span>' : escapeHtml(t); };
+  var betreff = 'Tagesberichte ' + tbMonatText(f.monat || 'alle') + ' (' + liste.length + ' Stk.)';
+  if(f.status && f.status !== 'alle') betreff += ' - ' + ({ offen: 'Rechnung offen', sekretariat: 'beim Sekretariat', erledigt: 'erledigt' })[f.status];
+  if(f.such) betreff += ' - Suche ' + f.such;
+  var dateiname = lsDateinameAusBetreff(betreff);
+  meld('PDF-Bibliothek wird geladen...');
+  lsPdfLibLaden(function(err){
+    if(err){ meld('Fehler: ' + (err.message || err), true); fertig(); return; }
+    var PL = window.PDFLib;
+    PL.PDFDocument.create().then(function(ziel){
+      var i = 0;
+      var naechster = function(){
+        if(i >= liste.length){
+          meld('Wird gespeichert...');
+          ziel.save().then(function(bytes){
+            meld('Fertig: ' + liste.length + ' Berichte in einer PDF. Im Teilen-Fenster „In Dateien sichern“ wählen oder per Mail senden.');
+            fertig();
+            lsTeilenMitBetreff(new Blob([bytes], { type: 'application/pdf' }), dateiname, betreff);
+          }).catch(function(e){ meld('Fehler beim Speichern: ' + (e && e.message ? e.message : e), true); fertig(); });
+          return;
+        }
+        var tb = liste[i];
+        var k = kundeById(tb.kundeId);
+        meld('Bericht ' + (i + 1) + ' von ' + liste.length + ' wird erstellt...');
+        var qrId = 'tbqr_paket_' + tb.id;
+        var pa = document.getElementById('printArea');
+        pa.innerHTML = buildTagesberichtDruckHtml(tb, k, qrId);
+        tbQrEinfuegen(qrId, k);
+        window.__bsvPdfBlobZiel = function(blob, fehler){
+          if(!blob){ meld('Fehler bei Bericht ' + (i + 1) + ': ' + (fehler && fehler.message ? fehler.message : fehler), true); fertig(); return; }
+          blob.arrayBuffer().then(function(b){ return PL.PDFDocument.load(b); })
+            .then(function(d){ return ziel.copyPages(d, d.getPageIndices()); })
+            .then(function(seiten){ seiten.forEach(function(sp){ ziel.addPage(sp); }); i++; setTimeout(naechster, 50); })
+            .catch(function(e){ meld('Fehler beim Zusammenfügen: ' + (e && e.message ? e.message : e), true); fertig(); });
+        };
+        try{ bsvDruckenOderTeilen(null, dateiname, null); }
+        catch(e2){ window.__bsvPdfBlobZiel = null; meld('Fehler: ' + (e2 && e2.message ? e2.message : e2), true); fertig(); }
+      };
+      naechster();
+    }).catch(function(e){ meld('Fehler: ' + (e && e.message ? e.message : e), true); fertig(); });
+  });
+}
 function modalTagesberichtAnsicht(tbId){
   var tb = state.tagesberichte.filter(function(x){ return x.id === tbId; })[0];
   if(!tb) return;
@@ -18684,7 +18820,10 @@ function modalTagesberichtAnsicht(tbId){
   if(tbAufg) html += '<div class="meta" style="text-align:center; margin-top:4px;">' + (tbAufg.erledigt ? '&#10003; Rechnung erledigt' + (tbAufg.erledigtVon ? ' von ' + escapeHtml(tbAufg.erledigtVon) : '') : 'Schon als Aufgabe übergeben an ' + escapeHtml(aufgEmpfText(tbAufg))) + '</div>';
   html += '</div>';
   openModal(html);
-  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('mClose').onclick = function(){
+    if(window.__tbAusUebersicht){ modalTagesberichtUebersicht(); return; }
+    closeModal();
+  };
   tbQrEinfuegen(qrIdAnsicht, k);
   document.getElementById('tbSekretariatBtn').onclick = function(){ modalTagesberichtAnSekretariat(tb, k); };
   document.getElementById('sendenBtnTb').onclick = function(){
