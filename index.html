@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-03 21:30';
-var APP_VERSION_TEXT = '03.12. 21:30';
+var APP_VERSION = '2026-12-03 22:00';
+var APP_VERSION_TEXT = '03.12. 22:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -18632,6 +18632,7 @@ function tagesberichtBetreff(tb, k){
 function modalTagesberichtAnSekretariat(tb, k){
   var sekr = MITARBEITER_LISTE.filter(function(m){ return m.teleworking || m.aufgabenVergeben; }).map(function(m){ return m.name; }).filter(function(n){ return n !== CHEF_NAME; });
   if(!sekr.length) sekr = ['Holakovsky Manuela'];
+  if(sekr.indexOf(CHEF_NAME) < 0) sekr.push(CHEF_NAME);
   var cb = 'width:22px; height:22px; margin:0; flex-shrink:0;';
   var zs = 'display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:15px; margin:0;';
   var text = 'Rechnung schreiben: ' + tagesberichtBetreff(tb, k).replace(/^Tagesbericht /, 'Tagesbericht vom ');
