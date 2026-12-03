@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-03 22:30';
-var APP_VERSION_TEXT = '03.12. 22:30';
+var APP_VERSION = '2026-12-03 22:45';
+var APP_VERSION_TEXT = '03.12. 22:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -18676,9 +18676,24 @@ function modalTagesberichtAnSekretariat(tb, k){
 // ---------- Uebersicht aller Tagesberichte + Monats-Paket ----------
 function tbRechnungStatus(tb){
   var a = tb.rechnungAufgabeId ? (state.aufgaben || []).filter(function(x){ return x.id === tb.rechnungAufgabeId; })[0] : null;
+  if(tb.rechnungErledigt) return { t: 'Rechnung erledigt', f: '#1e7b34', bg: 'rgba(30,123,52,0.15)', w: 'erledigt' };
   if(!a) return { t: 'Rechnung offen', f: '#b26a00', bg: 'rgba(230,150,0,0.15)', w: 'offen' };
   if(a.erledigt) return { t: 'Rechnung erledigt', f: '#1e7b34', bg: 'rgba(30,123,52,0.15)', w: 'erledigt' };
   return { t: 'beim Sekretariat', f: '#1565c0', bg: 'rgba(21,101,192,0.15)', w: 'sekretariat' };
+}
+function tbWerBinIch(){ return state.rolle === 'chef' ? CHEF_NAME : (state.mitarbeiterName || 'Mitarbeiter'); }
+// Rechnung eines Tagesberichts als erledigt markieren (oder zuruecksetzen); verknuepfte Aufgabe wird mit abgehakt
+function tbRechnungSetzen(tb, erledigt, cb){
+  if(erledigt){ tb.rechnungErledigt = new Date().toISOString(); tb.rechnungErledigtVon = tbWerBinIch(); }
+  else { tb.rechnungErledigt = null; tb.rechnungErledigtVon = null; }
+  var a = tb.rechnungAufgabeId ? (state.aufgaben || []).filter(function(x){ return x.id === tb.rechnungAufgabeId; })[0] : null;
+  dbPut('tagesberichte', tb, function(){
+    if(!a || !!a.erledigt === erledigt){ if(cb) cb(); return; }
+    a.erledigt = erledigt;
+    a.erledigtAm = erledigt ? new Date().toISOString() : null;
+    a.erledigtVon = erledigt ? tbWerBinIch() : null;
+    dbPut('aufgaben', a, function(){ if(cb) cb(); });
+  });
 }
 function tbMonatText(key){
   if(key === 'alle') return 'Alle Monate';
@@ -18737,7 +18752,12 @@ function modalTagesberichtUebersicht(){
     h += '<div style="white-space:nowrap; font-weight:700;">' + fmtDate(t.datum) + '</div></div>';
     h += '<div class="meta">' + (k && k.kundennummer ? 'Kd.Nr. ' + escapeHtml(k.kundennummer) + ' &middot; ' : '') + escapeHtml(t.techniker || '') + '</div>';
     if(was) h += '<div class="meta" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(was) + '</div>';
-    h += '<div style="margin-top:6px;"><span style="display:inline-block; padding:2px 10px; border-radius:12px; font-size:12px; font-weight:700; color:' + st.f + '; background:' + st.bg + ';">' + st.t + '</span></div>';
+    h += '<div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px;">';
+    h += '<span style="display:inline-block; padding:2px 10px; border-radius:12px; font-size:12px; font-weight:700; color:' + st.f + '; background:' + st.bg + ';">' + st.t + '</span>';
+    if(st.w === 'erledigt') h += '<button type="button" class="btn small secondary" data-tbuzurueck="' + escapeHtml(t.id) + '" style="white-space:nowrap;">Rückgängig</button>';
+    else h += '<button type="button" class="btn small" data-tbuerledigt="' + escapeHtml(t.id) + '" style="white-space:nowrap; background:#1e7b34; border-color:#1e7b34; color:#fff;">&#10003; Rechnung erledigt</button>';
+    h += '</div>';
+    if(st.w === 'erledigt' && (t.rechnungErledigtVon || t.rechnungErledigt)) h += '<div class="meta" style="margin-top:4px;">erledigt' + (t.rechnungErledigtVon ? ' von ' + escapeHtml(t.rechnungErledigtVon) : '') + (t.rechnungErledigt ? ' am ' + fmtDate(t.rechnungErledigt) : '') + '</div>';
     h += '</div>';
   });
   openModal(h);
@@ -18752,6 +18772,25 @@ function modalTagesberichtUebersicht(){
   };
   document.querySelectorAll('[data-tbustatus]').forEach(function(b){ b.onclick = function(){ f.status = b.getAttribute('data-tbustatus'); modalTagesberichtUebersicht(); }; });
   document.querySelectorAll('[data-tbuoeffnen]').forEach(function(c){ c.onclick = function(){ modalTagesberichtAnsicht(c.getAttribute('data-tbuoeffnen')); }; });
+  var tbFinden = function(id){ return (state.tagesberichte || []).filter(function(x){ return x.id === id; })[0]; };
+  document.querySelectorAll('[data-tbuerledigt]').forEach(function(b){
+    b.onclick = function(ev){
+      ev.stopPropagation();
+      var tb = tbFinden(b.getAttribute('data-tbuerledigt'));
+      if(!tb) return;
+      b.disabled = true;
+      tbRechnungSetzen(tb, true, function(){ toast('Rechnung als erledigt markiert'); modalTagesberichtUebersicht(); });
+    };
+  });
+  document.querySelectorAll('[data-tbuzurueck]').forEach(function(b){
+    b.onclick = function(ev){
+      ev.stopPropagation();
+      var tb = tbFinden(b.getAttribute('data-tbuzurueck'));
+      if(!tb) return;
+      b.disabled = true;
+      tbRechnungSetzen(tb, false, function(){ toast('Wieder auf offen gesetzt'); modalTagesberichtUebersicht(); });
+    };
+  });
   document.getElementById('tbuPaket').onclick = function(){
     var btn = this;
     var sortiert = liste.slice().sort(function(a, b){ return String(a.datum || '').localeCompare(String(b.datum || '')); });
@@ -18817,6 +18856,8 @@ function modalTagesberichtAnsicht(tbId){
   html += '<button class="btn block secondary" id="druckBtnTb" style="margin-top:10px;">Drucken / Als PDF teilen</button>';
   var tbAufg = tb.rechnungAufgabeId ? (state.aufgaben || []).filter(function(a){ return a.id === tb.rechnungAufgabeId; })[0] : null;
   html += '<button class="btn block" id="tbSekretariatBtn" style="margin-top:10px; background:#1565c0; border-color:#1565c0;">&#128203; An Sekretariat: Rechnung schreiben</button>';
+  var tbIstErl = tbRechnungStatus(tb).w === 'erledigt';
+  html += '<button class="btn block' + (tbIstErl ? ' secondary' : '') + '" id="tbRechErlBtn" style="margin-top:10px;' + (tbIstErl ? '' : ' background:#1e7b34; border-color:#1e7b34;') + '">' + (tbIstErl ? 'Rechnung wieder auf offen setzen' : '&#10003; Rechnung erledigt') + '</button>';
   if(tbAufg) html += '<div class="meta" style="text-align:center; margin-top:4px;">' + (tbAufg.erledigt ? '&#10003; Rechnung erledigt' + (tbAufg.erledigtVon ? ' von ' + escapeHtml(tbAufg.erledigtVon) : '') : 'Schon als Aufgabe übergeben an ' + escapeHtml(aufgEmpfText(tbAufg))) + '</div>';
   html += '</div>';
   openModal(html);
@@ -18826,6 +18867,10 @@ function modalTagesberichtAnsicht(tbId){
   };
   tbQrEinfuegen(qrIdAnsicht, k);
   document.getElementById('tbSekretariatBtn').onclick = function(){ modalTagesberichtAnSekretariat(tb, k); };
+  document.getElementById('tbRechErlBtn').onclick = function(){
+    this.disabled = true;
+    tbRechnungSetzen(tb, !tbIstErl, function(){ toast(tbIstErl ? 'Wieder auf offen gesetzt' : 'Rechnung als erledigt markiert'); modalTagesberichtAnsicht(tb.id); });
+  };
   document.getElementById('sendenBtnTb').onclick = function(){
     var btn = document.getElementById('sendenBtnTb');
     btn.disabled = true;
