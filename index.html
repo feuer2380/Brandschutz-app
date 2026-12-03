@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-02 22:20';
-var APP_VERSION_TEXT = '02.12. 22:20';
+var APP_VERSION = '2026-12-03 08:00';
+var APP_VERSION_TEXT = '03.12. 08:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1751,10 +1751,15 @@ function statusFuerBaldFaellig(iso){
 
 // ---------- Render Router ----------
 // Alle offenen (faelligen) Pruefungen eines Kunden auf einmal als "In Ordnung" erledigen
-function modalAlleErledigt(kundeId){
+function modalAlleErledigt(kundeId, nurPids){
   var heute = heuteLokalKurz();
-  var offen = state.pruefungen.filter(function(p){ return (p.kundeId || 'unbekannt') === kundeId && !p.erledigt && String(p.datum || '') <= heute; });
-  if(!offen.length) offen = state.pruefungen.filter(function(p){ return (p.kundeId || 'unbekannt') === kundeId && !p.erledigt; });
+  var offen;
+  if(nurPids && nurPids.length){
+    offen = state.pruefungen.filter(function(p){ return nurPids.indexOf(p.id) !== -1 && !p.erledigt; });
+  } else {
+    offen = state.pruefungen.filter(function(p){ return (p.kundeId || 'unbekannt') === kundeId && !p.erledigt && String(p.datum || '') <= heute; });
+    if(!offen.length) offen = state.pruefungen.filter(function(p){ return (p.kundeId || 'unbekannt') === kundeId && !p.erledigt; });
+  }
   if(!offen.length){ toast('Nichts offen'); return; }
   var k = kundeById(kundeId);
   var h = '<div class="modal-head"><h3>Alle als erledigt eintragen</h3><button class="close" id="mClose">&times;</button></div>';
@@ -8066,7 +8071,17 @@ function renderKundeDetail(kundeId){
 
 // ---------- RWA-Anlage: alle Bauteile einer Stiege als ein Paket pruefen ----------
 function rwaPaketSchluessel(g){
-  return rwaGruppeAusStandort(g.standort) || String(g.standort || '').trim() || 'RWA-Anlage';
+  var gr = rwaGruppeAusStandort(g.standort);
+  if(gr) return gr;
+  // ohne Stiegen-Nummer: gehoert zur einzigen Anlage des Kunden (eine RWA-Station mit ihren Bauteilen)
+  var gruppen = {};
+  state.geraete.forEach(function(x){
+    if(x.kundeId !== g.kundeId || x.ausgeschieden || (x.kategorie || '').trim() !== 'RWA-Anlage') return;
+    var gx = rwaGruppeAusStandort(x.standort);
+    if(gx) gruppen[gx] = true;
+  });
+  var liste = Object.keys(gruppen);
+  return liste.length === 1 ? liste[0] : 'RWA-Anlage';
 }
 function rwaPaketHtml(kundeId, key, teile){
   var offen = !!(state.rwaPaketOffen && state.rwaPaketOffen[kundeId + '|' + key]);
@@ -8953,6 +8968,17 @@ function renderPruefungen(){
     if(offen.length === 0){
       html += '<div class="empty">Keine offenen Prüfungen' + (filter !== 'alle' ? ' in dieser Kategorie' : '') + '</div>';
     } else {
+      // RWA: alle offenen Bauteile einer Anlage nur als ein Eintrag (eine Station)
+      var rwaRep = {}, rwaSchonDa = {};
+      offen = offen.filter(function(p){
+        var gR = p.geraetId ? geraetById(p.geraetId) : null;
+        if(!gR || (gR.kategorie || '').trim() !== 'RWA-Anlage') return true;
+        var key = (p.kundeId || '') + '|' + rwaPaketSchluessel(gR);
+        if(rwaSchonDa[key]){ rwaSchonDa[key].pids.push(p.id); return false; }
+        rwaSchonDa[key] = { name: rwaPaketSchluessel(gR), pids: [p.id] };
+        rwaRep[p.id] = rwaSchonDa[key];
+        return true;
+      });
       var kGruppen = {};
       var kReihenfolge = [];
       offen.forEach(function(p){
@@ -8998,6 +9024,10 @@ function renderPruefungen(){
             html += '<div style="border-top:1px solid #eee2d3; padding-top:8px; margin-top:8px;">';
             html += '<div style="display:flex; gap:8px; align-items:flex-start;"><div style="flex:1; min-width:0; font-size:14px;">' + pruefungAnzeigeText(p) + '<div class="meta">' + fmtDate(p.datum) + '</div></div><span class="badge ' + st.cls + '" style="flex-shrink:0;">' + offenLabel + '</span></div>';
             html += '<div style="display:flex; align-items:center; gap:12px; margin-top:6px;">';
+            if(rwaRep[p.id] && rwaRep[p.id].pids.length > 1){
+              html += '<div class="meta" style="font-weight:700;">&#128293; RWA-Anlage ' + escapeHtml(rwaRep[p.id].name) + ' &middot; ' + rwaRep[p.id].pids.length + ' Bauteile als ein Paket</div>';
+              html += '<button class="btn small" data-rwaerledigt="' + escapeHtml(kid) + '" data-pids="' + rwaRep[p.id].pids.join(',') + '" style="margin:0;">&#10003; Ganze Anlage erledigt</button>';
+            } else
             html += '<button class="btn small erledigtBtn" data-pid="' + p.id + '" style="margin:0;">&#10003; Erledigt</button>';
             html += '<span class="pruefungLoeschenBtn" data-pid="' + p.id + '" style="font-size:12px; color:#c23f12; text-decoration:underline; cursor:pointer;">Löschen</span>';
             html += '</div></div>';
@@ -18055,8 +18085,12 @@ function modalSammelbericht(kundeId, nurIds){
 
 // Pruefergebnisbericht nur fuer RWA-Anlagen (Querformat, Aufbau wie OENORM-F-3075-Pruefbericht)
 function rwaGruppeAusStandort(st){
-  var m = String(st || '').match(/^\s*((?:Stiege|Stg\.?|Haus|Block|Trakt|Stiegenhaus|Bauteil)\s*[A-Za-z0-9]+)/i);
-  return m ? m[1] : '';
+  // "Stiege 1", "OG Stiegenhaus 1 EG", "Stg. 2" -> "Stiege 1" / "Stiege 2"; "Haus A" -> "Haus A"
+  var t = String(st || '');
+  var m = t.match(/(?:^|[^A-Za-z])(Stiegenhaus|Stiegenaus|Stiege|Stg\.?|Haus|Block|Trakt|Bauteil)\s*([0-9]+|[A-Z])(?![A-Za-z])/i);
+  if(!m) return '';
+  var wort = /^st/i.test(m[1]) ? 'Stiege' : (m[1].charAt(0).toUpperCase() + m[1].substring(1).toLowerCase());
+  return wort + ' ' + m[2].toUpperCase();
 }
 function istNurRwaBericht(sb){
   var l = sb.geraeteSnapshot || [];
@@ -21029,6 +21063,9 @@ function bindDynamic(){
 
   document.querySelectorAll('.erledigtBtn').forEach(function(b){
     b.onclick = function(){ modalErledigt(b.getAttribute('data-pid')); };
+  });
+  document.querySelectorAll('[data-rwaerledigt]').forEach(function(b){
+    b.onclick = function(e){ e.stopPropagation(); modalAlleErledigt(b.getAttribute('data-rwaerledigt'), b.getAttribute('data-pids').split(',')); };
   });
   document.querySelectorAll('[data-alleerledigt]').forEach(function(b){
     b.onclick = function(e){ e.stopPropagation(); modalAlleErledigt(b.getAttribute('data-alleerledigt')); };
