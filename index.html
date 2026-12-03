@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-03 08:00';
-var APP_VERSION_TEXT = '03.12. 08:00';
+var APP_VERSION = '2026-12-03 21:30';
+var APP_VERSION_TEXT = '03.12. 21:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -14653,6 +14653,10 @@ function aufgZeileHtml(a, istChef){
   if(istChef) meta.push('Für: ' + aufgEmpfText(a));
   if(a.erledigt && a.erledigtAm) meta.push('erledigt ' + fmtDate(a.erledigtAm) + (a.erledigtVon ? ' von ' + escapeHtml(a.erledigtVon) : ''));
   if(meta.length) h += '<div class="meta">' + meta.join(' &middot; ') + '</div>';
+  if(a.tagesberichtId){
+    var tbK = a.kundeId ? kundeById(a.kundeId) : null;
+    h += '<div style="margin-top:6px;"><button type="button" class="btn small" data-aufgtb="' + escapeHtml(a.tagesberichtId) + '" style="background:#1565c0; border-color:#1565c0; color:#fff;">&#128196; Tagesbericht öffnen</button>' + (tbK ? ' <span class="meta">' + escapeHtml(kundeAnzeigeName(tbK)) + '</span>' : '') + '</div>';
+  }
   var dl = a.dateien || [];
   if(dl.length || istChef){
     h += '<div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;">';
@@ -14824,6 +14828,13 @@ function modalAufgabeBearbeiten(id){
 function bindAufgaben(){
   document.querySelectorAll('[data-aufgedit]').forEach(function(b){
     b.onclick = function(){ modalAufgabeBearbeiten(b.getAttribute('data-aufgedit')); };
+  });
+  document.querySelectorAll('[data-aufgtb]').forEach(function(b){
+    b.onclick = function(){
+      var id = b.getAttribute('data-aufgtb');
+      if(!(state.tagesberichte || []).some(function(x){ return x.id === id; })){ toast('Tagesbericht nicht gefunden'); return; }
+      modalTagesberichtAnsicht(id);
+    };
   });
   var z = document.getElementById('aufgZurueck');
   if(z) z.onclick = function(){ state.aufgMonat = aufgMonatVerschieben(state.aufgMonat, -1); render(); };
@@ -18610,6 +18621,51 @@ function tbQrEinfuegen(qrId, k){
   }
 }
 
+function tagesberichtBetreff(tb, k){
+  var t = 'Tagesbericht ' + (tb.datum ? fmtDate(tb.datum) : '') + ' - ' + (k ? kundeAnzeigeName(k) : 'Kunde');
+  if(k && k.kundennummer) t += ' (Kd.Nr. ' + k.kundennummer + ')';
+  var was = String(tb.taetigkeitenAuftrag || tb.auftrag || tb.anlageBereich || '').split('\n')[0].trim();
+  if(was) t += ' - ' + (was.length > 40 ? was.substring(0, 40) + '...' : was);
+  return t;
+}
+// Tagesbericht intern als Aufgabe ans Sekretariat (Rechnung schreiben)
+function modalTagesberichtAnSekretariat(tb, k){
+  var sekr = MITARBEITER_LISTE.filter(function(m){ return m.teleworking || m.aufgabenVergeben; }).map(function(m){ return m.name; }).filter(function(n){ return n !== CHEF_NAME; });
+  if(!sekr.length) sekr = ['Holakovsky Manuela'];
+  var cb = 'width:22px; height:22px; margin:0; flex-shrink:0;';
+  var zs = 'display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:15px; margin:0;';
+  var text = 'Rechnung schreiben: ' + tagesberichtBetreff(tb, k).replace(/^Tagesbericht /, 'Tagesbericht vom ');
+  var h = '<div class="modal-head"><h3>&#128203; An Sekretariat</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Wird als Aufgabe angelegt. Der Tagesbericht ist in der Aufgabe direkt zum Öffnen verlinkt.</div>';
+  h += '<label>Für wen?</label><div style="margin-bottom:10px;">';
+  sekr.forEach(function(n, i){ h += '<label style="' + zs + '"><input type="checkbox" data-tbsek="' + escapeHtml(n) + '" style="' + cb + '"' + (i === 0 ? ' checked' : '') + '> ' + escapeHtml(n) + '</label>'; });
+  h += '</div>';
+  h += '<label>Aufgabe</label><textarea id="tbSekText" rows="3">' + escapeHtml(text) + '</textarea>';
+  h += '<label>Hinweis für die Rechnung (optional)</label><textarea id="tbSekNotiz" rows="2" placeholder="z.B. Stunden, Material, Pauschale, Rechnungsadresse"></textarea>';
+  h += '<button class="btn block" id="tbSekOk" style="margin-top:12px;">Aufgabe senden</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ modalTagesberichtAnsicht(tb.id); };
+  document.getElementById('tbSekOk').onclick = function(){
+    var gew = [];
+    document.querySelectorAll('[data-tbsek]').forEach(function(c){ if(c.checked) gew.push(c.getAttribute('data-tbsek')); });
+    if(!gew.length){ toast('Bitte jemanden ankreuzen'); return; }
+    var t = document.getElementById('tbSekText').value.trim() || text;
+    var notiz = document.getElementById('tbSekNotiz').value.trim();
+    if(notiz) t += '\nHinweis: ' + notiz;
+    var a = { id: uid(), text: t, mitarbeiter: gew[0], mitarbeiterListe: gew, monat: aufgMonatKey(new Date()),
+      erledigt: false, erledigtAm: null, erledigtVon: null, erstelltAm: new Date().toISOString(), erstelltVon: lagerAktuellerBenutzer(),
+      tagesberichtId: tb.id, kundeId: tb.kundeId, art: 'rechnung' };
+    dbPut('aufgaben', a, function(){
+      if(!state.aufgaben) state.aufgaben = [];
+      if(!state.aufgaben.some(function(x){ return x.id === a.id; })) state.aufgaben.push(a);
+      tb.rechnungAufgabeId = a.id;
+      dbPut('tagesberichte', tb, function(){
+        toast('Aufgabe an ' + gew.join(', ') + ' gesendet');
+        modalTagesberichtAnsicht(tb.id);
+      });
+    });
+  };
+}
 function modalTagesberichtAnsicht(tbId){
   var tb = state.tagesberichte.filter(function(x){ return x.id === tbId; })[0];
   if(!tb) return;
@@ -18622,10 +18678,14 @@ function modalTagesberichtAnsicht(tbId){
   html += '<button class="btn block" id="sendenBtnTb" style="background:#2f7a4f;">&#9993; An Kunden senden (PDF)</button>';
   if(k && k.email) html += '<div class="meta" style="text-align:center; margin-top:4px;">E-Mail des Kunden: ' + escapeHtml(k.email) + '</div>';
   html += '<button class="btn block secondary" id="druckBtnTb" style="margin-top:10px;">Drucken / Als PDF teilen</button>';
+  var tbAufg = tb.rechnungAufgabeId ? (state.aufgaben || []).filter(function(a){ return a.id === tb.rechnungAufgabeId; })[0] : null;
+  html += '<button class="btn block" id="tbSekretariatBtn" style="margin-top:10px; background:#1565c0; border-color:#1565c0;">&#128203; An Sekretariat: Rechnung schreiben</button>';
+  if(tbAufg) html += '<div class="meta" style="text-align:center; margin-top:4px;">' + (tbAufg.erledigt ? '&#10003; Rechnung erledigt' + (tbAufg.erledigtVon ? ' von ' + escapeHtml(tbAufg.erledigtVon) : '') : 'Schon als Aufgabe übergeben an ' + escapeHtml(aufgEmpfText(tbAufg))) + '</div>';
   html += '</div>';
   openModal(html);
   document.getElementById('mClose').onclick = closeModal;
   tbQrEinfuegen(qrIdAnsicht, k);
+  document.getElementById('tbSekretariatBtn').onclick = function(){ modalTagesberichtAnSekretariat(tb, k); };
   document.getElementById('sendenBtnTb').onclick = function(){
     var btn = document.getElementById('sendenBtnTb');
     btn.disabled = true;
@@ -18634,7 +18694,8 @@ function modalTagesberichtAnsicht(tbId){
     var pa = document.getElementById('printArea');
     pa.innerHTML = buildTagesberichtDruckHtml(tb, k, qrIdDruck);
     tbQrEinfuegen(qrIdDruck, k);
-    var dn = 'Tagesbericht_' + String(k ? k.name : 'Kunde').replace(/[^A-Za-z0-9ÄÖÜäöüß]+/g, '_').substring(0, 40) + '_' + String(tb.datum || '').substring(0, 10) + '.pdf';
+    var tbBetreff = tagesberichtBetreff(tb, k);
+    var dn = lsDateinameAusBetreff(tbBetreff);
     var zurueck = function(){ btn.disabled = false; btn.innerHTML = '&#9993; An Kunden senden (PDF)'; };
     if(istPcGeraet()){
       // Am PC: PDF speichern + E-Mail-Fenster mit Empfaenger/Betreff oeffnen (kein Windows-Teilen-Fenster)
@@ -18643,7 +18704,7 @@ function modalTagesberichtAnsicht(tbId){
         window.__bsvPdfBlobZiel = function(blob, fehler){
           zurueck();
           if(!blob){ toast('PDF konnte nicht erstellt werden'); return; }
-          var betreff = 'Tagesbericht ' + (tb.datum ? fmtDate(tb.datum) : '') + ' - ' + (k ? k.name : '');
+          var betreff = tbBetreff;
           var text = 'Sehr geehrte Damen und Herren,\n\nanbei erhalten Sie den Tagesbericht vom ' + (tb.datum ? fmtDate(tb.datum) : '') + '.\n\nMit freundlichen Grüßen\nWolfgang Janiba Brandschutztechnik GmbH\nTel. 0676 / 305 83 98';
           pcMailMitPdf(blob, dn, k ? k.email : '', betreff, text);
         };
@@ -18651,10 +18712,17 @@ function modalTagesberichtAnsicht(tbId){
       }, 300);
       return;
     }
-    if(k && k.email){ try{ navigator.clipboard.writeText(k.email); toast('E-Mail-Adresse kopiert'); }catch(eC){} }
+    // iPhone: Betreff in die Zwischenablage (Mail-App uebernimmt beim Teilen keinen Betreff); Dateiname = Betreff
+    lsBetreffKopieren(tbBetreff);
+    toast('Betreff kopiert: im Mail ins Betreff-Feld tippen \u2192 Einsetzen');
     setTimeout(function(){
       window.__bsvPdfErzwingen = true;
-      bsvDruckenOderTeilen(null, dn, zurueck);
+      window.__bsvPdfBlobZiel = function(blob){
+        zurueck();
+        if(!blob){ toast('PDF konnte nicht erstellt werden'); return; }
+        lsTeilenMitBetreff(blob, dn, tbBetreff);
+      };
+      bsvDruckenOderTeilen(null, dn, function(){});
     }, 300);
   };
   document.getElementById('druckBtnTb').onclick = function(){
