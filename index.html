@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-04 15:45';
-var APP_VERSION_TEXT = '04.12. 15:45';
+var APP_VERSION = '2026-12-04 16:00';
+var APP_VERSION_TEXT = '04.12. 16:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10872,7 +10872,7 @@ function kundeEingabeHilfe(eigeneId){
       h += '<div style="flex:1; min-width:0; font-size:13px; color:#1a1410;"><b>' + escapeHtml(k.name) + '</b>' + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '<br><span style="color:#5a5048;">' + escapeHtml(adr) + '</span></div>';
       h += '<button type="button" class="btn small" data-fuebern="' + escapeHtml(k.id) + '" style="white-space:nowrap; background:#1565c0; border-color:#1565c0;">Daten übernehmen</button></div>';
     });
-    box.innerHTML = '<div class="meta" style="margin-bottom:4px;">Ähnlicher Kunde schon vorhanden &ndash; Adresse, Telefon und E-Mail übernehmen?</div>' + h;
+    box.innerHTML = '<div class="meta" style="margin-bottom:4px;">Ähnlicher Kunde schon vorhanden &ndash; Name, Adresse, Telefon und E-Mail übernehmen?</div>' + h;
     box.style.display = 'block';
     box.querySelectorAll('[data-fuebern]').forEach(function(b){
       b.onclick = function(ev){
@@ -10882,6 +10882,9 @@ function kundeEingabeHilfe(eigeneId){
         var setz = function(id, v){ var el = document.getElementById(id); if(el && v) el.value = v; };
         setz('fZusatz', k.adresszusatz); setz('fStrasse', k.strasse); setz('fPlz', k.plz); setz('fOrt', k.ort);
         setz('fTelefon', k.telefon); setz('fEmail', k.email);
+        // angefangenen Namen vervollstaendigen (z.B. "Gemeinde Laab im W" -> "Gemeinde Laab im Walde")
+        var kn = norm(k.name), tn = norm(fName.value);
+        if(!tn || kn.indexOf(tn) === 0) fName.value = k.name;
         if(!k.strasse && k.adresse) setz('fStrasse', String(k.adresse).split(',')[0]);
         box.style.display = 'none';
         toast('Daten von ' + k.name + ' übernommen');
