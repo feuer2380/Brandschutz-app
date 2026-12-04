@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-04 16:00';
-var APP_VERSION_TEXT = '04.12. 16:00';
+var APP_VERSION = '2026-12-04 16:30';
+var APP_VERSION_TEXT = '04.12. 16:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -7739,15 +7739,25 @@ function renderKundenListe(query){
   return html;
 }
 
+// Doppelte Kunden: gleicher Name, gleiche Nr., gleiche Adresse UND gleiches Objekt.
+// Verschiedene Objekte (z.B. Gemeinde mit Gemeindeamt, Kindergarten, Bauhof) bleiben bewusst getrennt.
+var KUNDEN_GETRENNT_ID = 'kundenGetrennt';
+function kundenGetrenntListe(){ var e = (state.einstellungen || []).filter(function(x){ return x && x.id === KUNDEN_GETRENNT_ID; })[0]; return (e && e.gruppen) ? e.gruppen : []; }
+function kundenGruppeSchluessel(liste){ return liste.map(function(k){ return k.id; }).sort().join(','); }
+function kundenGruppeIstGetrennt(liste){
+  var ids = liste.map(function(k){ return k.id; });
+  return kundenGetrenntListe().some(function(g){ var gi = String(g).split(','); return ids.every(function(id){ return gi.indexOf(id) > -1; }); });
+}
 function kundenDoppelteFinden(){
   var gruppen = {};
+  var n = function(t){ return String(t || '').trim().toLowerCase().replace(/^objekt\s*:\s*/, '').replace(/\s+/g, ' '); };
   state.kunden.forEach(function(k){
     if(k.geloescht) return;
-    var key = (k.name || '').trim().toLowerCase() + '|' + (k.kundennummer || '').trim() + '|' + (k.adresse || '').trim().toLowerCase();
+    var key = n(k.name) + '|' + (k.kundennummer || '').trim() + '|' + n(k.adresse) + '|' + n(k.objekt) + '|' + n(k.objektAdresse);
     (gruppen[key] = gruppen[key] || []).push(k);
   });
   var res = [];
-  Object.keys(gruppen).forEach(function(key){ if(gruppen[key].length > 1) res.push(gruppen[key]); });
+  Object.keys(gruppen).forEach(function(key){ if(gruppen[key].length > 1 && !kundenGruppeIstGetrennt(gruppen[key])) res.push(gruppen[key]); });
   return res;
 }
 function modalDoppelteKundenVorschau(){
@@ -7758,32 +7768,45 @@ function modalDoppelteKundenVorschau(){
   if(!gruppen.length){
     html += '<div class="empty">Keine doppelten Kunden gefunden</div>';
   } else {
-    html += '<div class="meta" style="margin-bottom:10px;">So würde bereinigt. Es passiert erst etwas, wenn du unten bestätigst.</div>';
-    gruppen.forEach(function(liste){
+    html += '<div class="meta" style="margin-bottom:10px;">Nur Einträge mit gleichem Namen, gleicher Nr., gleicher Adresse <b>und gleichem Objekt</b>. Es passiert nichts automatisch &ndash; du entscheidest bei jeder Gruppe selbst. Gehören die Einträge zu verschiedenen Objekten, tippe auf &bdquo;Getrennt lassen&ldquo; (oder trage beim Kunden das Objekt ein).</div>';
+    gruppen.forEach(function(liste, gi){
       var l = liste.slice().sort(function(a, b){ return (zaehle(b) - zaehle(a)) || (daten(b) - daten(a)); });
       html += '<div class="card"><h3>' + escapeHtml(l[0].name) + (l[0].kundennummer ? ' &middot; Nr. ' + escapeHtml(l[0].kundennummer) : '') + '</h3><div class="meta">' + escapeHtml(l[0].adresse || '') + '</div>';
       l.forEach(function(k, i){
-        html += '<div style="display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-top:1px solid var(--line); margin-top:' + (i === 0 ? '8' : '0') + 'px;">';
-        html += '<span class="meta">' + (i === 0 ? 'Eintrag ' : 'Eintrag ') + (i + 1) + ' &middot; ' + zaehle(k) + ' Geräte</span>';
-        html += (i === 0 ? '<span class="badge ok">bleibt</span>' : '<span class="badge soon">&rarr; Papierkorb</span>') + '</div>';
+        html += '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line); margin-top:' + (i === 0 ? '8' : '0') + 'px;">';
+        html += '<span class="meta" style="min-width:0;">Eintrag ' + (i + 1) + ' &middot; ' + zaehle(k) + ' Geräte' + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : ' &middot; <i>kein Objekt</i>') + '</span>';
+        html += '<button type="button" class="btn small secondary" data-dupoeffnen="' + escapeHtml(k.id) + '" style="white-space:nowrap;">Öffnen</button></div>';
       });
-      html += '</div>';
+      html += '<div style="display:flex; gap:8px; margin-top:8px;">';
+      html += '<button type="button" class="btn small" data-dupgetrennt="' + gi + '" style="flex:1; background:#1e7b34; border-color:#1e7b34;">Getrennt lassen</button>';
+      html += '<button type="button" class="btn small secondary" data-dupzusammen="' + gi + '" style="flex:1; color:#c23f12;">Zusammenführen</button>';
+      html += '</div></div>';
     });
-    html += '<button class="btn block" id="doppeltJa">Jetzt bereinigen</button>';
-    html += '<button class="btn block secondary" id="doppeltNein" style="margin-top:8px;">Abbrechen</button>';
   }
   openModal(html);
-  document.getElementById('mClose').onclick = closeModal;
-  var ja = document.getElementById('doppeltJa'), nein = document.getElementById('doppeltNein');
-  if(nein) nein.onclick = closeModal;
-  if(ja) ja.onclick = function(){
-    var n = kundenDoppelteBereinigen();
-    closeModal();
-    setTimeout(function(){ loadAll(function(){ render(); toast(n + ' doppelte Kunden bereinigt'); }); }, 1500);
-  };
+  document.getElementById('mClose').onclick = function(){ closeModal(); render(); };
+  document.querySelectorAll('[data-dupoeffnen]').forEach(function(b){ b.onclick = function(){ var id = b.getAttribute('data-dupoeffnen'); modalKundeBearbeiten(id); }; });
+  document.querySelectorAll('[data-dupgetrennt]').forEach(function(b){
+    b.onclick = function(){
+      var g = gruppen[parseInt(b.getAttribute('data-dupgetrennt'), 10)];
+      var e = (state.einstellungen || []).filter(function(x){ return x && x.id === KUNDEN_GETRENNT_ID; })[0] || { id: KUNDEN_GETRENNT_ID, gruppen: [] };
+      e.gruppen = (e.gruppen || []).concat([kundenGruppeSchluessel(g)]);
+      state.einstellungen = (state.einstellungen || []).filter(function(x){ return x.id !== KUNDEN_GETRENNT_ID; }).concat([e]);
+      dbPut('einstellungen', e, function(){ toast('Bleibt getrennt - wird nicht mehr als doppelt gemeldet'); modalDoppelteKundenVorschau(); });
+    };
+  });
+  document.querySelectorAll('[data-dupzusammen]').forEach(function(b){
+    b.onclick = function(){
+      var g = gruppen[parseInt(b.getAttribute('data-dupzusammen'), 10)];
+      customConfirm('Wirklich ' + g.length + ' Einträge von "' + g[0].name + '" zu EINEM zusammenführen? Alle Geräte und Berichte kommen auf einen Eintrag, die anderen kommen in den Papierkorb.', function(){
+        var n = kundenDoppelteBereinigen([g]);
+        setTimeout(function(){ loadAll(function(){ toast(n + ' Einträge zusammengeführt'); modalDoppelteKundenVorschau(); }); }, 1500);
+      });
+    };
+  });
 }
-function kundenDoppelteBereinigen(){
-  var gruppen = kundenDoppelteFinden();
+function kundenDoppelteBereinigen(nurGruppen){
+  var gruppen = nurGruppen || [];
   var stores = ['geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','brandschutzplaene','tagesberichte','termine'];
   var anzahl = 0;
   gruppen.forEach(function(liste){
@@ -7820,7 +7843,7 @@ function renderKunden(){
   var doppelGruppen = kundenDoppelteFinden();
   if(doppelGruppen.length && (state.rolle === 'chef' || istVollsicht())){
     var doppelAnz = 0; doppelGruppen.forEach(function(l){ doppelAnz += l.length - 1; });
-    html += '<div class="card" style="background:#fff4e5; border:1px solid #f0c987;"><div style="font-weight:700;">' + doppelAnz + ' doppelte Kunden gefunden</div><div class="meta">z.B. ' + escapeHtml(doppelGruppen[0][0].name) + ' (' + doppelGruppen[0].length + 'x). Gleicher Name, gleiche Nr. und Adresse. Geräte und Daten werden in einen Eintrag zusammengeführt, die anderen kommen in den Papierkorb.</div><button class="btn small" id="kundenDoppeltBtn" style="margin-top:8px;">Ansehen &amp; bereinigen</button></div>';
+    html += '<div class="card" style="background:#fff4e5; border:1px solid #f0c987;"><div style="font-weight:700;">' + doppelAnz + ' doppelte Kunden gefunden</div><div class="meta">z.B. ' + escapeHtml(doppelGruppen[0][0].name) + ' (' + doppelGruppen[0].length + 'x). Gleicher Name, Nr., Adresse und gleiches Objekt. Du entscheidest bei jedem selbst: zusammenführen oder getrennt lassen.</div><button class="btn small" id="kundenDoppeltBtn" style="margin-top:8px;">Ansehen</button></div>';
   }
   html += '<div id="kundenListContainer">' + renderKundenListe(state.kundenSuche) + '</div>';
 
