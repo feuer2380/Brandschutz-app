@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-04 19:45';
-var APP_VERSION_TEXT = '04.12. 19:45';
+var APP_VERSION = '2026-12-04 20:15';
+var APP_VERSION_TEXT = '04.12. 20:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -9315,6 +9315,44 @@ function buildTerminlisteHtml(){
   return html;
 }
 
+// Ausstattungsliste: Status-Kastl je Geraet aus der letzten Pruefung (Scan / Eingabe in der App)
+var AUSST_STATUS_TAGE = 120;
+function ausstPruefStatus(g){
+  var grenze = Date.now() - AUSST_STATUS_TAGE * 86400000;
+  var letzte = null;
+  (state.pruefungen || []).forEach(function(p){
+    if(p.geraetId !== g.id || !p.erledigt) return;
+    var t = new Date(p.erledigtAm || p.datum || 0).getTime();
+    if(!t || t < grenze) return;
+    if(!letzte || t > letzte.t) letzte = { t: t, e: String(p.ergebnis || 'In Ordnung') };
+  });
+  if(!letzte && g.letztePruefung){
+    var tl = new Date(g.letztePruefung).getTime();
+    if(tl && tl >= grenze) letzte = { t: tl, e: 'In Ordnung' };
+  }
+  if(!letzte) return null;
+  var e = letzte.e.toLowerCase();
+  var art = e.indexOf('aussch') > -1 ? 'aus' : (e.indexOf('repar') > -1 || e.indexOf('mangel') > -1 || e.indexOf('mängel') > -1 ? 'rep' : 'ok');
+  return { art: art, datum: new Date(letzte.t) };
+}
+var AUSST_STATUS_STIL = {
+  ok:  { t: '&#10003; i.O.', bg: '#d6f0dc', fg: '#145a2a', rand: '#2f8a4a' },
+  rep: { t: '&#9888; Reparatur', bg: '#fde7c8', fg: '#8a4b00', rand: '#d98a1c' },
+  aus: { t: '&#10007; Ausscheiden', bg: '#fbd5cf', fg: '#8a1c10', rand: '#c23f12' }
+};
+function ausstStatusZelle(g){
+  var st = ausstPruefStatus(g);
+  if(!st) return '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>';
+  var f = AUSST_STATUS_STIL[st.art];
+  return '<td style="text-align:center; white-space:nowrap;"><span class="ausst-status" style="display:inline-block; padding:2px 7px; border-radius:6px; background:' + f.bg + '; color:' + f.fg + '; border:1.5px solid ' + f.rand + '; font-weight:700; font-size:11px;">' + f.t + '</span><div style="font-size:9.5px; color:#666; margin-top:1px;">' + fmtDate(st.datum.toISOString()) + '</div></td>';
+}
+function ausstStatusSummeHtml(liste){
+  var n = { ok: 0, rep: 0, aus: 0, offen: 0 };
+  liste.forEach(function(g){ var st = ausstPruefStatus(g); if(st) n[st.art]++; else n.offen++; });
+  if(n.ok + n.rep + n.aus === 0) return '';
+  var teil = function(art, anz){ var f = AUSST_STATUS_STIL[art]; return anz ? '<span style="display:inline-block; padding:1px 8px; margin-right:6px; border-radius:6px; background:' + f.bg + '; color:' + f.fg + '; border:1px solid ' + f.rand + '; font-weight:700;">' + anz + ' &times; ' + f.t.replace(/^&#\d+; /, '') + '</span>' : ''; };
+  return '<div class="ausst-summe" style="font-size:12px; margin:2px 0 8px; color:#333;">Prüfstatus: ' + teil('ok', n.ok) + teil('rep', n.rep) + teil('aus', n.aus) + (n.offen ? '<span style="display:inline-block; padding:1px 8px; border-radius:6px; border:1px solid #999; color:#444;">' + n.offen + ' &times; noch offen</span>' : '') + '</div>';
+}
 function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
   var k = kundeById(kundeId);
   var geraete = state.geraete.filter(function(g){ return g.kundeId === kundeId && !g.ausgeschieden && (!nurKategorie || ((g.kategorie || 'Feuerlöscher').trim()) === nurKategorie); });
@@ -9364,7 +9402,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
       var istRWA = (kat === 'RWA-Anlage');
       html += '<h3 style="margin:18px 0 6px 0; font-size:15px;">' + escapeHtml(kat) + '</h3>';
       var standardSpalten = zeigtInnenrevision ? '<th>Baujahr</th><th>Letzte Innenrevision</th><th>Prüfdatum</th><th>nä. Prüfung</th><th>Innenrevision-Status</th>' : (istRauchmelder ? '<th>Baujahr</th><th>Ablauf (10 Jahre)</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : (istRWA ? '<th>Baujahr</th><th>Letzter Akkutausch</th><th>Nächster Akkutausch</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : '<th>Baujahr</th><th>Prüfdatum</th><th>nä. Prüfung</th>'));
-      html += '<table class="pb-tabelle"><thead><tr><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">&#10003;</th></tr></thead><tbody>';
+      html += '<table class="pb-tabelle"><thead><tr><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
       gruppen[kat].sort(function(a, b){ return geraeteSortierVergleich(a, b); });
       gruppen[kat].forEach(function(g, i){
         var bjStatus = (!istPZ && !istBegehung && g.baujahr && zeigtInnenrevision && istInnenrevisionspflichtig(g)) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null;
@@ -9395,9 +9433,10 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
         }
         var zeilenStil = '';
         if(bjStatus && bjStatus.cls === 'warn') zeilenStil = ' style="background:#fbdcd2; color:#8a2a10;"';
-        html += '<tr' + zeilenStil + '><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : escapeHtml(g.typ || '-')) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td></tr>';
+        html += '<tr' + zeilenStil + '><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : escapeHtml(g.typ || '-')) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
       });
       html += '</tbody></table>';
+      if(!istPZ && !istBegehung) html += ausstStatusSummeHtml(gruppen[kat]);
       if(zeigtInnenrevision) html += irLegendeHtml();
       // fehlende Angaben in dieser Kategorie sammeln (Liste unten)
       if(!istPZ && !istBegehung){
