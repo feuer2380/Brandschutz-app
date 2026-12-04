@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-04 19:00';
-var APP_VERSION_TEXT = '04.12. 19:00';
+var APP_VERSION = '2026-12-04 19:45';
+var APP_VERSION_TEXT = '04.12. 19:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -9368,7 +9368,8 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
       gruppen[kat].sort(function(a, b){ return geraeteSortierVergleich(a, b); });
       gruppen[kat].forEach(function(g, i){
         var bjStatus = (!istPZ && !istBegehung && g.baujahr && zeigtInnenrevision && istInnenrevisionspflichtig(g)) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null;
-        var statusSpalte = (!istPZ && !istBegehung && zeigtInnenrevision) ? ('<td>' + (bjStatus ? irPillHtml(g, bjStatus) : '-') + '</td>') : '';
+        var nkPill = (!istPZ && !istBegehung) ? neukaufPillHtml(g) : '';
+        var statusSpalte = (!istPZ && !istBegehung && zeigtInnenrevision) ? ('<td>' + (bjStatus ? irPillHtml(g, bjStatus) : (nkPill ? '' : '-')) + (nkPill ? '<br>' + nkPill : '') + '</td>') : '';
         var mittelspalten;
         if(istPZ){
           var zeitspanneText = '-';
@@ -9394,7 +9395,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
         }
         var zeilenStil = '';
         if(bjStatus && bjStatus.cls === 'warn') zeilenStil = ' style="background:#fbdcd2; color:#8a2a10;"';
-        html += '<tr' + zeilenStil + '><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : escapeHtml(g.typ || '-')) + bioHinweisHtml(g) + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td></tr>';
+        html += '<tr' + zeilenStil + '><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : escapeHtml(g.typ || '-')) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td></tr>';
       });
       html += '</tbody></table>';
       if(zeigtInnenrevision) html += irLegendeHtml();
@@ -11362,6 +11363,8 @@ function modalGeraetBearbeiten(geraetId){
   html += '<label>Seriennummer</label><input id="fSeriennr" type="text" value="' + escapeHtml(g.seriennummer || '') + '" placeholder="z.B. auf dem Typenschild">';
   html += '<span id="fjFluorfreiBox"><label style="display:flex; align-items:center; gap:8px; margin-top:8px;"><input type="checkbox" id="fFluorfrei" style="width:20px; height:20px;"' + (g.fluorfrei ? ' checked' : '') + '> Löschmittel fluorfrei (Bio-Schaum)</label></span>';
   html += '</div>';
+  var nkJ0 = neukaufJahr(g);
+  html += '<label style="display:flex; align-items:center; gap:8px; margin-top:8px;"><input type="checkbox" id="fNeukauf" style="width:20px; height:20px;"' + (nkJ0 ? ' checked' : '') + '> Neukauf (bei uns neu gekauft) im Jahr <input id="fNeukaufJahr" type="number" inputmode="numeric" value="' + (nkJ0 || new Date().getFullYear()) + '" style="width:90px; margin:0; padding:6px 8px;"></label>';
   html += '<label>Externe ID (altes QR-Aufkleber-System)</label><div class="row" style="gap:8px;"><input id="fExterneId" type="text" value="' + escapeHtml(g.externeId || '') + '" placeholder="z.B. 2269" style="flex:1;"><button type="button" class="btn secondary" id="fExterneIdScanBtn" style="flex:0 0 auto; padding:0 14px;">&#128247;</button></div>';
   html += '<label>Standort</label><input id="fStandort" type="text" value="' + escapeHtml(g.standort || '') + '" list="standortDatalist" autocomplete="off">';
   html += buildStandortDatalist();
@@ -11445,6 +11448,12 @@ function modalGeraetBearbeiten(geraetId){
     }
     g.seriennummer = document.getElementById('fSeriennr').value.trim();
     var ffEl = document.getElementById('fFluorfrei'); if(ffEl) g.fluorfrei = !!ffEl.checked;
+    var nkEl = document.getElementById('fNeukauf');
+    if(nkEl){
+      var nkJ = parseInt(document.getElementById('fNeukaufJahr').value, 10);
+      if(nkEl.checked){ g.neukauf = true; g.neukaufJahr = (nkJ && nkJ > 1990) ? nkJ : new Date().getFullYear(); }
+      else { g.neukauf = false; delete g.neukaufJahr; }
+    }
     g.externeId = neueExterneId;
     g.standort = document.getElementById('fStandort').value.trim();
     if(istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()) && g.fuellungen && g.fuellungen.length > 0){
@@ -11702,6 +11711,32 @@ function irStufe(g, bj){
   if(abst <= 14) return 12;
   return 18;
 }
+// Neukauf: Geraet wurde bei uns neu gekauft/eingesetzt (Tausch oder Baujahr = Jahr der Erfassung) - von Hand aenderbar
+function neukaufJahr(g){
+  if(!g || g.neukauf === false) return 0;
+  var ej = g.erstelltAm ? new Date(g.erstelltAm).getFullYear() : 0;
+  if(g.neukaufJahr) return parseInt(g.neukaufJahr, 10) || 0;
+  if(g.neukauf === true) return ej || parseInt(g.baujahr, 10) || new Date().getFullYear();
+  if(g.ersetzt && ej) return ej;
+  var bj = parseInt(g.baujahr, 10);
+  if(bj && ej && bj >= ej) return ej;
+  return 0;
+}
+// gruen, im Jahr des Kaufs und im Jahr danach
+function neukaufPillHtml(g){
+  var j = neukaufJahr(g);
+  if(!j || j < new Date().getFullYear() - 1) return '';
+  return '<span class="ir-pill nk-pill" style="display:inline-flex; padding:1px 8px; line-height:1.25; border-radius:10px; background:#d6f0dc; color:#145a2a; border:1.5px solid #2f8a4a; font-weight:700; white-space:nowrap; margin-top:2px;">Neukauf ' + j + '</span>';
+}
+// "ersetzt am ..." unter dem Typ: welches alte Geraet war vorher da
+function ersetztHinweisHtml(g){
+  if(!g.ersetzt) return '';
+  var alt = (state.geraete || []).filter(function(x){ return x.id === g.ersetzt; })[0];
+  var am = (alt && alt.ausgeschiedenAm) || g.erstelltAm;
+  var t = 'Getauscht' + (am ? ' am ' + fmtDate(am) : '');
+  if(alt) t += ' &ndash; vorher: ' + escapeHtml(alt.typ || 'Gerät') + (alt.baujahr ? ', Bj. ' + escapeHtml(String(alt.baujahr)) : '') + (alt.seriennummer ? ', SN ' + escapeHtml(alt.seriennummer) : '');
+  return '<div class="ersetzt-hinweis" style="font-size:10.5px; color:#2f6b40; margin-top:1px;">&#8635; ' + t + '</div>';
+}
 function irPillHtml(g, bj){
   var st = irStufe(g, bj);
   if(!st) return '-';
@@ -11718,6 +11753,7 @@ function irLegendeHtml(){
     var f = IR_FARBEN[st];
     h += '<span style="display:inline-block; padding:1px 8px; margin:0 4px 2px 0; border-radius:10px; background:' + f.bg + '; color:' + f.text + '; border:1px solid ' + f.rand + ';">' + f.name + '</span>';
   });
+  h += '<span style="display:inline-block; padding:1px 8px; margin:0 4px 2px 0; border-radius:10px; background:#d6f0dc; color:#145a2a; border:1px solid #2f8a4a;">Neukauf</span>';
   h += ' &middot; rot umrandet = jetzt fällig</div>';
   return h;
 }
@@ -12164,7 +12200,8 @@ function modalErsatzSchnell(alt, altExterneId, altNr){
       nr: alt.nr || (altNr ? parseInt(altNr, 10) : null), standort: alt.standort || '',
       externeId: altExterneId || '', intervallMonate: alt.intervallMonate || 24,
       seriennummer: sn, baujahr: (bj && !isNaN(bj)) ? bj : null, fluorfrei: !!(ffEl && ffEl.checked),
-      erstelltAm: jetztIso, ersetzt: alt.id, letztePruefung: jetztIso.substring(0, 10)
+      erstelltAm: jetztIso, ersetzt: alt.id, letztePruefung: jetztIso.substring(0, 10),
+      neukauf: true, neukaufJahr: new Date().getFullYear()
     };
     g.naechstePruefung = naechsterTerminBeiAbschluss(g, jetztIso);
     var weiter = function(){
