@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-04 14:00';
-var APP_VERSION_TEXT = '04.12. 14:00';
+var APP_VERSION = '2026-12-04 15:00';
+var APP_VERSION_TEXT = '04.12. 15:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -15238,19 +15238,112 @@ function fahrtEreignisseVerarbeiten(){
 }
 // Adressen zu Start/Ziel ermitteln (OpenStreetMap) und Kunden vorschlagen
 var fbAdressCache = {};
+// Postleitzahl -> Ort (OpenStreetMap liefert an der Wiener Stadtgrenze oft "Wien" mit niederoesterreichischer PLZ)
+var FB_PLZ_ORT = { '2380': 'Perchtoldsdorf', '2345': 'Brunn am Gebirge', '2371': 'Hinterbrühl', '2372': 'Gießhübl', '2340': 'Mödling', '2344': 'Maria Enzersdorf', '2351': 'Wiener Neudorf', '2353': 'Guntramsdorf', '2384': 'Breitenfurt', '2391': 'Kaltenleutgeben', '2500': 'Baden', '2331': 'Vösendorf', '2334': 'Vösendorf' };
+function fbOrtAusOsm(a){
+  var plz = String(a.postcode || '').trim();
+  if(/^1\d{3}$/.test(plz)) return plz + ' Wien';
+  var ort = a.village || a.town || a.municipality || a.city || a.suburb || '';
+  if((!ort || ort === 'Wien') && FB_PLZ_ORT[plz]) ort = FB_PLZ_ORT[plz];
+  return (plz ? plz + ' ' : '') + ort;
+}
 function fbAdresse(geo, cb){
-  if(!geo || geo.lat == null){ cb(''); return; }
+  if(!geo || geo.lat == null){ cb('', null); return; }
   var key = geo.lat.toFixed(4) + ',' + geo.lon.toFixed(4);
-  if(fbAdressCache[key] !== undefined){ cb(fbAdressCache[key]); return; }
-  fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=de&zoom=18&lat=' + geo.lat + '&lon=' + geo.lon)
+  if(fbAdressCache[key] !== undefined){ cb(fbAdressCache[key].t, fbAdressCache[key]); return; }
+  fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=de&zoom=18&addressdetails=1&lat=' + geo.lat + '&lon=' + geo.lon)
     .then(function(r){ return r.json(); })
     .then(function(j){
       var a = j && j.address ? j.address : {};
       var str = (a.road || a.pedestrian || a.footway || '') + (a.house_number ? ' ' + a.house_number : '');
-      var ort = (a.postcode ? a.postcode + ' ' : '') + (a.village || a.town || a.city || a.suburb || '');
-      var t = [str, ort].filter(function(x){ return x.trim(); }).join(', ');
-      fbAdressCache[key] = t; cb(t);
-    }).catch(function(){ cb(''); });
+      var t = [str, fbOrtAusOsm(a)].filter(function(x){ return String(x).trim(); }).join(', ');
+      var typ = String((j && (j.type || '')) + ' ' + (j && (j.category || '')) + ' ' + (a.road || ''));
+      var info = { t: t, plz: String(a.postcode || ''), strasse: !!/motorway|trunk|autobahn|schnellstra/i.test(typ), ohneNr: !a.house_number };
+      fbAdressCache[key] = info; cb(t, info);
+    }).catch(function(){ cb('', null); });
+}
+// ---- Bekannte Orte (Firma, Lager, Zuhause ...) und Kunden-Standorte zum "Einrasten" ungenauer GPS-Punkte ----
+var FB_ORTE_ID = 'fbOrte';
+var FB_GEO_ID = 'fbGeoCache';
+function fbEinstellung(id){ return (state.einstellungen || []).filter(function(x){ return x && x.id === id; })[0] || null; }
+function fbEinstellungSpeichern(obj, cb){
+  state.einstellungen = (state.einstellungen || []).filter(function(x){ return x.id !== obj.id; }).concat([obj]);
+  dbPut('einstellungen', obj, function(){ if(cb) cb(); });
+}
+function fbOrte(){
+  var e = fbEinstellung(FB_ORTE_ID);
+  var l = e && e.orte ? e.orte.slice() : [];
+  if(!l.some(function(o){ return o.firma; })) l.unshift({ id: 'firma', firma: true, name: 'Firma', adresse: 'Ketzergasse 299, 2380 Perchtoldsdorf', lat: null, lon: null });
+  return l;
+}
+function fbOrteSpeichern(liste, cb){ fbEinstellungSpeichern({ id: FB_ORTE_ID, orte: liste }, cb); }
+function fbGeoCache(){ var e = fbEinstellung(FB_GEO_ID); return (e && e.adr) ? e.adr : {}; }
+var fbGeoCacheGeaendert = false;
+// Adresse -> Koordinaten (OpenStreetMap), dauerhaft gemerkt
+function fbGeocode(adresse, cb){
+  var n = fbNormAdr(adresse);
+  if(!n){ cb(null); return; }
+  var c = fbGeoCache();
+  if(c[n] !== undefined){ cb(c[n]); return; }
+  fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=at&limit=1&q=' + encodeURIComponent(adresse))
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      var g = (j && j[0]) ? { lat: parseFloat(j[0].lat), lon: parseFloat(j[0].lon) } : 0;
+      var e = fbEinstellung(FB_GEO_ID) || { id: FB_GEO_ID, adr: {} };
+      if(!e.adr) e.adr = {};
+      e.adr[n] = g;
+      state.einstellungen = (state.einstellungen || []).filter(function(x){ return x.id !== FB_GEO_ID; }).concat([e]);
+      fbGeoCacheGeaendert = true;
+      setTimeout(function(){ cb(g || null); }, 1100);
+    }).catch(function(){ cb(null); });
+}
+function fbGeoCacheSichern(){ if(!fbGeoCacheGeaendert) return; fbGeoCacheGeaendert = false; var e = fbEinstellung(FB_GEO_ID); if(e) dbPut('einstellungen', e, function(){}); }
+// Kunden, die zu einem Punkt passen koennten (gleiche PLZ oder gleiche Strasse, oder an dem Tag geprueft)
+function fbKundenKandidaten(info, adr, datum){
+  var plz = info && info.plz ? info.plz : '';
+  var strN = fbNormAdr(String(adr || '').split(',')[0].replace(/\s+\d+.*$/, ''));
+  return (state.kunden || []).filter(function(k){
+    if(k.geloescht || !k.adresse) return false;
+    var na = fbNormAdr(k.adresse);
+    if(strN.length >= 6 && na.indexOf(strN) > -1) return true;
+    if(plz && String(k.adresse).indexOf(plz) > -1) return true;
+    return (state.pruefungen || []).some(function(p){ return p.kundeId === k.id && p.erledigtAm && p.erledigtAm.substring(0, 10) === datum; });
+  }).slice(0, 25);
+}
+// Bester bekannter Ort / Kunde in der Naehe eines GPS-Punkts
+function fbEinrasten(geo, adr, info, datum, cb){
+  if(!geo || geo.lat == null){ cb(null); return; }
+  var radius = (info && info.strasse) ? 0.6 : 0.15;
+  var bester = null;
+  var pruef = function(name, adresse, g, kunde, extra){
+    if(!g || g.lat == null) return;
+    var d = fbEntfernungKm(geo, g);
+    if(d !== null && d <= radius + (extra || 0) && (!bester || d < bester.d)) bester = { d: d, name: name, adresse: adresse, kunde: kunde };
+  };
+  var orte = fbOrte();
+  var oi = 0;
+  var orteWeiter = function(){
+    if(oi >= orte.length){ kundenStart(); return; }
+    var o = orte[oi++];
+    if(o.lat != null){ pruef(o.name, o.adresse, o, null, 0.05); orteWeiter(); return; }
+    fbGeocode(o.adresse, function(g){
+      if(g){ o.lat = g.lat; o.lon = g.lon; if(o.firma){ var l = fbOrte(); l.forEach(function(x){ if(x.firma){ x.lat = g.lat; x.lon = g.lon; } }); fbOrteSpeichern(l); } }
+      pruef(o.name, o.adresse, g, null, 0.05); orteWeiter();
+    });
+  };
+  var kand = [];
+  var kundenStart = function(){
+    if(bester){ cb(bester); return; }
+    kand = fbKundenKandidaten(info, adr, datum);
+    kundenWeiter();
+  };
+  var ki = 0;
+  var kundenWeiter = function(){
+    if(ki >= kand.length){ fbGeoCacheSichern(); cb(bester); return; }
+    var k = kand[ki++];
+    fbGeocode(k.adresse, function(g){ pruef(k.name, k.adresse, g, k, 0); kundenWeiter(); });
+  };
+  orteWeiter();
 }
 function fbNormAdr(t){ return String(t || '').toLowerCase().replace(/straße/g, 'str').replace(/strasse/g, 'str').replace(/str\./g, 'str').replace(/[^a-z0-9äöü]/g, ''); }
 function fbKundeZuAdresse(adr, datum){
@@ -15274,31 +15367,117 @@ function fbKundeZuAdresse(adr, datum){
   return null;
 }
 var fbAdressenLaeuft = false;
+function fbAdresseBestimmen(f, wo, vorige, cb){
+  var geo = wo === 'start' ? f.startGeo : f.zielGeo;
+  // Start = Ziel der Fahrt davor, wenn das Auto dort stehen geblieben ist (gleiche Adresse statt Hausnummer 4 / 5)
+  if(wo === 'start' && vorige && vorige.zielAdresse && vorige.zielGeo && (fbEntfernungKm(geo, vorige.zielGeo) || 9) < 0.3){ cb(vorige.zielAdresse, vorige.zielKundeId || null); return; }
+  fbAdresse(geo, function(t, info){
+    fbEinrasten(geo, t, info, f.datum, function(tr){
+      if(tr) cb(tr.kunde ? tr.adresse : (tr.name && tr.adresse.indexOf(tr.name) < 0 ? tr.name + ', ' + tr.adresse : tr.adresse), tr.kunde ? tr.kunde.id : null);
+      else cb(t, null);
+    });
+  });
+}
 function fahrtAdressenErgaenzen(){
   if(fbAdressenLaeuft) return;
-  var offen = (state.fahrten || []).filter(function(f){ return f.auto && ((f.startGeo && f.startAdresse === undefined) || (f.zielGeo && f.zielAdresse === undefined)); });
+  var offen = (state.fahrten || []).filter(function(f){ return f.auto && !f.adresseHand && ((f.startGeo && f.startAdresse === undefined) || (f.zielGeo && f.zielAdresse === undefined)); });
   if(!offen.length) return;
+  offen.sort(function(a, b){ var x = (a.datum || '') + (a.abfahrt || '') + (a.ende || ''), y = (b.datum || '') + (b.abfahrt || '') + (b.ende || ''); return x < y ? -1 : (x > y ? 1 : 0); });
   fbAdressenLaeuft = true;
   var i = 0;
   var weiter = function(){
-    if(i >= offen.length){ fbAdressenLaeuft = false; render(); return; }
+    if(i >= offen.length){ fbAdressenLaeuft = false; fbGeoCacheSichern(); render(); return; }
     var f = offen[i++];
-    fbAdresse(f.startGeo, function(a1){
-      setTimeout(function(){
-        fbAdresse(f.zielGeo, function(a2){
-          // Fahrt inzwischen geloescht? Dann nicht wieder anlegen
-          var cur = (state.fahrten || []).filter(function(x){ return x.id === f.id; })[0];
-          if(!cur){ setTimeout(weiter, 1100); return; }
-          // immer den aktuellen Stand nehmen - sonst wuerde z.B. "Gepr\u00fcft" vom alten Objekt ueberschrieben
-          if(cur.startGeo && cur.startAdresse === undefined) cur.startAdresse = a1;
-          if(cur.zielGeo && cur.zielAdresse === undefined) cur.zielAdresse = a2;
-          if(!cur.kundeId && !cur.privat && cur.zuPruefen && a2){ var k = fbKundeZuAdresse(a2, cur.datum); if(k){ cur.kundeId = k.id; cur.kundeVorschlag = true; } }
-          dbPut('fahrten', cur, function(){ setTimeout(weiter, 1100); });
-        });
-      }, f.startGeo && f.zielGeo ? 1100 : 0);
-    });
+    var alle = fbFahrtenVon(f.fahrzeugId);
+    var idx = -1; for(var j = 0; j < alle.length; j++){ if(alle[j].id === f.id){ idx = j; break; } }
+    var vorige = idx > 0 ? alle[idx - 1] : null;
+    var schritt2 = function(a1, k1){
+      var cur0 = (state.fahrten || []).filter(function(x){ return x.id === f.id; })[0];
+      if(cur0 && cur0.startGeo && cur0.startAdresse === undefined){ cur0.startAdresse = a1; if(k1) cur0.startKundeId = k1; }
+      if(!(f.zielGeo && f.zielAdresse === undefined)){ fertig(); return; }
+      fbAdresseBestimmen(f, 'ziel', null, function(a2, k2){
+        var cur = (state.fahrten || []).filter(function(x){ return x.id === f.id; })[0];
+        if(!cur){ setTimeout(weiter, 1100); return; }
+        if(cur.zielGeo && cur.zielAdresse === undefined){ cur.zielAdresse = a2; if(k2) cur.zielKundeId = k2; }
+        if(!cur.kundeId && !cur.privat && cur.zuPruefen && a2){
+          var k = k2 ? kundeById(k2) : fbKundeZuAdresse(a2, cur.datum);
+          if(k){ cur.kundeId = k.id; cur.kundeVorschlag = true; }
+        }
+        fertig();
+      });
+    };
+    var fertig = function(){
+      var cur = (state.fahrten || []).filter(function(x){ return x.id === f.id; })[0];
+      if(!cur){ setTimeout(weiter, 1100); return; }
+      dbPut('fahrten', cur, function(){ setTimeout(weiter, 1100); });
+    };
+    if(f.startGeo && f.startAdresse === undefined) fbAdresseBestimmen(f, 'start', vorige, schritt2);
+    else schritt2(f.startAdresse, null);
   };
   weiter();
+}
+// Adressen eines Monats neu ermitteln (z.B. nach dem Anlegen von Orten); von Hand geaenderte bleiben
+function fbAdressenNeuMonat(fzId, monKey){
+  var n = 0;
+  fbFahrtenVon(fzId).forEach(function(f){
+    if((f.datum || '').substring(0, 7) !== monKey || !f.auto || f.adresseHand) return;
+    if(f.startGeo){ delete f.startAdresse; delete f.startKundeId; n++; }
+    if(f.zielGeo){ delete f.zielAdresse; delete f.zielKundeId; }
+  });
+  if(!n){ toast('Keine automatisch erfassten Fahrten mit Standort in diesem Monat'); return; }
+  fbAdressCache = {};
+  toast(n + ' Fahrten: Adressen werden neu ermittelt (ca. ' + Math.max(1, Math.round(n * 3 / 60)) + ' Min.)');
+  render();
+  fahrtAdressenErgaenzen();
+}
+function modalFbOrte(){
+  var orte = fbOrte();
+  var h = '<div class="modal-head"><h3>&#128205; Bekannte Orte</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:10px;">Liegt ein Start oder Ziel in der Nähe eines dieser Orte (ca. 150 m), wird genau diese Adresse eingetragen &ndash; statt der ungenauen GPS-Hausnummer. Kunden-Adressen werden automatisch genauso verwendet.</div>';
+  orte.forEach(function(o){
+    h += '<div class="card" style="padding:10px 12px;"><div class="row" style="align-items:center;"><div style="min-width:0;"><b>' + escapeHtml(o.name) + '</b><div class="meta">' + escapeHtml(o.adresse) + '</div></div>';
+    if(!o.firma) h += '<button type="button" class="btn small secondary" data-fborteweg="' + escapeHtml(o.id) + '" style="color:#c23f12; white-space:nowrap;">Löschen</button>';
+    h += '</div></div>';
+  });
+  h += '<div class="section-title" style="margin-top:14px;">Neuen Ort anlegen</div>';
+  h += '<label>Name</label><input type="text" id="fboName" placeholder="z.B. Zuhause, Lager, Tankstelle">';
+  h += '<label>Adresse</label><input type="text" id="fboAdr" placeholder="z.B. Schremsgasse 16, 2380 Perchtoldsdorf">';
+  h += '<button class="btn block" id="fboAdd" style="margin-top:10px;">Ort speichern</button>';
+  h += '<div class="meta" style="margin-top:6px;">Tipp: In einer Fahrt bei Start oder Ziel auf &bdquo;&#128205; merken&ldquo; tippen &ndash; dann wird genau der GPS-Punkt gespeichert.</div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ closeModal(); render(); };
+  document.querySelectorAll('[data-fborteweg]').forEach(function(b){
+    b.onclick = function(){
+      var id = b.getAttribute('data-fborteweg');
+      fbOrteSpeichern(fbOrte().filter(function(o){ return o.id !== id; }), modalFbOrte);
+    };
+  });
+  document.getElementById('fboAdd').onclick = function(){
+    var name = document.getElementById('fboName').value.trim(), adr = document.getElementById('fboAdr').value.trim();
+    if(!name || !adr){ toast('Bitte Name und Adresse eintragen'); return; }
+    var btn = this; btn.disabled = true; btn.textContent = 'Adresse wird gesucht ...';
+    fbGeocode(adr, function(g){
+      fbGeoCacheSichern();
+      if(!g){ btn.disabled = false; btn.textContent = 'Ort speichern'; toast('Adresse nicht gefunden - bitte mit PLZ und Ort eintragen'); return; }
+      var l = fbOrte(); l.push({ id: uid(), name: name, adresse: adr, lat: g.lat, lon: g.lon });
+      fbOrteSpeichern(l, function(){ toast('Ort gespeichert'); modalFbOrte(); });
+    });
+  };
+}
+// Ort direkt aus einer Fahrt merken (genauer GPS-Punkt)
+function modalFbOrtMerken(geo, adresse, zurueck){
+  var h = '<div class="modal-head"><h3>&#128205; Ort merken</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<label>Name</label><input type="text" id="fbmName" placeholder="z.B. Zuhause, Lager, Firma">';
+  h += '<label>Richtige Adresse</label><input type="text" id="fbmAdr" value="' + escapeHtml(adresse || '') + '">';
+  h += '<button class="btn block" id="fbmOk" style="margin-top:10px;">Speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = zurueck;
+  document.getElementById('fbmOk').onclick = function(){
+    var name = document.getElementById('fbmName').value.trim(), adr = document.getElementById('fbmAdr').value.trim();
+    if(!name || !adr){ toast('Bitte Name und Adresse eintragen'); return; }
+    var l = fbOrte(); l.push({ id: uid(), name: name, adresse: adr, lat: geo.lat, lon: geo.lon });
+    fbOrteSpeichern(l, function(){ toast('Ort gespeichert - tippe im Fahrtenbuch auf „Adressen neu ermitteln“'); zurueck(); });
+  };
 }
 // regelmaessig pruefen (beim Oeffnen und alle 2 Minuten, solange die App offen ist)
 setInterval(function(){ if(typeof appGestartet !== 'undefined' && appGestartet) fahrtEreignisseVerarbeiten(); }, 120000);
@@ -15527,7 +15706,9 @@ function renderFahrtenbuch(){
   html += '<div class="card"><div class="meta">Kilometerstand aktuell: <b>' + (letzter !== null ? fbFmt(letzter) + ' km' : 'noch keiner') + '</b></div>';
   html += '<div class="meta">Dieser Monat: <b>' + fbFmt(sm.km) + ' km</b>' + (sm.kmPrivat ? ' (dienstlich ' + fbFmt(sm.kmDienst) + ' &middot; <b style="color:#7b3fa0;">privat ' + fbFmt(sm.kmPrivat) + ' km</b>)' : '') + ' &middot; getankt: <b>' + fbFmt(sm.liter, 1) + ' l</b>' + (sm.euro ? ' &middot; <b>' + fbFmt(sm.euro, 2) + ' &euro;</b>' : '') + '</div>';
   if(fz && fz.kmGeld) html += '<div style="margin-top:8px; padding:10px 12px; border-radius:10px; background:#e5f4ea; color:#1e8449; display:flex; justify-content:space-between; align-items:center;"><span>Kilometergeld ' + aufgMonatText(mon) + '<br><span style="font-size:12px;">' + fbFmt(sm.kmDienst) + ' km dienstlich &times; ' + fbFmt(fbKmGeldSatz(fz), 2) + ' &euro;</span></span><b style="font-size:20px;">' + fbFmt(sm.kmGeld, 2) + ' &euro;</b></div>';
-  html += '<div style="display:flex; gap:8px; margin-top:10px;"><button class="btn" id="fbNeu" style="flex:1;">+ Fahrt eintragen</button><button class="btn secondary" id="fbDruck" style="flex:1;">Drucken / PDF</button></div></div>';
+  html += '<div style="display:flex; gap:8px; margin-top:10px;"><button class="btn" id="fbNeu" style="flex:1;">+ Fahrt eintragen</button><button class="btn secondary" id="fbDruck" style="flex:1;">Drucken / PDF</button></div>';
+  html += '<button class="btn block" id="fbKmGeld" style="margin-top:8px; background:#1e7b34; border-color:#1e7b34;">&#128182; Kilometergeld-Abrechnung ' + aufgMonatText(mon) + '</button>';
+  html += '<div style="display:flex; gap:8px; margin-top:8px;"><button class="btn small secondary" id="fbOrteBtn" style="flex:1;">&#128205; Bekannte Orte</button><button class="btn small secondary" id="fbAdrNeu" style="flex:1;">&#8635; Adressen neu ermitteln</button></div></div>';
   html += fbKnopfHtml(fz);
   html += fbInboxHtml(fz);
   if(!liste.length){
@@ -15569,6 +15750,15 @@ function bindFahrtenbuch(){
   if(v) v.onclick = function(){ state.fbMonat = aufgMonatVerschieben(state.fbMonat, 1); render(); };
   var neu = document.getElementById('fbNeu');
   if(neu) neu.onclick = function(){ modalFahrt(null); };
+  var kgB = document.getElementById('fbKmGeld');
+  if(kgB) kgB.onclick = modalKmGeldAbrechnung;
+  var orB = document.getElementById('fbOrteBtn');
+  if(orB) orB.onclick = modalFbOrte;
+  var anB = document.getElementById('fbAdrNeu');
+  if(anB) anB.onclick = function(){
+    var fz = fbAktuellesFahrzeug(); if(!fz) return;
+    customConfirm('Start- und Zieladressen aller automatisch erfassten Fahrten im ' + aufgMonatText(state.fbMonat) + ' neu ermitteln? Bekannte Orte und Kunden-Adressen werden dabei genau übernommen. Von Hand geänderte Adressen bleiben.', function(){ fbAdressenNeuMonat(fz.id, state.fbMonat); });
+  };
   var dr = document.getElementById('fbDruck');
   if(dr) dr.onclick = function(){
     var fz = fbAktuellesFahrzeug();
@@ -15698,6 +15888,8 @@ function modalFahrt(fahrtId){
   html += '<div style="display:flex; gap:8px;"><div style="flex:1 1 0; min-width:0;"><label>Km-Stand Start</label><input type="number" inputmode="numeric" id="ftKmS" value="' + (v.kmStart !== null && v.kmStart !== undefined ? v.kmStart : '') + '"></div><div style="flex:1 1 0; min-width:0;"><label>Km-Stand Ende</label><input type="number" inputmode="numeric" id="ftKmE" value="' + (v.kmEnde !== null && v.kmEnde !== undefined ? v.kmEnde : '') + '"></div></div>';
   html += '<div style="display:flex; align-items:center; gap:8px; margin-top:-2px;"><span class="meta" style="flex-shrink:0;">oder gefahrene km:</span><input type="number" inputmode="numeric" id="ftKmDiff" placeholder="z.B. 62" style="flex:1; min-width:0; margin:0;"></div>';
   html += '<div class="meta" id="ftStrecke" style="margin-top:6px;"></div>';
+  html += '<label>Von (Start-Adresse)</label><div style="display:flex; gap:6px;"><input type="text" id="ftVon" value="' + escapeHtml(v.startAdresse || '') + '" placeholder="z.B. Ketzergasse 299, 2380 Perchtoldsdorf" style="flex:1; min-width:0;">' + (v.startGeo ? '<button type="button" class="btn small secondary" id="ftVonMerken" style="white-space:nowrap;">&#128205; merken</button>' : '') + '</div>';
+  html += '<label>Nach (Ziel-Adresse)</label><div style="display:flex; gap:6px;"><input type="text" id="ftNach" value="' + escapeHtml(v.zielAdresse || '') + '" placeholder="z.B. Kundenadresse" style="flex:1; min-width:0;">' + (v.zielGeo ? '<button type="button" class="btn small secondary" id="ftNachMerken" style="white-space:nowrap;">&#128205; merken</button>' : '') + '</div>';
   var ftKundeText = fbKundeName(v);
   html += '<label>Kunde (optional &ndash; aus der Liste wählen oder neuen Namen eintippen)</label><input type="text" id="ftKunde" list="ftKundenListe" autocomplete="off" placeholder="Kundenname" value="' + escapeHtml(ftKundeText) + '">';
   html += '<datalist id="ftKundenListe">';
@@ -15751,6 +15943,12 @@ function modalFahrt(fahrtId){
       try{ strecke(); }catch(e){}
     };
   });
+  var ftMerken = function(geo, inpId){
+    var adr = document.getElementById(inpId).value.trim();
+    modalFbOrtMerken(geo, adr, function(){ modalFahrt(fahrtId); });
+  };
+  if(document.getElementById('ftVonMerken')) document.getElementById('ftVonMerken').onclick = function(){ ftMerken(v.startGeo, 'ftVon'); };
+  if(document.getElementById('ftNachMerken')) document.getElementById('ftNachMerken').onclick = function(){ ftMerken(v.zielGeo, 'ftNach'); };
   document.getElementById('ftAbJetzt').onclick = function(){ document.getElementById('ftAb').value = jetztZeit; };
   document.getElementById('ftEndeJetzt').onclick = function(){ document.getElementById('ftEnde').value = jetztZeit; };
   document.getElementById('ftSave').onclick = function(){
@@ -15771,6 +15969,10 @@ function modalFahrt(fahrtId){
     neu.kundeId = ftTreffer ? ftTreffer.id : '';
     neu.kundeFrei = (ftKName && !ftTreffer) ? ftKName : '';
     neu.taetigkeit = document.getElementById('ftTaet').value.trim();
+    var vonN = document.getElementById('ftVon').value.trim(), nachN = document.getElementById('ftNach').value.trim();
+    if(vonN !== String(neu.startAdresse || '') || nachN !== String(neu.zielAdresse || '')) neu.adresseHand = true;
+    if(vonN || neu.startAdresse !== undefined) neu.startAdresse = vonN;
+    if(nachN || neu.zielAdresse !== undefined) neu.zielAdresse = nachN;
     neu.fahrer = document.getElementById('ftFahrer').value.trim();
     neu.liter = fbZahl(document.getElementById('ftLiter').value);
     neu.euro = fbZahl(document.getElementById('ftEuro').value);
@@ -15794,6 +15996,122 @@ function modalFahrt(fahrtId){
       });
     });
   };
+}
+// ---------- Kilometergeld-Abrechnung (Monat) ----------
+function fbFahrerListe(liste){
+  var n = {};
+  liste.forEach(function(f){ if(f.fahrer) n[f.fahrer] = (n[f.fahrer] || 0) + 1; });
+  return Object.keys(n).sort(function(a, b){ return n[b] - n[a]; });
+}
+function fbRoute(f){
+  var a = f.startAdresse || '', b = f.zielAdresse || '';
+  if(!a && !b) return '';
+  return (a || '?') + ' → ' + (b || '?');
+}
+function fbZweck(f){
+  var kn = fbKundeName(f);
+  var t = [];
+  if(kn) t.push(kn);
+  if(f.taetigkeit) t.push(f.taetigkeit);
+  return t.join(' – ');
+}
+function modalKmGeldAbrechnung(){
+  var fz = fbAktuellesFahrzeug();
+  if(!fz) return;
+  var mon = state.fbMonat;
+  var alle = fbMonatListe(fz.id, mon, true).filter(function(f){ return !f.privat; });
+  var ungeprueft = alle.filter(function(f){ return f.auto && (f.zuPruefen || f.laufend); }).length;
+  var fahrer = fbFahrerListe(alle);
+  var vorEmpf = fz.kmGeldEmpfaenger || fz.zugeteilt || fahrer[0] || CHEF_NAME;
+  var satz = Number(fz.kmGeldSatz) || KMGELD_STANDARD;
+  var h = '<div class="modal-head"><h3>&#128182; Kilometergeld-Abrechnung</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">' + escapeHtml(fz.name) + (fz.kennzeichen ? ' (' + escapeHtml(fz.kennzeichen) + ')' : '') + ' &middot; <b>' + aufgMonatText(mon) + '</b></div>';
+  if(ungeprueft) h += '<div style="padding:10px 12px; border-radius:10px; background:#fff3d6; color:#8a5a00; margin-bottom:10px; font-size:14px;">&#9888; ' + ungeprueft + ' automatisch erfasste Fahrt' + (ungeprueft === 1 ? ' ist' : 'en sind') + ' noch nicht geprüft. Bitte zuerst prüfen (privat / dienstlich, km) &ndash; sie werden sonst nicht abgerechnet.</div>';
+  h += '<label>Kilometergeld für (Empfänger)</label><input type="text" id="kgEmpf" list="kgEmpfListe" value="' + escapeHtml(vorEmpf) + '" autocomplete="off">';
+  h += '<datalist id="kgEmpfListe">';
+  var namen = [CHEF_NAME].concat(MITARBEITER_LISTE.map(function(m){ return m.name; })).concat(fahrer);
+  namen.filter(function(n, i){ return n && namen.indexOf(n) === i; }).forEach(function(n){ h += '<option value="' + escapeHtml(n) + '">'; });
+  h += '</datalist>';
+  if(fahrer.length > 1) h += '<label style="display:flex; align-items:center; gap:10px; margin-top:10px; font-weight:400;"><input type="checkbox" id="kgNurFahrer" style="width:22px; height:22px; margin:0;" checked> Nur Fahrten, bei denen der Empfänger gefahren ist</label>';
+  h += '<label>Satz pro km (€)</label><input type="text" inputmode="decimal" id="kgSatz" value="' + String(satz.toFixed(2)).replace('.', ',') + '">';
+  h += '<div id="kgVorschau" style="margin-top:12px; padding:10px 12px; border-radius:10px; background:#e5f4ea; color:#1e5a32; font-size:14px;"></div>';
+  h += '<button class="btn block" id="kgPdf" style="margin-top:12px; background:#1e7b34; border-color:#1e7b34;">Abrechnung als PDF (drucken / teilen)</button>';
+  h += '<div class="meta" style="margin-top:8px;">Nur Dienstfahrten. Privatfahrten und Fahrten ohne Km-Stand werden nicht abgerechnet. Das amtliche Kilometergeld gilt nur für Fahrten mit einem <b>privaten</b> Fahrzeug &ndash; für ein Firmenauto darf es nicht ausbezahlt werden.</div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  var auswahl = function(){
+    var empf = document.getElementById('kgEmpf').value.trim();
+    var nurEl = document.getElementById('kgNurFahrer');
+    var s2 = fbZahl(document.getElementById('kgSatz').value) || 0;
+    var liste = alle.filter(function(f){ return !(f.auto && (f.zuPruefen || f.laufend)); });
+    if(nurEl && nurEl.checked && empf) liste = liste.filter(function(f){ return !f.fahrer || f.fahrer === empf; });
+    var ohneKm = liste.filter(function(f){ return f.kmStart == null || f.kmEnde == null || f.kmEnde < f.kmStart; }).length;
+    var km = 0;
+    liste.forEach(function(f){ if(f.kmStart != null && f.kmEnde != null && f.kmEnde >= f.kmStart) km += f.kmEnde - f.kmStart; });
+    return { empf: empf, satz: s2, liste: liste, km: km, betrag: Math.round(km * s2 * 100) / 100, ohneKm: ohneKm };
+  };
+  var vorschau = function(){
+    var a = auswahl();
+    document.getElementById('kgVorschau').innerHTML = '<b>' + a.liste.length + '</b> Dienstfahrt' + (a.liste.length === 1 ? '' : 'en') + ' &middot; <b>' + fbFmt(a.km) + ' km</b> &times; ' + fbFmt(a.satz, 2) + ' &euro;<br>Kilometergeld: <b style="font-size:18px;">' + fbFmt(a.betrag, 2) + ' &euro;</b>' + (a.ohneKm ? '<br><span style="color:#c23f12;">' + a.ohneKm + ' Fahrt(en) ohne Km-Stand &ndash; zählen nicht</span>' : '');
+  };
+  ['kgEmpf', 'kgSatz'].forEach(function(id){ document.getElementById(id).oninput = vorschau; });
+  if(document.getElementById('kgNurFahrer')) document.getElementById('kgNurFahrer').onchange = vorschau;
+  vorschau();
+  document.getElementById('kgPdf').onclick = function(){
+    var a = auswahl();
+    if(!a.liste.length){ toast('Keine abrechenbaren Dienstfahrten'); return; }
+    if(!(a.satz > 0)){ toast('Bitte Satz pro km eintragen'); return; }
+    fz.kmGeldSatz = a.satz; fz.kmGeldEmpfaenger = a.empf;
+    dbPut('fahrzeuge', fz, function(){});
+    var name = 'Kilometergeld ' + aufgMonatText(mon) + ' - ' + (a.empf || 'Fahrer') + ' - ' + (fz.kennzeichen || fz.name);
+    closeModal();
+    bsvDruckenOderTeilen(buildKmGeldHtml(fz, mon, a), lsDateinameAusBetreff(name));
+  };
+}
+function buildKmGeldHtml(fz, monKey, a){
+  var zelle = 'border:1px solid #333; padding:5px 5px; font-size:10.5px; vertical-align:top;';
+  var kopf = 'border:1px solid #333; background:#eee; padding:5px 5px; font-size:10.5px; font-weight:700; text-align:left;';
+  var re = ' text-align:right; white-space:nowrap;';
+  var wt = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+  var h = '<div class="nur-querformat" style="font-family:Arial,sans-serif; color:#111; padding:6px;">';
+  h += '<table style="width:100%; border-collapse:collapse; margin-bottom:4px;"><tr>';
+  h += '<td style="vertical-align:top; width:120px;"><img src="' + LOGO_DATA + '" style="width:105px;"></td>';
+  h += '<td style="vertical-align:top; text-align:center;"><div style="font-size:18px; font-weight:700; margin-top:6px;">KILOMETERGELD-ABRECHNUNG</div><div style="font-size:12px; margin-top:4px;">' + aufgMonatText(monKey) + '</div></td>';
+  h += '<td style="vertical-align:top; text-align:right; font-size:9px; color:#222; line-height:1.5; width:200px;">Wolfgang Janiba<br>Brandschutztechnik GmbH<br><br>Ketzergasse 299, 2380 Perchtoldsdorf<br>www.loeschtechnik.at, 0676 / 305 83 98</td></tr></table>';
+  h += '<table style="width:100%; border-collapse:collapse; margin:8px 0 10px;"><tr>';
+  h += '<td style="' + kopf + ' width:13%;">Empfänger</td><td style="' + zelle + ' width:37%;"><b>' + escapeHtml(a.empf || '') + '</b></td>';
+  h += '<td style="' + kopf + ' width:13%;">Fahrzeug</td><td style="' + zelle + ' width:37%;">' + escapeHtml(fz.name) + (fz.kennzeichen ? ' (' + escapeHtml(fz.kennzeichen) + ')' : '') + '</td></tr><tr>';
+  h += '<td style="' + kopf + '">Zeitraum</td><td style="' + zelle + '">' + aufgMonatText(monKey) + '</td>';
+  h += '<td style="' + kopf + '">Satz</td><td style="' + zelle + '">' + fbFmt(a.satz, 2) + ' &euro; pro km (amtliches Kilometergeld)</td></tr></table>';
+  h += '<table style="width:100%; border-collapse:collapse; table-layout:fixed;"><colgroup><col style="width:4%"><col style="width:10%"><col style="width:31%"><col style="width:25%"><col style="width:8%"><col style="width:8%"><col style="width:6%"><col style="width:8%"></colgroup>';
+  h += '<thead><tr><th style="' + kopf + '">Nr.</th><th style="' + kopf + '">Datum / Zeit</th><th style="' + kopf + '">Strecke (von &rarr; nach)</th><th style="' + kopf + '">Zweck / Kunde</th><th style="' + kopf + re + '">km Beginn</th><th style="' + kopf + re + '">km Ende</th><th style="' + kopf + re + '">km</th><th style="' + kopf + re + '">Betrag &euro;</th></tr></thead><tbody>';
+  a.liste.forEach(function(f, i){
+    var d = new Date(f.datum + 'T12:00:00');
+    var ok = f.kmStart != null && f.kmEnde != null && f.kmEnde >= f.kmStart;
+    var km = ok ? f.kmEnde - f.kmStart : null;
+    h += '<tr style="page-break-inside:avoid; break-inside:avoid;">';
+    h += '<td style="' + zelle + '">' + (i + 1) + '</td>';
+    h += '<td style="' + zelle + '">' + wt[d.getDay()] + ' ' + fmtDate(f.datum + 'T12:00:00') + (f.abfahrt || f.ende ? '<br>' + escapeHtml(f.abfahrt || '?') + '&ndash;' + escapeHtml(f.ende || '?') : '') + '</td>';
+    h += '<td style="' + zelle + ' word-wrap:break-word;">' + (fbHtmlText(fbRoute(f)) || '&nbsp;') + '</td>';
+    h += '<td style="' + zelle + ' word-wrap:break-word;">' + (fbHtmlText(fbZweck(f)) || 'Dienstfahrt') + '</td>';
+    h += '<td style="' + zelle + re + '">' + (f.kmStart != null ? fbFmt(f.kmStart) : '-') + '</td>';
+    h += '<td style="' + zelle + re + '">' + (f.kmEnde != null ? fbFmt(f.kmEnde) : '-') + '</td>';
+    h += '<td style="' + zelle + re + '"><b>' + (km !== null ? fbFmt(km) : '-') + '</b></td>';
+    h += '<td style="' + zelle + re + '">' + (km !== null ? fbFmt(km * a.satz, 2) : '-') + '</td></tr>';
+  });
+  h += '<tr><td colspan="6" style="' + kopf + ' text-align:right;">Summe ' + a.liste.length + ' Dienstfahrt' + (a.liste.length === 1 ? '' : 'en') + '</td><td style="' + kopf + re + '">' + fbFmt(a.km) + '</td><td style="' + kopf + re + '">' + fbFmt(a.betrag, 2) + '</td></tr>';
+  h += '</tbody></table>';
+  h += '<table style="width:55%; margin-left:45%; border-collapse:collapse; margin-top:12px; page-break-inside:avoid;">';
+  h += '<tr><td style="' + kopf + '">Gefahrene Dienst-km</td><td style="' + zelle + re + '">' + fbFmt(a.km) + ' km</td></tr>';
+  h += '<tr><td style="' + kopf + '">&times; Satz pro km</td><td style="' + zelle + re + '">' + fbFmt(a.satz, 2) + ' &euro;</td></tr>';
+  h += '<tr><td style="' + kopf + ' font-size:13px;">Auszuzahlendes Kilometergeld</td><td style="' + zelle + re + ' font-size:14px; background:#e5f4ea;"><b>' + fbFmt(a.betrag, 2) + ' &euro;</b></td></tr></table>';
+  h += '<div style="font-size:9.5px; color:#444; margin-top:8px; page-break-inside:avoid;">Kilometergeld für dienstlich veranlasste Fahrten mit dem privaten Kraftfahrzeug gemäß § 26 Z 4 EStG (amtliches Kilometergeld). Die Fahrten sind im Fahrtenbuch einzeln aufgezeichnet.</div>';
+  h += '<table style="width:100%; border-collapse:collapse; margin-top:36px; page-break-inside:avoid;"><tr>';
+  h += '<td style="width:30%; border-top:1px solid #333; padding-top:4px; font-size:10px;">Datum, Unterschrift Empfänger</td><td style="width:5%;"></td>';
+  h += '<td style="width:30%; border-top:1px solid #333; padding-top:4px; font-size:10px;">Geprüft / genehmigt (Geschäftsführung)</td><td style="width:5%;"></td>';
+  h += '<td style="width:30%; border-top:1px solid #333; padding-top:4px; font-size:10px;">Ausbezahlt am</td></tr></table>';
+  h += '</div>';
+  return h;
 }
 function buildFahrtenbuchHtml(fz, monKey, modus){
   modus = modus || 'alle';
@@ -15826,7 +16144,8 @@ function buildFahrtenbuchHtml(fz, monKey, modus){
       h += '<td style="' + zs + '">' + wt[d.getDay()] + ' ' + fmtDate(f.datum + 'T12:00:00').substring(0, 6) + '<br>' + escapeHtml(f.abfahrt || '?') + '&ndash;' + escapeHtml(f.ende || '?') + '</td>';
       var kgD = fbKmGeld(f, fz);
       h += '<td style="' + zs + '">' + (f.kmStart !== null && f.kmStart !== undefined ? fbFmt(f.kmStart) : '?') + ' &rarr; ' + (f.kmEnde !== null && f.kmEnde !== undefined ? fbFmt(f.kmEnde) : '?') + '<br><b>' + (str !== null ? fbFmt(str) + ' km' : '-') + '</b>' + (kgD ? '<br><span style="color:#1e8449;">km-Geld ' + fbFmt(kgD, 2) + ' &euro;</span>' : '') + '</td>';
-      h += '<td style="' + zs + ' word-wrap:break-word;">' + (f.privat && modus === 'alle' ? '<b>PRIVATFAHRT</b>' + (fbZeileText(f) ? '<br>' : '') : '') + (fbHtmlText(fbZeileText(f)) || (f.privat ? '' : '&nbsp;')) + '</td>';
+      var rtD = (fbKundeName(f) || f.taetigkeit) ? fbRoute(f) : '';
+      h += '<td style="' + zs + ' word-wrap:break-word;">' + (f.privat && modus === 'alle' ? '<b>PRIVATFAHRT</b>' + (fbZeileText(f) ? '<br>' : '') : '') + (fbHtmlText(fbZeileText(f)) || (f.privat ? '' : '&nbsp;')) + (rtD ? '<br><span style="color:#555; font-size:10px;">' + fbHtmlText(rtD) + '</span>' : '') + '</td>';
       h += '<td style="' + zs + '">' + (escapeHtml(f.fahrer || '') || '&nbsp;') + '</td>';
       h += '<td style="' + zs + '">' + (f.liter ? fbFmt(f.liter, 1) + ' l' : '') + (f.euro ? '<br>' + fbFmt(f.euro, 2) + ' &euro;' : '') + (!f.liter && !f.euro ? '&nbsp;' : '') + '</td></tr>';
     });
