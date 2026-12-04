@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-04 15:00';
-var APP_VERSION_TEXT = '04.12. 15:00';
+var APP_VERSION = '2026-12-04 15:45';
+var APP_VERSION_TEXT = '04.12. 15:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10782,6 +10782,115 @@ function fehlendeTermineNachtragen(kundeId){
   };
 }
 
+// Eingabehilfe im Kunden-Formular: Vorschlaege aus bestehenden Kunden, PLZ <-> Ort, Adresse eines aehnlichen Kunden uebernehmen
+function kundeEingabeHilfe(eigeneId){
+  var kunden = (state.kunden || []).filter(function(k){ return !k.geloescht && k.id !== eigeneId; });
+  var werte = function(fn){
+    var z = {};
+    kunden.forEach(function(k){ var v = String(fn(k) || '').trim(); if(v) z[v] = (z[v] || 0) + 1; });
+    return Object.keys(z).sort(function(a, b){ return z[b] - z[a] || a.localeCompare(b); }).slice(0, 400);
+  };
+  var liste = function(inpId, vals){
+    var inp = document.getElementById(inpId);
+    if(!inp || !vals.length) return;
+    var lid = 'dl_' + inpId;
+    var dl = document.getElementById(lid);
+    if(!dl){ dl = document.createElement('datalist'); dl.id = lid; inp.parentNode.appendChild(dl); }
+    dl.innerHTML = vals.map(function(v){ return '<option value="' + escapeHtml(v) + '">'; }).join('');
+    inp.setAttribute('list', lid);
+    inp.setAttribute('autocomplete', 'off');
+  };
+  liste('fName', werte(function(k){ return k.name; }));
+  liste('fObjekt', werte(function(k){ return k.objekt; }));
+  liste('fZusatz', werte(function(k){ return k.adresszusatz; }));
+  liste('fStrasse', werte(function(k){ return k.strasse; }));
+  liste('fOrt', werte(function(k){ return k.ort; }));
+  liste('fPlz', werte(function(k){ return k.plz; }));
+  liste('fObjektAdresse', werte(function(k){ return k.strasse && k.plz ? k.strasse + ', ' + k.plz + ' ' + (k.ort || '') : ''; }));
+  // PLZ <-> Ort aus den eigenen Kunden (plus bekannte Orte der Umgebung)
+  var plzOrt = {}, ortPlz = {};
+  Object.keys(FB_PLZ_ORT).forEach(function(p){ plzOrt[p] = FB_PLZ_ORT[p]; });
+  var zaehl = {};
+  kunden.forEach(function(k){
+    var p = String(k.plz || '').trim(), o = String(k.ort || '').trim();
+    if(!/^\d{4}$/.test(p) || !o) return;
+    var key = p + '|' + o; zaehl[key] = (zaehl[key] || 0) + 1;
+  });
+  var best = {};
+  Object.keys(zaehl).forEach(function(key){
+    var t = key.split('|');
+    if(!best[t[0]] || zaehl[key] > best[t[0]].n) best[t[0]] = { o: t[1], n: zaehl[key] };
+    var ol = t[1].toLowerCase();
+    if(!ortPlz[ol] || zaehl[key] > ortPlz[ol].n) ortPlz[ol] = { p: t[0], n: zaehl[key] };
+  });
+  Object.keys(best).forEach(function(p){ plzOrt[p] = best[p].o; });
+  var fPlz = document.getElementById('fPlz'), fOrt = document.getElementById('fOrt'), fStr = document.getElementById('fStrasse');
+  var ortAuto = false, plzAuto = false;
+  if(fPlz && fOrt){
+    fPlz.addEventListener('input', function(){
+      var p = fPlz.value.trim();
+      if(/^\d{4}$/.test(p) && plzOrt[p] && (!fOrt.value.trim() || ortAuto)){ fOrt.value = plzOrt[p]; ortAuto = true; }
+    });
+    fOrt.addEventListener('input', function(){
+      ortAuto = false;
+      var o = ortPlz[fOrt.value.trim().toLowerCase()];
+      if(o && (!fPlz.value.trim() || plzAuto)){ fPlz.value = o.p; plzAuto = true; }
+    });
+    fPlz.addEventListener('keydown', function(){ plzAuto = false; });
+  }
+  // Strasse aus der Liste gewaehlt: PLZ / Ort vom Kunden mit dieser Adresse ergaenzen
+  if(fStr && fPlz && fOrt){
+    fStr.addEventListener('input', function(){
+      var s = fStr.value.trim().toLowerCase();
+      if(!s) return;
+      var k = kunden.filter(function(x){ return String(x.strasse || '').trim().toLowerCase() === s && x.plz; })[0];
+      if(k){
+        if(!fPlz.value.trim()){ fPlz.value = k.plz; plzAuto = true; }
+        if(!fOrt.value.trim()){ fOrt.value = k.ort || ''; ortAuto = true; }
+      }
+    });
+  }
+  // Aehnlicher Kunde beim Namen: Daten mit einem Tipp uebernehmen
+  var fName = document.getElementById('fName');
+  if(!fName) return;
+  var box = document.createElement('div');
+  box.id = 'fAehnlich';
+  box.style.cssText = 'display:none; margin-top:6px;';
+  var nach = fName.parentNode.getAttribute('data-kopierhilfe') ? fName.parentNode : fName;
+  if(fName.parentNode && fName.parentNode.style && fName.parentNode.style.position === 'relative') nach = fName.parentNode;
+  nach.parentNode.insertBefore(box, nach.nextSibling);
+  var norm = function(t){ return String(t || '').toLowerCase().replace(/[^a-z0-9äöüß]/g, ''); };
+  var zeigen = function(){
+    var n = norm(fName.value);
+    if(n.length < 4){ box.style.display = 'none'; return; }
+    var treffer = kunden.filter(function(k){ var kn = norm(k.name); return kn && (kn.indexOf(n) === 0 || (n.length >= 6 && kn.indexOf(n) > -1) || n.indexOf(kn) === 0); }).slice(0, 3);
+    if(!treffer.length){ box.style.display = 'none'; return; }
+    var h = '';
+    treffer.forEach(function(k){
+      var adr = [k.adresszusatz, k.strasse, ((k.plz || '') + ' ' + (k.ort || '')).trim()].filter(function(x){ return x; }).join(', ') || k.adresse || '';
+      h += '<div style="display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:#eef4fb; border:1px solid #c9dcf0; margin-bottom:6px;">';
+      h += '<div style="flex:1; min-width:0; font-size:13px; color:#1a1410;"><b>' + escapeHtml(k.name) + '</b>' + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '<br><span style="color:#5a5048;">' + escapeHtml(adr) + '</span></div>';
+      h += '<button type="button" class="btn small" data-fuebern="' + escapeHtml(k.id) + '" style="white-space:nowrap; background:#1565c0; border-color:#1565c0;">Daten übernehmen</button></div>';
+    });
+    box.innerHTML = '<div class="meta" style="margin-bottom:4px;">Ähnlicher Kunde schon vorhanden &ndash; Adresse, Telefon und E-Mail übernehmen?</div>' + h;
+    box.style.display = 'block';
+    box.querySelectorAll('[data-fuebern]').forEach(function(b){
+      b.onclick = function(ev){
+        ev.preventDefault();
+        var k = kundeById(b.getAttribute('data-fuebern'));
+        if(!k) return;
+        var setz = function(id, v){ var el = document.getElementById(id); if(el && v) el.value = v; };
+        setz('fZusatz', k.adresszusatz); setz('fStrasse', k.strasse); setz('fPlz', k.plz); setz('fOrt', k.ort);
+        setz('fTelefon', k.telefon); setz('fEmail', k.email);
+        if(!k.strasse && k.adresse) setz('fStrasse', String(k.adresse).split(',')[0]);
+        box.style.display = 'none';
+        toast('Daten von ' + k.name + ' übernommen');
+      };
+    });
+  };
+  var zt = null;
+  fName.addEventListener('input', function(){ clearTimeout(zt); zt = setTimeout(zeigen, 350); });
+}
 // Kopieren/Einfügen-Knöpfe in Formularfeldern (eigene Zwischenablage, geht auch am iPhone zuverlässig)
 function feldKopierHilfe(ids){
   ids.forEach(function(id){
@@ -10846,6 +10955,7 @@ function modalNeuerKunde(opts){
   openModal(html);
   document.getElementById('mClose').onclick = closeModal;
   feldKopierHilfe(KUNDE_KOPIERFELDER);
+  kundeEingabeHilfe(null);
   document.getElementById('fTelefonLeerBtn').onclick = function(){
     var f = document.getElementById('fTelefon');
     var pos = f.selectionStart != null ? f.selectionStart : f.value.length;
@@ -10980,6 +11090,7 @@ function modalKundeBearbeiten(kundeId){
   openModal(html);
   document.getElementById('mClose').onclick = closeModal;
   feldKopierHilfe(KUNDE_KOPIERFELDER);
+  kundeEingabeHilfe(k.id);
   document.getElementById('fTelefonLeerBtn').onclick = function(){
     var f = document.getElementById('fTelefon');
     var pos = f.selectionStart != null ? f.selectionStart : f.value.length;
