@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-04 18:15';
-var APP_VERSION_TEXT = '04.12. 18:15';
+var APP_VERSION = '2026-12-04 19:00';
+var APP_VERSION_TEXT = '04.12. 19:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2668,16 +2668,35 @@ function renderDashboard(){
       if(kT && routeAdresse(kT)) html += '<div class="aufgabe-adr"><a href="' + escapeHtml(routeNaviLink(routeAdresse(kT))) + '" target="_blank" rel="noopener" onclick="event.stopPropagation();" style="color:inherit; text-decoration:none;">&#128205; ' + escapeHtml(routeAdresse(kT)) + ' <span style="color:#1d5fa8; font-weight:600;">&rsaquo; Navi</span></a></div>';
       // Was ist bei diesem Kunden zu pruefen? (nur faellige Geraete, nach Kategorie)
       if(kT && !t.erledigt){
-        var zuPruefen = {};
+        // bei mehreren Objekten: Geraete ALLER Objekte zaehlen, je Objekt aufgeschluesselt
+        var zpIds = objektIdsVon(t) || [kT.id];
+        var zuPruefen = {}, zpProObj = {}, zpGesamt = 0;
         state.geraete.forEach(function(g){
-          if(g.kundeId !== kT.id || g.ausgeschieden) return;
+          if(zpIds.indexOf(g.kundeId) < 0 || g.ausgeschieden) return;
           var kk = (g.kategorie || 'Feuerlöscher').trim();
           if(istFuellKategorie(kk)) return;
+          zpGesamt++;
           var cc = statusForDate(g.naechstePruefung).cls;
-          if(cc === 'warn' || cc === 'soon') zuPruefen[kk] = (zuPruefen[kk] || 0) + 1;
+          if(cc === 'warn' || cc === 'soon'){
+            zuPruefen[kk] = (zuPruefen[kk] || 0) + 1;
+            var po = zpProObj[g.kundeId] || (zpProObj[g.kundeId] = {});
+            po[kk] = (po[kk] || 0) + 1;
+          }
         });
+        var zpTxt = function(o){ return Object.keys(o).map(function(kk){ return o[kk] + '&times; ' + escapeHtml(kk); }).join(', '); };
         var zpK = Object.keys(zuPruefen);
-        if(zpK.length) html += '<div class="meta" style="margin-top:4px; color:var(--ink);">&#128269; Zu prüfen: <b>' + zpK.map(function(kk){ return zuPruefen[kk] + '&times; ' + escapeHtml(kk); }).join(', ') + '</b></div>';
+        if(zpK.length){
+          html += '<div class="meta" style="margin-top:4px; color:var(--ink);">&#128269; Fällig zu prüfen: <b>' + zpTxt(zuPruefen) + '</b>' + (zpIds.length > 1 ? ' <span style="font-weight:400;">(von ' + zpGesamt + ' Geräten in ' + zpIds.length + ' Objekten)</span>' : '') + '</div>';
+          if(zpIds.length > 1){
+            zpIds.forEach(function(oid){
+              if(!zpProObj[oid]) return;
+              var ok = kundeById(oid);
+              html += '<div class="meta" style="margin-left:22px; color:var(--ink);">&middot; ' + escapeHtml(objektKurz(ok) || 'Hauptadresse') + ': ' + zpTxt(zpProObj[oid]) + '</div>';
+            });
+          }
+        } else if(zpIds.length > 1 && zpGesamt){
+          html += '<div class="meta" style="margin-top:4px;">&#128269; ' + zpGesamt + ' Geräte in ' + zpIds.length + ' Objekten &ndash; derzeit keines fällig</div>';
+        }
       }
       if(t.erledigt) html += '<div class="meta" style="color:#2f7a4f;">erledigt von ' + escapeHtml(zustaendigKurz(t.erledigtVon || '')) + ' am ' + fmtDate(t.erledigtAm) + '</div>';
       var plT = (t.personen || []).indexOf('alle') >= 0 ? ['alle'] : (t.personen || []);
@@ -18937,6 +18956,99 @@ function tagesberichtVorgabe(kundeId){
   return { datum: pick ? pick.datum : heuteKey, techniker: pick ? pick.wer : ich, von: pick ? pick.zeit : '' };
 }
 
+// Tagesbericht mit mehreren Objekten: je Objekt eine Zeile (besucht / was gemacht / Befund), vorbefuellt aus den Pruefungen des Tages
+function tbObjektAusPruefungen(kundeId, datum){
+  var kat = {}, mangel = 0, anz = 0;
+  (state.pruefungen || []).forEach(function(p){
+    if(p.kundeId !== kundeId || !p.erledigt) return;
+    var d = String(p.erledigtAm || p.datum || '').substring(0, 10);
+    if(d !== datum) return;
+    var g = (state.geraete || []).filter(function(x){ return x.id === p.geraetId; })[0];
+    var kk = (g && g.kategorie) ? g.kategorie : 'Feuerlöscher';
+    kat[kk] = (kat[kk] || 0) + 1; anz++;
+    var e = String(p.ergebnis || 'In Ordnung');
+    if(e !== 'In Ordnung' && e !== 'OK') mangel++;
+  });
+  if(!anz) return null;
+  var t = Object.keys(kat).map(function(kk){ return kat[kk] + '× ' + kk; }).join(', ') + ' geprüft';
+  if(mangel) t += ' (' + mangel + ' mit Mangel)';
+  return { text: t, befund: mangel ? 'mangel' : 'io', anz: anz };
+}
+function tbObjektZeilenHtml(ids, datum, alt){
+  var h = '<div class="section-title" style="margin-top:14px;">Objekte (' + ids.length + ')</div>';
+  h += '<div class="meta" style="margin-bottom:6px;">Ankreuzen, wo ihr wart. Aus den Prüfungen des Tages wird schon vorausgefüllt.</div>';
+  h += '<button type="button" class="btn small secondary block" id="tbObjFuellen" style="margin-bottom:8px;">&#8635; Aus Prüfungen vom gewählten Datum füllen</button>';
+  ids.forEach(function(id){
+    var ok = kundeById(id);
+    var a = (alt || []).filter(function(z){ return z.kundeId === id; })[0] || {};
+    var auto = (!a.text) ? tbObjektAusPruefungen(id, datum) : null;
+    var besucht = a.besucht !== undefined ? a.besucht : !!auto;
+    var text = a.text || (auto ? auto.text : '');
+    var befund = a.befund || (auto ? auto.befund : '');
+    h += '<div class="card" data-tbobj="' + escapeHtml(id) + '" data-befund="' + befund + '" style="padding:10px 12px; margin-bottom:8px;">';
+    h += '<label style="display:flex; align-items:center; gap:10px; margin:0; font-weight:700; color:var(--ink);"><input type="checkbox" class="tbObjBes" style="width:22px; height:22px; margin:0; flex-shrink:0;"' + (besucht ? ' checked' : '') + '> ' + escapeHtml(objektKurz(ok) || 'Hauptadresse') + '</label>';
+    h += '<textarea class="tbObjText" rows="2" placeholder="Was wurde gemacht? z.B. 4 Löscher geprüft, RWA gewartet" style="margin-top:6px;">' + escapeHtml(text) + '</textarea>';
+    h += '<div style="display:flex; gap:6px; margin-top:6px;">';
+    [['io', 'i.O.', '#1e7b34'], ['mangel', 'Mängel', '#c23f12'], ['', '–', '#888']].forEach(function(b){
+      var akt = befund === b[0];
+      h += '<button type="button" class="btn small tbObjBef" data-bef="' + b[0] + '" style="flex:1; white-space:nowrap; ' + (akt ? 'background:' + b[2] + '; border-color:' + b[2] + '; color:#fff;' : 'background:transparent; color:' + b[2] + '; border-color:' + b[2] + ';') + '">' + b[1] + '</button>';
+    });
+    h += '</div></div>';
+  });
+  return h;
+}
+function tbObjektZeilenBinden(ids){
+  var faerben = function(card){
+    var akt = card.getAttribute('data-befund') || '';
+    card.querySelectorAll('.tbObjBef').forEach(function(b){
+      var f = { io: '#1e7b34', mangel: '#c23f12', '': '#888' }[b.getAttribute('data-bef')];
+      var an = b.getAttribute('data-bef') === akt;
+      b.style.background = an ? f : 'transparent'; b.style.color = an ? '#fff' : f;
+    });
+  };
+  document.querySelectorAll('[data-tbobj]').forEach(function(card){
+    card.querySelectorAll('.tbObjBef').forEach(function(b){
+      b.onclick = function(){ card.setAttribute('data-befund', b.getAttribute('data-bef')); card.querySelector('.tbObjBes').checked = true; faerben(card); };
+    });
+    card.querySelector('.tbObjText').addEventListener('input', function(){ if(this.value.trim()) card.querySelector('.tbObjBes').checked = true; });
+  });
+  var fb = document.getElementById('tbObjFuellen');
+  if(fb) fb.onclick = function(){
+    var datum = document.getElementById('tbDatum').value;
+    var n = 0;
+    document.querySelectorAll('[data-tbobj]').forEach(function(card){
+      var auto = tbObjektAusPruefungen(card.getAttribute('data-tbobj'), datum);
+      if(!auto) return;
+      n++;
+      card.querySelector('.tbObjText').value = auto.text;
+      card.querySelector('.tbObjBes').checked = true;
+      card.setAttribute('data-befund', auto.befund);
+      faerben(card);
+    });
+    toast(n ? n + ' Objekt(e) aus Prüfungen gefüllt' : 'An diesem Tag keine Prüfungen bei diesen Objekten');
+  };
+}
+function tbObjektZeilenLesen(){
+  var l = [];
+  document.querySelectorAll('[data-tbobj]').forEach(function(card){
+    l.push({ kundeId: card.getAttribute('data-tbobj'), besucht: card.querySelector('.tbObjBes').checked, text: card.querySelector('.tbObjText').value.trim(), befund: card.getAttribute('data-befund') || '' });
+  });
+  return l;
+}
+function tbObjektTabelleDruck(tb){
+  var z = (tb.objektZeilen || []).filter(function(x){ return x.besucht || x.text; });
+  if(!z.length) return '';
+  var c = 'border:1px solid #333; padding:5px; font-size:11px; vertical-align:top;';
+  var k = c + ' background:#eee; font-weight:700;';
+  var h = '<div style="margin-top:10px;"><div style="font-weight:700; font-size:11px; text-decoration:underline; text-transform:uppercase; margin-bottom:4px;">Objekte &ndash; durchgeführt</div>';
+  h += '<table style="width:100%; border-collapse:collapse;"><tr><td style="' + k + ' width:28%;">Objekt</td><td style="' + k + '">Durchgeführt</td><td style="' + k + ' width:14%; text-align:center;">Befund</td></tr>';
+  z.forEach(function(x){
+    var ok = kundeById(x.kundeId);
+    var bef = x.befund === 'io' ? '<b style="color:#1e7b34;">i.O.</b>' : (x.befund === 'mangel' ? '<b style="color:#c23f12;">Mängel</b>' : '&ndash;');
+    h += '<tr style="page-break-inside:avoid;"><td style="' + c + ' font-weight:700;">' + escapeHtml(objektKurz(ok) || '') + '</td><td style="' + c + '">' + escapeHtml(x.text || '').replace(/\n/g, '<br>') + '</td><td style="' + c + ' text-align:center;">' + bef + '</td></tr>';
+  });
+  return h + '</table></div>';
+}
 function modalTagesberichtNeu(kundeId, vorgabe){
   var k = kundeById(kundeId);
   if(!k) return;
@@ -18958,6 +19070,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
   html += '<div style="flex:1;"><label>Bis</label><input type="time" id="tbBis"></div>';
   html += '</div>';
   html += '<label>Anlage / Bereich</label><input type="text" id="tbAnlageBereich" placeholder="z.B. Küche, gesamtes Gebäude">';
+  if(tbObjIds) html += tbObjektZeilenHtml(tbObjIds, heute, null);
 
   html += '<label style="margin-top:10px;">1. Tätigkeiten laut Auftrag</label>';
   html += '<textarea id="tbTaetigkeitenAuftrag" rows="2" placeholder="Welche Arbeiten sind laut Auftrag durchzuführen?"></textarea>';
@@ -18982,6 +19095,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
   html += '<button type="button" class="btn block" id="tbSpeichernBtn" style="margin-top:18px;">Speichern &amp; Drucken</button>';
 
   openModal(html);
+  if(tbObjIds) tbObjektZeilenBinden(tbObjIds);
   document.getElementById('mClose').onclick = closeModal;
 
   var canvasTechniker = initSigPad('sigPadTechnikerTb');
@@ -19010,7 +19124,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
       unterschriftKunde: sigBild(canvasKunde),
       erstelltAm: new Date().toISOString()
     };
-    if(tbObjIds) tb.objektIds = tbObjIds;
+    if(tbObjIds){ tb.objektIds = tbObjIds; tb.objektZeilen = tbObjektZeilenLesen(); }
     dbPut('tagesberichte', tb, function(){
       state.tagesberichte.push(tb);
       if(tbTermin){
@@ -19122,7 +19236,9 @@ function buildTagesberichtDruckHtml(tb, k, qrId){
 
   // Feldhoehen so gewaehlt, dass ein normaler Bericht inkl. Unterschriften auf EINE A4-Seite passt
   html += tbAbschnitt('1. Tätigkeiten laut Auftrag', '', escapeHtml(tb.taetigkeitenAuftrag || ''), 70);
-  html += tbAbschnitt('2. Durchgeführte Tätigkeiten', '', escapeHtml(tb.durchgefuehrt || ''), 140);
+  var tbObjTab = tbObjektTabelleDruck(tb);
+  html += tbObjTab;
+  html += tbAbschnitt('2. Durchgeführte Tätigkeiten', '', escapeHtml(tb.durchgefuehrt || ''), tbObjTab ? 60 : 140);
   html += tbMaterialTabelleAusgefuellt(tb.material);
   html += tbAbschnitt('4. Feststellungen / Hinweise / offene Punkte', '', escapeHtml(tb.feststellungen || ''), 110);
   html += tbUnterschriftTabelle(tb.unterschriftTechniker, tb.unterschriftKunde, k ? k.name : null, 75);
