@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-05 12:30';
-var APP_VERSION_TEXT = '05.12. 12:30';
+var APP_VERSION = '2026-12-05 12:50';
+var APP_VERSION_TEXT = '05.12. 12:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -6893,6 +6893,20 @@ function bioHinweisHtml(g){
   var text = 'Fluorhaltig &ndash; ' + (jahr ? 'bei Innenrevision ' + jahr + ' umstellen' : 'bis 31.12.' + BIO_FRIST_JAHR + ' umstellen');
   return '<div class="bio-hinweis bio-spaeter">' + text + '</div>';
 }
+// Inventarliste: auffaelliges Schild "Fluorhaltig - tauschen bis ..." in der Status-Spalte
+function pfasTauschJahr(g){
+  if(!bioStufe(g)) return 0;
+  if(bioJetzt(g)) return -1;
+  var j = bioNaechstesJahr(g);
+  return (j && j < BIO_FRIST_JAHR) ? j : BIO_FRIST_JAHR;
+}
+function pfasPillHtml(g){
+  var j = pfasTauschJahr(g);
+  if(!j) return '';
+  var jetzt = j === -1;
+  var bg = jetzt ? '#b3261e' : '#e8f0ff', fg = jetzt ? '#fff' : '#1d3f8a', rand = jetzt ? '#b3261e' : '#3c5fb8';
+  return '<span class="ir-pill pfas-pill" style="display:inline-flex; padding:1px 8px; line-height:1.25; border-radius:10px; background:' + bg + '; color:' + fg + '; border:1.5px dashed ' + rand + '; font-weight:700; white-space:nowrap; margin-top:2px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">' + (jetzt ? '&#9888; Fluor: JETZT tauschen' : 'Fluor: Tausch bis ' + j) + '</span>';
+}
 function bioZusammenfassungHtml(liste){
   var n = 0, jetztN = 0;
   (liste || []).forEach(function(g){ var st = bioStufe(g); if(st){ n++; if(bioJetzt(g)) jetztN++; } });
@@ -6900,7 +6914,12 @@ function bioZusammenfassungHtml(liste){
   var h = '<div class="bio-zusammenfassung" style="margin-top:8px; border:1.5px solid #1e6b3a; border-radius:6px; padding:5px 12px; font-size:11.5px; background:#eef7f0; page-break-inside:avoid; break-inside:avoid; -webkit-print-color-adjust:exact; print-color-adjust:exact;">';
   h += '<b style="color:#1e6b3a;">Fluorfrei-Umstellung:</b> ' + n + ' fluorhaltige' + (n === 1 ? 'r' : '') + ' Schaum-/Fettbrandlöscher ' + (n === 1 ? 'muss' : 'müssen') + ' bis spätestens 31.12.' + BIO_FRIST_JAHR + ' umgestellt werden (EU-VO 2025/1988)';
   if(jetztN) h += ', davon <b style="color:#b3261e;">' + jetztN + ' jetzt</b> (Innenrevision fällig)';
-  h += '.</div>';
+  h += '.';
+  var proJahr = {};
+  (liste || []).forEach(function(g){ var j = pfasTauschJahr(g); if(j > 0) proJahr[j] = (proJahr[j] || 0) + 1; });
+  var js = Object.keys(proJahr).sort();
+  if(js.length) h += '<br>Tauschplan: ' + (jetztN ? '<b style="color:#b3261e;">jetzt: ' + jetztN + '</b> &middot; ' : '') + js.map(function(j){ return '<b>bis ' + j + ': ' + proJahr[j] + ' Stk.</b>'; }).join(' &middot; ');
+  h += '</div>';
   return h;
 }
 
@@ -9415,7 +9434,8 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
       gruppen[kat].forEach(function(g, i){
         var bjStatus = (!istPZ && !istBegehung && g.baujahr && zeigtInnenrevision && istInnenrevisionspflichtig(g)) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null;
         var nkPill = (!istPZ && !istBegehung) ? neukaufPillHtml(g) : '';
-        var statusSpalte = (!istPZ && !istBegehung && zeigtInnenrevision) ? ('<td>' + (bjStatus ? irPillHtml(g, bjStatus) : (nkPill ? '' : '-')) + (nkPill ? '<br>' + nkPill : '') + '</td>') : '';
+        var pfPill = (!istPZ && !istBegehung) ? pfasPillHtml(g) : '';
+        var statusSpalte = (!istPZ && !istBegehung && zeigtInnenrevision) ? ('<td>' + (bjStatus ? irPillHtml(g, bjStatus) : ((nkPill || pfPill) ? '' : '-')) + (pfPill ? '<br>' + pfPill : '') + (nkPill ? '<br>' + nkPill : '') + '</td>') : '';
         var mittelspalten;
         if(istPZ){
           var zeitspanneText = '-';
@@ -9442,6 +9462,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
         var zeilenStil = '';
         var istNeukauf = !istPZ && !istBegehung && !!nkPill;
         if(bjStatus && bjStatus.cls === 'warn') zeilenStil = ' style="background:#fbdcd2; color:#8a2a10;"';
+        else if(pfPill && !istNeukauf) zeilenStil = ' style="box-shadow:inset 5px 0 0 #3c5fb8; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
         else if(istNeukauf) zeilenStil = ' class="nk-zeile" style="background:#e3f5e7; box-shadow:inset 5px 0 0 #2f8a4a; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
         html += '<tr' + zeilenStil + '><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : (istNeukauf ? '<span class="nk-neu" style="display:inline-flex; background:#2f8a4a; color:#fff; font-weight:800; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">NEU</span><b>' + escapeHtml(g.typ || '-') + '</b>' : escapeHtml(g.typ || '-'))) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
       });
@@ -11823,6 +11844,7 @@ function irLegendeHtml(){
     h += '<span style="display:inline-block; padding:1px 8px; margin:0 4px 2px 0; border-radius:10px; background:' + f.bg + '; color:' + f.text + '; border:1px solid ' + f.rand + ';">' + f.name + '</span>';
   });
   h += '<span style="display:inline-block; padding:1px 8px; margin:0 4px 2px 0; border-radius:10px; background:#d6f0dc; color:#145a2a; border:1px solid #2f8a4a;">NEU = Neukauf (bis zur nächsten Prüfung)</span>';
+  h += '<span style="display:inline-block; padding:1px 8px; margin:0 4px 2px 0; border-radius:10px; background:#e8f0ff; color:#1d3f8a; border:1px dashed #3c5fb8;">Fluor: Tausch bis = fluorhaltig, muss getauscht werden</span>';
   h += ' &middot; rot umrandet = jetzt fällig</div>';
   return h;
 }
