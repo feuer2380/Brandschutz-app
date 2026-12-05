@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-05 10:45';
-var APP_VERSION_TEXT = '05.12. 10:45';
+var APP_VERSION = '2026-12-05 12:30';
+var APP_VERSION_TEXT = '05.12. 12:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -9603,7 +9603,7 @@ function modalGeraeteuebersicht(kundeId){
       b.onclick = function(){ aktKat = b.getAttribute('data-alkat') || null; neuZeichnen(); };
     });
     document.getElementById('druckBtnAL').onclick = function(){
-      bsvDruckenOderTeilen(buildGeraeteuebersichtHtml(kundeId, aktKat), lsDateinameAusBetreff('Inventarliste ' + (k ? kundeAnzeigeName(k) : '') + (aktKat ? ' - ' + aktKat : '')));
+      bsvDruckenOderTeilen(buildGeraeteuebersichtHtml(kundeId, aktKat), lsDateinameAusBetreff('Inventarliste ' + (kundeById(kundeId) ? kundeAnzeigeName(kundeById(kundeId)) : '') + (aktKat ? ' - ' + aktKat : '')));
     };
     document.getElementById('mailBtnAL').onclick = function(){
       var k = kundeById(kundeId);
