@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-04 20:40';
-var APP_VERSION_TEXT = '04.12. 20:40';
+var APP_VERSION = '2026-12-05 10:45';
+var APP_VERSION_TEXT = '05.12. 10:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -8122,7 +8122,7 @@ function renderKundeDetail(kundeId){
   html += '<button class="btn block secondary" style="margin-top:10px;" id="brandschutzplanBtn">Brandschutzplan (Melder-Nummer suchen)</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="tagesberichtBtn">Tagesbericht</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="fuellhistorieKundeBtn">Füllhistorie (Perchtl Zisch / CO2-Flaschen)</button>';
-  html += '<button class="btn block secondary" style="margin-top:10px;" id="ausstattungBtn">Ausstattungsliste (was ist wo im Gebäude)</button>';
+  html += '<button class="btn block secondary" style="margin-top:10px;" id="ausstattungBtn">Inventarliste (was ist wo im Gebäude)</button>';
   var rbAnzahl = rueckblickEintraege(kundeId, 0).length;
   html += '<button class="btn block secondary" style="margin-top:10px;" id="rueckblickBtn">Ausgeschiedene / getauschte Geräte' + (rbAnzahl ? ' (' + rbAnzahl + ')' : '') + '</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="qrKundeBtn">QR-Code für Kunde anzeigen</button>';
@@ -9385,7 +9385,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
   var html = '';
   html += '<div class="bericht-brief ausstattung">';
   html += '<div class="pb-kopfzeile">';
-  html += '<div class="pb-titel"><h1>Ausstattungsliste</h1><div class="sub">' + (nurKategorie ? escapeHtml(nurKategorie) : 'Übersicht Brandschutzeinrichtungen im Gebäude') + '</div></div>';
+  html += '<div class="pb-titel"><h1>Inventarliste</h1><div class="sub">' + (nurKategorie ? escapeHtml(nurKategorie) : 'Übersicht Brandschutzeinrichtungen im Gebäude') + '</div></div>';
   html += '<img src="' + LOGO_DATA + '" class="pb-logo">';
   html += '</div>';
   html += '<div class="pb-berichtnr">Stand: ' + fmtDate(new Date().toISOString()) + '</div>';
@@ -9440,8 +9440,10 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
           mittelspalten = '<td>' + ausstZelle(g.baujahr) + '</td><td>' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</td><td>' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</td>';
         }
         var zeilenStil = '';
+        var istNeukauf = !istPZ && !istBegehung && !!nkPill;
         if(bjStatus && bjStatus.cls === 'warn') zeilenStil = ' style="background:#fbdcd2; color:#8a2a10;"';
-        html += '<tr' + zeilenStil + '><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : escapeHtml(g.typ || '-')) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
+        else if(istNeukauf) zeilenStil = ' class="nk-zeile" style="background:#e3f5e7; box-shadow:inset 5px 0 0 #2f8a4a; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
+        html += '<tr' + zeilenStil + '><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : (istNeukauf ? '<span class="nk-neu" style="display:inline-flex; background:#2f8a4a; color:#fff; font-weight:800; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">NEU</span><b>' + escapeHtml(g.typ || '-') + '</b>' : escapeHtml(g.typ || '-'))) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
       });
       html += '</tbody></table>';
       if(!istPZ && !istBegehung) html += ausstStatusSummeHtml(gruppen[kat]);
@@ -9578,7 +9580,7 @@ function modalGeraeteuebersicht(kundeId){
 
   function neuZeichnen(){
     var html = '';
-    html += '<div class="modal-head no-print"><h3>Ausstattungsliste</h3><button class="close" id="mClose">&times;</button></div>';
+    html += '<div class="modal-head no-print"><h3>Inventarliste</h3><button class="close" id="mClose">&times;</button></div>';
     if(kategorienVorhanden.length > 1){
       html += '<div class="no-print" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">';
       html += '<button type="button" class="btn small' + (!aktKat ? '' : ' secondary') + '" data-alkat="">Alle</button>';
@@ -9601,13 +9603,13 @@ function modalGeraeteuebersicht(kundeId){
       b.onclick = function(){ aktKat = b.getAttribute('data-alkat') || null; neuZeichnen(); };
     });
     document.getElementById('druckBtnAL').onclick = function(){
-      bsvDruckenOderTeilen(buildGeraeteuebersichtHtml(kundeId, aktKat), 'Geraeteuebersicht.pdf');
+      bsvDruckenOderTeilen(buildGeraeteuebersichtHtml(kundeId, aktKat), lsDateinameAusBetreff('Inventarliste ' + (k ? kundeAnzeigeName(k) : '') + (aktKat ? ' - ' + aktKat : '')));
     };
     document.getElementById('mailBtnAL').onclick = function(){
       var k = kundeById(kundeId);
       var geraete = state.geraete.filter(function(g){ return g.kundeId === kundeId && !g.ausgeschieden && (!aktKat || ((g.kategorie || 'Feuerlöscher').trim()) === aktKat); });
       var zeilen = [];
-      zeilen.push('Ausstattungsliste - ' + (k ? k.name : '') + (k && k.objekt ? ' / ' + k.objekt : '') + (aktKat ? ' (' + aktKat + ')' : ''));
+      zeilen.push('Inventarliste - ' + (k ? k.name : '') + (k && k.objekt ? ' / ' + k.objekt : '') + (aktKat ? ' (' + aktKat + ')' : ''));
       zeilen.push('');
       geraete.forEach(function(g){
         var zusatz = (g.baujahr ? ', Baujahr ' + g.baujahr : '') + (g.letzteInnenrevision ? ', Innenrevision zuletzt ' + fmtDate(g.letzteInnenrevision) : '');
@@ -9616,7 +9618,7 @@ function modalGeraeteuebersicht(kundeId){
       zeilen.push('');
       zeilen.push('Wolfgang Janiba Brandschutztechnik GmbH, Ketzergasse 299, 2380 Perchtoldsdorf, Tel 0676/305 83 98');
       var text = zeilen.join('\n');
-      var mailto = 'mailto:?subject=' + encodeURIComponent('Ausstattungsliste ' + (k ? k.name : '') + (aktKat ? ' - ' + aktKat : '')) + '&body=' + encodeURIComponent(text);
+      var mailto = 'mailto:?subject=' + encodeURIComponent('Inventarliste ' + (k ? k.name : '') + (aktKat ? ' - ' + aktKat : '')) + '&body=' + encodeURIComponent(text);
       window.location.href = mailto;
     };
   }
@@ -11498,8 +11500,12 @@ function modalGeraetBearbeiten(geraetId){
     var nkEl = document.getElementById('fNeukauf');
     if(nkEl){
       var nkJ = parseInt(document.getElementById('fNeukaufJahr').value, 10);
-      if(nkEl.checked){ g.neukauf = true; g.neukaufJahr = (nkJ && nkJ > 1990) ? nkJ : new Date().getFullYear(); }
-      else { g.neukauf = false; delete g.neukaufJahr; }
+      if(nkEl.checked){
+        var nkNeuJ = (nkJ && nkJ > 1990) ? nkJ : new Date().getFullYear();
+        if(!g.neukaufAm || new Date(g.neukaufAm).getFullYear() !== nkNeuJ) g.neukaufAm = (nkNeuJ === new Date().getFullYear()) ? new Date().toISOString() : (nkNeuJ + '-12-31T12:00:00');
+        g.neukauf = true; g.neukaufJahr = nkNeuJ;
+      }
+      else { g.neukauf = false; delete g.neukaufJahr; delete g.neukaufAm; }
     }
     g.externeId = neueExterneId;
     g.standort = document.getElementById('fStandort').value.trim();
@@ -11769,10 +11775,26 @@ function neukaufJahr(g){
   if(bj && ej && bj >= ej) return ej;
   return 0;
 }
-// gruen, im Jahr des Kaufs und im Jahr danach
+// Datum des Neukaufs (fuer die Anzeige-Dauer)
+function neukaufDatum(g){
+  var j = neukaufJahr(g);
+  if(!j) return null;
+  var kand = [g.neukaufAm, g.erstelltAm].filter(function(x){ return x && new Date(x).getFullYear() === j; })[0];
+  return new Date(kand || (j + '-12-31T12:00:00'));
+}
+// "frisch gekauft": sichtbar bis zur naechsten regulaeren Pruefung (ca. 2 Jahre spaeter), dann verschwindet die Markierung
+function neukaufAktiv(g){
+  var d = neukaufDatum(g);
+  if(!d || isNaN(d)) return false;
+  if(g.letztePruefung){
+    var lp = new Date(g.letztePruefung);
+    if(!isNaN(lp) && lp.getTime() > d.getTime() + 180 * 86400000) return false;
+  }
+  return true;
+}
 function neukaufPillHtml(g){
   var j = neukaufJahr(g);
-  if(!j || j < new Date().getFullYear() - 1) return '';
+  if(!j || !neukaufAktiv(g)) return '';
   return '<span class="ir-pill nk-pill" style="display:inline-flex; padding:1px 8px; line-height:1.25; border-radius:10px; background:#d6f0dc; color:#145a2a; border:1.5px solid #2f8a4a; font-weight:700; white-space:nowrap; margin-top:2px;">Neukauf ' + j + '</span>';
 }
 // "ersetzt am ..." unter dem Typ: welches alte Geraet war vorher da
@@ -11800,7 +11822,7 @@ function irLegendeHtml(){
     var f = IR_FARBEN[st];
     h += '<span style="display:inline-block; padding:1px 8px; margin:0 4px 2px 0; border-radius:10px; background:' + f.bg + '; color:' + f.text + '; border:1px solid ' + f.rand + ';">' + f.name + '</span>';
   });
-  h += '<span style="display:inline-block; padding:1px 8px; margin:0 4px 2px 0; border-radius:10px; background:#d6f0dc; color:#145a2a; border:1px solid #2f8a4a;">Neukauf</span>';
+  h += '<span style="display:inline-block; padding:1px 8px; margin:0 4px 2px 0; border-radius:10px; background:#d6f0dc; color:#145a2a; border:1px solid #2f8a4a;">NEU = Neukauf (bis zur nächsten Prüfung)</span>';
   h += ' &middot; rot umrandet = jetzt fällig</div>';
   return h;
 }
@@ -12248,7 +12270,7 @@ function modalErsatzSchnell(alt, altExterneId, altNr){
       externeId: altExterneId || '', intervallMonate: alt.intervallMonate || 24,
       seriennummer: sn, baujahr: (bj && !isNaN(bj)) ? bj : null, fluorfrei: !!(ffEl && ffEl.checked),
       erstelltAm: jetztIso, ersetzt: alt.id, letztePruefung: jetztIso.substring(0, 10),
-      neukauf: true, neukaufJahr: new Date().getFullYear()
+      neukauf: true, neukaufJahr: new Date().getFullYear(), neukaufAm: jetztIso
     };
     g.naechstePruefung = naechsterTerminBeiAbschluss(g, jetztIso);
     var weiter = function(){
