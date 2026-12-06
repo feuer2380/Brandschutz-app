@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-06 11:30';
-var APP_VERSION_TEXT = '06.12. 11:30';
+var APP_VERSION = '2026-12-06 11:45';
+var APP_VERSION_TEXT = '06.12. 11:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2102,7 +2102,7 @@ function kundeKarteOderTerminVerweis(k, eintraege, statusFn){
   var dT = new Date(tv.key + 'T12:00:00');
   var h = '<div class="aufgabe blau" data-dashtermin="' + tv.key + '" style="cursor:pointer; padding:10px 14px; border-style:dashed;">';
   h += '<div style="display:flex; align-items:center; gap:10px;"><div style="flex:1; min-width:0;"><b>' + escapeHtml(kundeAnzeigeName(k)) + '</b>';
-  h += '<div class="meta">' + reihe.map(function(x){ return kats[x] + '&times; ' + escapeHtml(x); }).join(' &middot; ') + '</div></div>';
+  h += '<div class="meta">' + reihe.map(function(x){ return kats[x] + '&times; ' + escapeHtml(x); }).join(' &middot; ') + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '</div></div>';
   h += '<span class="badge blau" style="white-space:nowrap;">&#128197; beim Termin ' + wt[dT.getDay()] + ' ' + fmtDate(tv.key + 'T12:00:00').substring(0, 6) + (tv.t.zeit ? ' ' + escapeHtml(tv.t.zeit) : '') + '</span></div></div>';
   return h;
 }
@@ -2640,7 +2640,12 @@ function renderDashboard(){
     });
   }
   dashTerminKunden = {};
-  terminTage.forEach(function(e){ if(e.t.kundeId && !e.t.erledigt && !dashTerminKunden[e.t.kundeId]) dashTerminKunden[e.t.kundeId] = e; });
+  terminTage.forEach(function(e){
+    if(e.t.erledigt) return;
+    // auch alle Objekte, die am Termin haengen (mehrere Objekte derselben Kundennummer)
+    var ids = (objektIdsVon(e.t) || []).concat(e.t.kundeId ? [e.t.kundeId] : []);
+    ids.forEach(function(id){ if(!dashTerminKunden[id]) dashTerminKunden[id] = e; });
+  });
   if(terminTage.length){
     // Ordnung: zuerst Termine bei Kunden, dann interne Termine (ohne Kunde); jeweils nach Datum/Uhrzeit
     terminTage.sort(function(a, b){
