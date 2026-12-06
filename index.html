@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-05 12:50';
-var APP_VERSION_TEXT = '05.12. 12:50';
+var APP_VERSION = '2026-12-06 10:40';
+var APP_VERSION_TEXT = '06.12. 10:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -5498,7 +5498,7 @@ function renderScan(){
   // Schnell-Scan Schalter
   html += '<label class="card" style="display:flex; align-items:center; gap:10px; padding:12px 14px; margin-bottom:10px; cursor:pointer;">';
   html += '<input type="checkbox" id="schnellScanChk" style="width:22px; height:22px;"' + (state.schnellScan ? ' checked' : '') + '>';
-  html += '<div style="flex:1;"><div style="font-weight:800;">Schnell-Scan</div><div class="meta">Mehrere Löscher hintereinander scannen. Jeder gilt als &bdquo;in Ordnung&ldquo;. Gesamtbericht am Schluss.</div></div></label>';
+  html += '<div style="flex:1;"><div style="font-weight:800;">Schnell-Scan</div><div class="meta">Löscher scannen &rarr; Daten prüfen &rarr; einmal <b>OK</b> drücken. Gesamtbericht am Schluss.</div></div></label>';
   html += '<div class="card" style="text-align:center; padding:10px;">';
   html += '<div id="reader" style="width:100%; border-radius:8px; overflow:hidden;"></div>';
   html += '</div>';
@@ -5513,16 +5513,21 @@ function schnellUebersichtHtml(){
   var offen = state.geraete.filter(function(g){ return g.kundeId === state.schnellKundeId && geraetSchnellFaehig(g) && state.schnellListe.indexOf(g.id) < 0; });
   offen.sort(geraeteSortierVergleich);
   var zeileOffen = function(g){
-    return '<div style="display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line);">' +
+    return '<div data-schnelloffen="' + g.id + '" style="display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line); cursor:pointer;">' +
       '<span style="flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:#c98a1c; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">&#8226;</span>' +
-      '<span style="flex:1; min-width:0; font-size:14px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</span></div>';
+      '<span style="flex:1; min-width:0; font-size:14px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</span><span style="flex:0 0 auto; color:var(--muted); font-size:13px;">antippen &rsaquo;</span></div>';
   };
   var zeileGescannt = function(g){
+    if(g.ausgeschieden){
+      return '<div style="display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line);">' +
+        '<span style="flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:#b3261e; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">&#10007;</span>' +
+        '<span style="flex:1; min-width:0; font-size:14px; text-decoration:line-through; color:var(--muted);"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + '</span><span style="flex:0 0 auto; color:#b3261e; font-size:13px; font-weight:700;">ausgeschieden</span></div>';
+    }
     var mangel = !!state.schnellMangel[g.id];
     var farbe = mangel ? '#c98a1c' : 'var(--ok)';
     return '<div style="display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line);">' +
       '<span style="flex:0 0 auto; width:22px; height:22px; border-radius:50%; background:' + farbe + '; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;">' + (mangel ? '&#9881;' : '&#10003;') + '</span>' +
-      '<span style="flex:1; min-width:0; font-size:14px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + (mangel ? ' <span style="color:#c98a1c; font-weight:700;">&ndash; Reparatur</span>' : '') + '</span>' +
+      '<span data-schnelledit="' + g.id + '" style="flex:1; min-width:0; font-size:14px; cursor:pointer;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + (mangel ? ' <span style="color:#c98a1c; font-weight:700;">&ndash; Reparatur</span>' : '') + '</span>' +
       '<button type="button" class="btn small schnellMangelBtn" data-gid="' + g.id + '" style="flex:0 0 auto; margin:0;' + (mangel ? ' background:#c98a1c; color:#fff; border-color:#c98a1c;' : ' background:transparent; color:#c98a1c; border-color:#e6c9a3;') + '">' + (mangel ? 'Mangel \u2713' : 'Mangel') + '</button>' +
       (mangel ? '<button type="button" class="btn small schnellFotoBtn" data-gid="' + g.id + '" style="flex:0 0 auto; margin:0;">\ud83d\udcf7' + ((g.mangelFotos && g.mangelFotos.length) ? ' ' + g.mangelFotos.length : '') + '</button>' : '') +
       '</div>' + (mangel ? fotoThumbsHtml(g) : '');
@@ -5531,8 +5536,10 @@ function schnellUebersichtHtml(){
   h += '<div class="section-title">Diese Runde &ndash; ' + (k ? escapeHtml(kundeAnzeigeName(k)) : '') + '</div>';
   h += '<div style="margin-top:4px; font-weight:800; color:var(--ok);">&#10003; Gescannt (' + gescannt.length + ')</div>';
   gescannt.forEach(function(g){ h += zeileGescannt(g); });
+  if(gescannt.length) h += '<div class="meta" style="margin-top:4px;">Auf einen Löscher tippen, um seine Daten zu ändern.</div>';
   if(offen.length){
     h += '<div style="margin-top:12px; font-weight:800; color:#c98a1c;">Noch offen (' + offen.length + ')</div>';
+    h += '<div class="meta">Nicht abgehakt. Scannen &ndash; oder antippen, wenn der QR-Code nicht geht.</div>';
     offen.forEach(function(g){ h += zeileOffen(g); });
   } else {
     h += '<div style="margin-top:12px; font-weight:800; color:var(--ok);">Alle Löscher dieses Kunden gescannt &#127881;</div>';
@@ -5568,6 +5575,16 @@ function bindScan(){
       if(state.schnellMangel[gid]) delete state.schnellMangel[gid]; else state.schnellMangel[gid] = true;
       try{ if(navigator.vibrate) navigator.vibrate(30); }catch(e){}
       render();
+    };
+  });
+  document.querySelectorAll('[data-schnelloffen]').forEach(function(z){
+    z.onclick = function(){ var g = geraetById(z.getAttribute('data-schnelloffen')); if(g) schnellBestaetigen(g, true); };
+  });
+  document.querySelectorAll('[data-schnelledit]').forEach(function(z){
+    z.onclick = function(){
+      stopScanner();
+      window.__nachGeraetBearbeiten = function(){ render(); };
+      modalGeraetBearbeiten(z.getAttribute('data-schnelledit'));
     };
   });
   document.querySelectorAll('.schnellFotoBtn').forEach(function(b){
@@ -5820,9 +5837,8 @@ function schnellErfassen(g){
     openModal(hw);
     document.getElementById('schNeu').onclick = function(){
       closeModal();
-      state.schnellListe = [g.id]; state.schnellKundeId = g.kundeId;
-      toast('Neue Liste · Nr. ' + geraeteNummerWert(g) + ' erfasst');
-      render();
+      state.schnellListe = []; state.schnellMangel = {}; state.schnellKundeId = g.kundeId;
+      schnellBestaetigen(g);
     };
     document.getElementById('schZurueck').onclick = function(){ closeModal(); render(); };
     return;
@@ -5833,11 +5849,57 @@ function schnellErfassen(g){
     render();
     return;
   }
-  state.schnellKundeId = g.kundeId;
-  state.schnellListe.push(g.id);
   scanPiep(true);
-  toast('\u2713 Nr. ' + geraeteNummerWert(g) + ' erfasst · ' + state.schnellListe.length + ' gesamt');
-  render();
+  schnellBestaetigen(g);
+}
+// Nach dem Scan: Daten des Loeschers zeigen, einmal OK druecken (oder Mangel / Daten aendern)
+function schnellBestaetigen(g, vonHand){
+  stopScanner();
+  var zeile = function(l, w){ return w ? '<div style="display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); font-size:15px;"><span style="flex:0 0 120px; color:var(--muted);">' + l + '</span><span style="flex:1; font-weight:600;">' + w + '</span></div>' : ''; };
+  var k = kundeById(g.kundeId);
+  var h = '<div class="modal-head"><h3>Nr. ' + geraeteNummerWert(g) + ' &middot; ' + escapeHtml(g.typ || 'Gerät') + '</h3><button class="close" id="mClose">&times;</button></div>';
+  if(vonHand) h += '<div class="meta" style="margin-bottom:6px;">Ohne Scan von Hand abhaken (z.B. QR-Aufkleber kaputt)</div>';
+  h += '<div style="margin-bottom:12px;">';
+  h += zeile('Kunde', escapeHtml(k ? kundeAnzeigeName(k) : '-'));
+  h += zeile('Standort', escapeHtml(g.standort || '-'));
+  h += zeile('Serien-Nr.', escapeHtml(g.seriennummer || '-'));
+  h += zeile('Baujahr', escapeHtml(String(g.baujahr || '-')));
+  h += zeile('Letzte Prüfung', g.letztePruefung ? fmtDate(g.letztePruefung) : '-');
+  h += zeile('Nächste Prüfung', g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-');
+  if(g.letzteInnenrevision) h += zeile('Innenrevision', fmtDate(g.letzteInnenrevision));
+  h += '</div>';
+  h += bioHinweisHtml(g);
+  h += '<button class="btn block" id="sbOk" style="margin-top:12px; background:#1e7b34; border-color:#1e7b34; font-size:18px; padding:16px;">&#10003; OK &ndash; geprüft, in Ordnung</button>';
+  h += '<div style="display:flex; gap:8px; margin-top:10px;">';
+  h += '<button class="btn secondary" id="sbMangel" style="flex:1; color:#b26a00; border-color:#c98a1c;">&#9888; Mangel</button>';
+  h += '<button class="btn secondary" id="sbAendern" style="flex:1;">&#9998; Daten ändern</button>';
+  h += '</div>';
+  h += '<button class="btn block secondary" id="sbTausch" style="margin-top:10px; color:#b3261e; border-color:#b3261e;">&#8635; Ausscheiden &amp; gegen neuen tauschen</button>';
+  h += '<button class="btn block secondary" id="sbAbbr" style="margin-top:10px;">Nicht erfassen</button>';
+  openModal(h);
+  var erfassen = function(mangel){
+    state.schnellKundeId = g.kundeId;
+    if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
+    if(mangel) state.schnellMangel[g.id] = true; else delete state.schnellMangel[g.id];
+    closeModal();
+    toast((mangel ? '\u26a0 Nr. ' : '\u2713 Nr. ') + geraeteNummerWert(g) + (mangel ? ' mit Mangel' : ' in Ordnung') + ' · ' + state.schnellListe.length + ' gesamt');
+    render();
+  };
+  document.getElementById('sbOk').onclick = function(){ erfassen(false); };
+  document.getElementById('sbMangel').onclick = function(){ erfassen(true); };
+  document.getElementById('sbAendern').onclick = function(){
+    window.__nachGeraetBearbeiten = function(){ var g2 = geraetById(g.id); if(g2) schnellBestaetigen(g2, vonHand); };
+    modalGeraetBearbeiten(g.id);
+  };
+  document.getElementById('sbTausch').onclick = function(){
+    // alter Loescher wird ausgeschieden (Grund abfragen), danach "Neues Geraet an gleicher Stelle" - beide kommen in den Gesamtbericht
+    window.__schnellTausch = { altId: g.id, kundeId: g.kundeId };
+    closeModal();
+    schnellErgebnisSetzen(g.id, 'ausscheiden');
+  };
+  var abbr = function(){ closeModal(); render(); };
+  document.getElementById('sbAbbr').onclick = abbr;
+  document.getElementById('mClose').onclick = abbr;
 }
 
 function verarbeiteScan(text){
@@ -7416,6 +7478,11 @@ function schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride){
       g.ausgeschieden = true;
       g.ausgeschiedenAm = jetztIso;
       ausscheidenVermerken(g);
+      if(window.__schnellTausch && window.__schnellTausch.altId === g.id){
+        if(state.schnellListe.length && state.schnellKundeId && state.schnellKundeId !== g.kundeId){ state.schnellListe = []; state.schnellMangel = {}; }
+        state.schnellKundeId = g.kundeId;
+        if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
+      }
       dbPut('geraete', g, function(){
         var kid = g.kundeId;
         var ersatzHtml = '';
@@ -7590,6 +7657,11 @@ function checkAbschliessenAusfuehren(geraetId, ergebnis){
       g.ausgeschieden = true;
       g.ausgeschiedenAm = jetztIso;
       ausscheidenVermerken(g);
+      if(window.__schnellTausch && window.__schnellTausch.altId === g.id){
+        if(state.schnellListe.length && state.schnellKundeId && state.schnellKundeId !== g.kundeId){ state.schnellListe = []; state.schnellMangel = {}; }
+        state.schnellKundeId = g.kundeId;
+        if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
+      }
       dbPut('geraete', g, function(){
         var kid = g.kundeId;
         var ersatzHtml = '';
@@ -10528,7 +10600,9 @@ function openModal(html){
   });
 }
 function closeModal(){
+  var zurueck = (window.__nachGeraetBearbeiten && document.getElementById('fExterneId')) ? window.__nachGeraetBearbeiten : null;
   document.getElementById('modalRoot').innerHTML = '';
+  if(zurueck){ window.__nachGeraetBearbeiten = null; setTimeout(zurueck, 80); }
 }
 
 function modalPruefungenVerschieben(kundeId){
@@ -12304,6 +12378,11 @@ function modalErsatzSchnell(alt, altExterneId, altNr){
           try{ syncOeffentlichesGeraet(alt); }catch(e){}
           neuenOffenenTerminAnlegen(g, function(){
             closeModal();
+            if(window.__schnellTausch && window.__schnellTausch.altId === alt.id){
+              state.schnellKundeId = alt.kundeId;
+              if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
+              window.__schnellTausch = null;
+            }
             loadAll(function(){ render(); toast('Getauscht: Nr. ' + (g.nr || '') + ' ' + typ + ' (nächste Prüfung ' + fmtDate(g.naechstePruefung) + ')'); });
           });
         });
