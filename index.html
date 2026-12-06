@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-06 11:45';
-var APP_VERSION_TEXT = '06.12. 11:45';
+var APP_VERSION = '2026-12-06 12:00';
+var APP_VERSION_TEXT = '06.12. 12:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1949,7 +1949,7 @@ function renderInner(){
   bindDynamic();
   document.querySelectorAll('[data-dashalle]').forEach(function(b){ b.onclick = function(){ state.dashUebAlle = true; render(); }; });
   document.querySelectorAll('[data-dashtermin]').forEach(function(c){
-    c.onclick = function(){ state.kalTag = c.getAttribute('data-dashtermin'); state.kalMonat = state.kalTag.substring(0, 7); state.tab = 'kalender'; render(); };
+    c.onclick = function(ev){ if(ev) ev.stopPropagation(); state.kalTag = c.getAttribute('data-dashtermin'); state.kalMonat = state.kalTag.substring(0, 7); state.tab = 'kalender'; render(); };
   });
   document.querySelectorAll('[data-dtbearb]').forEach(function(b){
     b.onclick = function(ev){ ev.stopPropagation(); modalKalenderTermin(b.getAttribute('data-dtbearb')); };
@@ -2100,10 +2100,11 @@ function kundeKarteOderTerminVerweis(k, eintraege, statusFn){
   eintraege.forEach(function(p){ var g = geraetFuerPruefung(p); var kat = g ? (g.kategorie || 'Feuerl\u00f6scher').trim() : (p.typ || 'Pr\u00fcfung'); if(!kats[kat]){ kats[kat] = 0; reihe.push(kat); } kats[kat]++; });
   var wt = ['So','Mo','Di','Mi','Do','Fr','Sa'];
   var dT = new Date(tv.key + 'T12:00:00');
-  var h = '<div class="aufgabe blau" data-dashtermin="' + tv.key + '" style="cursor:pointer; padding:10px 14px; border-style:dashed;">';
+  // Karte antippen -> Kunde mit seinen Loeschern; nur das blaue Termin-Schild fuehrt zum Kalender
+  var h = '<div class="aufgabe blau kunde-card" data-id="' + escapeHtml(k.id) + '" style="cursor:pointer; padding:10px 14px; border-style:dashed;">';
   h += '<div style="display:flex; align-items:center; gap:10px;"><div style="flex:1; min-width:0;"><b>' + escapeHtml(kundeAnzeigeName(k)) + '</b>';
   h += '<div class="meta">' + reihe.map(function(x){ return kats[x] + '&times; ' + escapeHtml(x); }).join(' &middot; ') + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '</div></div>';
-  h += '<span class="badge blau" style="white-space:nowrap;">&#128197; beim Termin ' + wt[dT.getDay()] + ' ' + fmtDate(tv.key + 'T12:00:00').substring(0, 6) + (tv.t.zeit ? ' ' + escapeHtml(tv.t.zeit) : '') + '</span></div></div>';
+  h += '<span class="badge blau" data-dashtermin="' + tv.key + '" style="white-space:nowrap; cursor:pointer;">&#128197; beim Termin ' + wt[dT.getDay()] + ' ' + fmtDate(tv.key + 'T12:00:00').substring(0, 6) + (tv.t.zeit ? ' ' + escapeHtml(tv.t.zeit) : '') + '</span></div></div>';
   return h;
 }
 function kundeAufgabeKarteHtml(k, eintraege, statusFn){
