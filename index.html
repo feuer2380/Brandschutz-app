@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-07 16:40';
-var APP_VERSION_TEXT = '07.12. 16:40';
+var APP_VERSION = '2026-12-07 17:00';
+var APP_VERSION_TEXT = '07.12. 17:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -11582,6 +11582,7 @@ function modalGeraetBearbeiten(geraetId){
     html += '<option value=""' + (!vaIst ? ' selected' : '') + '>Automatisch (' + VENTIL_TEXT[vaAuto] + ')</option>';
     html += '<option value="dauerdruck"' + (vaIst === 'dauerdruck' ? ' selected' : '') + '>Dauerdrucklöscher &rarr; Ventilkappe</option>';
     html += '<option value="co2"' + (vaIst === 'co2' ? ' selected' : '') + '>CO2-Löscher &rarr; CO2-Dichtung</option>';
+    html += '<option value="manometer"' + (vaIst === 'manometer' ? ' selected' : '') + '>Manometer abschrauben &rarr; Manometer-Dichtung</option>';
     html += '<option value="keins"' + (vaIst === 'keins' || vaIst === 'auflade' ? ' selected' : '') + '>Aufladelöscher / nichts</option>';
     html += '</select>';
   }
@@ -19275,6 +19276,7 @@ function tbLieferscheinMaterial(kundeId, datum){
     if(plak) m.push(plak + '\u00d7 Prüfplakette');
     if(vs.ventilkappen) m.push(vs.ventilkappen + '\u00d7 Ventilkappe');
     if(vs.co2dichtung) m.push(vs.co2dichtung + '\u00d7 CO2-Dichtung');
+    if(vs.manometer) m.push(vs.manometer + '\u00d7 Manometer-Dichtung');
   }
   return reihe.map(function(b){ return summe[b] === null ? b : (summe[b] % 1 ? String(summe[b]).replace('.', ',') : summe[b]) + '\u00d7 ' + b; });
 }
@@ -20311,7 +20313,8 @@ function ventilArtAuto(g){
   if(!g || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return '';
   var t = String(g.typ || '');
   if(/kohlendioxid|\bco2\b|\bk\s?s\s?\d|\bk\s?\d+\s?s\s?t\b/i.test(t)) return 'co2';
-  if(/dauerdruck|\b(p|s|w|f)d\s?-?\d|\bsdpf|\bsdb|\bwkl\s?\d/i.test(t)) return 'dauerdruck';
+  // Dauerdruck: SD6/SD9, PD.., WKL, Schaumloescher S6/S9 (z.B. Bavaria, IFUS)
+  if(/dauerdruck|\b(p|s|w|f)d\s?-?\d|\bsdpf|\bsdb|\bwkl\s?\d|\bs\s?\d{1,2}(?![\d,.]*\s?(l|kg)\b)|\bcpd\s?\d|tyco/i.test(t)) return 'dauerdruck';
   if(/auflade|\bp\s?\d+\s?g\b/i.test(t)) return 'auflade';
   return '';
 }
@@ -20322,15 +20325,16 @@ function ventilArt(g){
   if(v === 'keins') return '';
   return v || ventilArtAuto(echt || g);
 }
-var VENTIL_TEXT = { dauerdruck: 'Dauerdruck → Ventilkappe', co2: 'CO2 → CO2-Dichtung', auflade: 'Aufladelöscher → nichts', '': 'nicht erkannt → nichts' };
+var VENTIL_TEXT = { dauerdruck: 'Dauerdruck → Ventilkappe', co2: 'CO2 → CO2-Dichtung', manometer: 'Manometer-Dichtung', auflade: 'Aufladelöscher → nichts', '': 'nicht erkannt → nichts' };
 function lsVerschleissZaehlen(geraeteListe){
-  var n = { ventilkappen: 0, co2dichtung: 0 };
+  var n = { ventilkappen: 0, co2dichtung: 0, manometer: 0 };
   (geraeteListe || []).forEach(function(g){
     var e = String(g.ergebnis || 'In Ordnung');
     if(/aussch|ausgesch/i.test(e)) return;
     var v = ventilArt(g);
     if(v === 'dauerdruck') n.ventilkappen++;
     if(v === 'co2') n.co2dichtung++;
+    if(v === 'manometer') n.manometer++;
   });
   return n;
 }
@@ -20889,6 +20893,7 @@ function modalLieferschein(berichte, k){
     posZeileHinzu('Kleinmaterial');
     posZeileHinzu('CO2-Dichtung');
     if(vsl.co2dichtung) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.co2dichtung;
+    if(vsl.manometer){ posZeileHinzu('Manometer-Dichtung'); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.manometer; }
   }
   // Gespeicherten Lieferschein wieder einsetzen (z.B. fuer das Sekretariat)
   if(lsAlt){
