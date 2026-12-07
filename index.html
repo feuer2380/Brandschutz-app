@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-07 15:40';
-var APP_VERSION_TEXT = '07.12. 15:40';
+var APP_VERSION = '2026-12-07 16:40';
+var APP_VERSION_TEXT = '07.12. 16:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -5872,6 +5872,20 @@ function schnellObjektEntfernen(kid){
   state.schnellKundeId = erster ? erster.kundeId : null;
 }
 function schnellErfassen(g){
+  if(g.ausgeschieden){
+    stopScanner();
+    try{ scanPiep(false); }catch(e){}
+    customConfirm('Nr. ' + geraeteNummerWert(g) + ' (' + (g.typ || 'Gerät') + ') ist ausgeschieden' + (g.ausgeschiedenAm ? ' seit ' + fmtDate(g.ausgeschiedenAm) : '') + ' und kann nicht mehr geprüft werden.', function(){ render(); });
+    return;
+  }
+  if(state.schnellListe.indexOf(g.id) < 0){
+    var vorhS = letzteErledigungInnerhalb24h(g.id);
+    if(vorhS){
+      stopScanner();
+      schonGeprueftSperre(g, vorhS, function(){ schnellBestaetigen(g); });
+      return;
+    }
+  }
   // anderer Kunde als die laufende Liste?
   if(false){
     stopScanner();
@@ -7161,6 +7175,19 @@ function neuenOffenenTerminAnlegen(g, cb, altSchonGeschlossen){
   dbPut('pruefungen', pNeu, function(){ if(cb) cb(); });
 }
 
+// Doppelt pruefen sperren: wurde schon (innerhalb 24 h) geprueft -> Hinweis; nur der Chef darf bewusst nochmal speichern
+function schonGeprueftSperre(g, vorh, nochmal, zurueck){
+  var h = '<div class="modal-head"><h3>&#9940; Schon geprüft</h3></div>';
+  h += '<div style="font-size:15px; margin-bottom:14px;"><b>Nr. ' + geraeteNummerWert(g) + ' &middot; ' + escapeHtml(g.typ || 'Gerät') + '</b>' + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '<br>';
+  h += 'wurde am <b>' + fmtDate(vorh.erledigtAm) + ' um ' + fmtZeit(vorh.erledigtAm) + ' Uhr</b> schon geprüft' + (vorh.erledigtVon ? ' von ' + escapeHtml(zustaendigKurz(vorh.erledigtVon)) : '') + ' (Ergebnis: ' + escapeHtml(vorh.ergebnis || '-') + ').<br><br>Ein zweites Mal wird es nicht eingetragen &ndash; sonst zählt es doppelt.</div>';
+  h += '<button class="btn block" id="sgOk">OK, weiter</button>';
+  if(state.rolle === 'chef' && nochmal) h += '<button class="btn block secondary" id="sgNochmal" style="margin-top:10px; color:#b3261e; border-color:#b3261e;">Trotzdem nochmal eintragen (nur Chef)</button>';
+  openModal(h);
+  try{ scanPiep(false); }catch(e){}
+  document.getElementById('sgOk').onclick = function(){ closeModal(); if(zurueck) zurueck(); else render(); };
+  var n = document.getElementById('sgNochmal');
+  if(n) n.onclick = function(){ closeModal(); nochmal(); };
+}
 function letzteErledigungInnerhalb24h(geraetId){
   var grenze = new Date();
   grenze.setHours(grenze.getHours() - 24);
@@ -7492,10 +7519,8 @@ function schnellErgebnisSetzen(geraetId, ergebnis, datumOverride){
     }
   }
   var vorherige = letzteErledigungInnerhalb24h(geraetId);
-  if(vorherige){
-    customConfirm('Dieses Gerät wurde bereits am ' + fmtDate(vorherige.erledigtAm) + ' um ' + fmtZeit(vorherige.erledigtAm) + ' Uhr geprüft (Ergebnis: ' + escapeHtml(vorherige.ergebnis || '') + '). Trotzdem nochmal speichern?', function(){
-      schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride);
-    });
+  if(vorherige && ergebnis !== 'ausscheiden'){
+    schonGeprueftSperre(geraetById(geraetId), vorherige, function(){ schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride); });
     return;
   }
   schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride);
@@ -7626,10 +7651,8 @@ function checkAbschliessen(geraetId, ergebnis){
   }
   state.vorgewaehltesErgebnis = null;
   var vorherige = letzteErledigungInnerhalb24h(geraetId);
-  if(vorherige){
-    customConfirm('Dieses Gerät wurde bereits am ' + fmtDate(vorherige.erledigtAm) + ' um ' + fmtZeit(vorherige.erledigtAm) + ' Uhr geprüft (Ergebnis: ' + escapeHtml(vorherige.ergebnis || '') + '). Trotzdem nochmal speichern?', function(){
-      checkAbschliessenAusfuehren(geraetId, ergebnis);
-    });
+  if(vorherige && ergebnis !== 'ausscheiden'){
+    schonGeprueftSperre(geraetById(geraetId), vorherige, function(){ checkAbschliessenAusfuehren(geraetId, ergebnis); });
     return;
   }
   checkAbschliessenAusfuehren(geraetId, ergebnis);
@@ -11553,6 +11576,15 @@ function modalGeraetBearbeiten(geraetId){
   html += '<label>Seriennummer</label><input id="fSeriennr" type="text" value="' + escapeHtml(g.seriennummer || '') + '" placeholder="z.B. auf dem Typenschild">';
   html += '<span id="fjFluorfreiBox"><label style="display:flex; align-items:center; gap:8px; margin-top:8px;"><input type="checkbox" id="fFluorfrei" style="width:20px; height:20px;"' + (g.fluorfrei ? ' checked' : '') + '> Löschmittel fluorfrei (Bio-Schaum)</label></span>';
   html += '</div>';
+  if(String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'){
+    var vaAuto = ventilArtAuto(g), vaIst = g.ventilArt || '';
+    html += '<label>Verschleißteil bei jeder Prüfung</label><select id="fVentilArt">';
+    html += '<option value=""' + (!vaIst ? ' selected' : '') + '>Automatisch (' + VENTIL_TEXT[vaAuto] + ')</option>';
+    html += '<option value="dauerdruck"' + (vaIst === 'dauerdruck' ? ' selected' : '') + '>Dauerdrucklöscher &rarr; Ventilkappe</option>';
+    html += '<option value="co2"' + (vaIst === 'co2' ? ' selected' : '') + '>CO2-Löscher &rarr; CO2-Dichtung</option>';
+    html += '<option value="keins"' + (vaIst === 'keins' || vaIst === 'auflade' ? ' selected' : '') + '>Aufladelöscher / nichts</option>';
+    html += '</select>';
+  }
   var nkJ0 = neukaufJahr(g);
   html += '<label style="display:flex; align-items:center; gap:8px; margin-top:8px;"><input type="checkbox" id="fNeukauf" style="width:20px; height:20px;"' + (nkJ0 ? ' checked' : '') + '> Neukauf (bei uns neu gekauft) im Jahr <input id="fNeukaufJahr" type="number" inputmode="numeric" value="' + (nkJ0 || new Date().getFullYear()) + '" style="width:90px; margin:0; padding:6px 8px;"></label>';
   html += '<label>Externe ID (altes QR-Aufkleber-System)</label><div class="row" style="gap:8px;"><input id="fExterneId" type="text" value="' + escapeHtml(g.externeId || '') + '" placeholder="z.B. 2269" style="flex:1;"><button type="button" class="btn secondary" id="fExterneIdScanBtn" style="flex:0 0 auto; padding:0 14px;">&#128247;</button></div>';
@@ -11638,6 +11670,8 @@ function modalGeraetBearbeiten(geraetId){
     }
     g.seriennummer = document.getElementById('fSeriennr').value.trim();
     var ffEl = document.getElementById('fFluorfrei'); if(ffEl) g.fluorfrei = !!ffEl.checked;
+    var vaEl = document.getElementById('fVentilArt');
+    if(vaEl){ if(vaEl.value) g.ventilArt = vaEl.value; else delete g.ventilArt; }
     var nkEl = document.getElementById('fNeukauf');
     if(nkEl){
       var nkJ = parseInt(document.getElementById('fNeukaufJahr').value, 10);
@@ -19213,9 +19247,12 @@ function tagesberichtVorgabe(kundeId){
 // Tagesbericht mit mehreren Objekten: je Objekt eine Zeile (besucht / was gemacht / Befund), vorbefuellt aus den Pruefungen des Tages
 // Material aus dem gespeicherten Lieferschein (Pruefbericht) dieses Objekts an diesem Tag
 function tbLieferscheinMaterial(kundeId, datum){
-  var m = [];
+  var summe = {}, reihe = [];
+  var m = { push: function(t){ var mm = String(t).match(/^([\d,.]+)\u00d7 (.*)$/); if(!mm){ if(reihe.indexOf(t) < 0){ reihe.push(t); summe[t] = null; } return; } var a = parseFloat(mm[1].replace(',', '.')), b = mm[2]; if(summe[b] === undefined){ summe[b] = 0; reihe.push(b); } summe[b] += a; } };
+  var hatLs = false;
   (state.sammelberichte || []).forEach(function(sb){
     if(sb.kundeId !== kundeId || !sb.lsOpt || String(sb.datum || '').substring(0, 10) !== datum) return;
+    hatLs = true;
     var o = sb.lsOpt;
     var dazu = function(anz, bez){ var a = lsNum(anz); if(a > 0) m.push((a % 1 ? String(a).replace('.', ',') : a) + '× ' + bez); };
     (o.positionen || []).forEach(function(pz){ if(pz.bez) dazu(pz.anz, pz.bez); });
@@ -19223,7 +19260,23 @@ function tbLieferscheinMaterial(kundeId, datum){
     if(o.fuellung) dazu(o.fuellung.anz, 'Füllung/Austausch/Reparatur');
     if(o.plakette) dazu(o.plakette.anz, 'Prüfplakette');
   });
-  return m;
+  // ohne Lieferschein: Pruefplaketten, Ventilkappen und CO2-Dichtungen aus den Pruefungen des Tages
+  if(!hatLs){
+    var gl = [];
+    (state.pruefungen || []).forEach(function(p){
+      if(p.kundeId !== kundeId || !p.erledigt || String(p.erledigtAm || p.datum || '').substring(0, 10) !== datum) return;
+      var g = geraetById(p.geraetId);
+      if(!g || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return;
+      var c = {}; for(var kk in g) c[kk] = g[kk]; c.ergebnis = p.ergebnis;
+      gl.push(c);
+    });
+    var plak = gl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung'; }).length;
+    var vs = lsVerschleissZaehlen(gl);
+    if(plak) m.push(plak + '\u00d7 Prüfplakette');
+    if(vs.ventilkappen) m.push(vs.ventilkappen + '\u00d7 Ventilkappe');
+    if(vs.co2dichtung) m.push(vs.co2dichtung + '\u00d7 CO2-Dichtung');
+  }
+  return reihe.map(function(b){ return summe[b] === null ? b : (summe[b] % 1 ? String(summe[b]).replace('.', ',') : summe[b]) + '\u00d7 ' + b; });
 }
 // Neukauf / ausgeschieden an diesem Tag
 function tbNeukaufText(kundeId, datum){
@@ -20253,6 +20306,34 @@ function lsMaengelZerlegen(txt){
 }
 
 // berichte: Liste von Sammelberichten (eines Kunden), k: Kunde
+// Verschleissteile je geprueftem Loescher: Dauerdruck -> Ventilkappe, CO2 -> CO2-Dichtung (am Geraet aenderbar)
+function ventilArtAuto(g){
+  if(!g || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return '';
+  var t = String(g.typ || '');
+  if(/kohlendioxid|\bco2\b|\bk\s?s\s?\d|\bk\s?\d+\s?s\s?t\b/i.test(t)) return 'co2';
+  if(/dauerdruck|\b(p|s|w|f)d\s?-?\d|\bsdpf|\bsdb|\bwkl\s?\d/i.test(t)) return 'dauerdruck';
+  if(/auflade|\bp\s?\d+\s?g\b/i.test(t)) return 'auflade';
+  return '';
+}
+function ventilArt(g){
+  if(!g) return '';
+  var echt = g.id ? geraetById(g.id) : null;
+  var v = (echt && echt.ventilArt !== undefined) ? echt.ventilArt : g.ventilArt;
+  if(v === 'keins') return '';
+  return v || ventilArtAuto(echt || g);
+}
+var VENTIL_TEXT = { dauerdruck: 'Dauerdruck → Ventilkappe', co2: 'CO2 → CO2-Dichtung', auflade: 'Aufladelöscher → nichts', '': 'nicht erkannt → nichts' };
+function lsVerschleissZaehlen(geraeteListe){
+  var n = { ventilkappen: 0, co2dichtung: 0 };
+  (geraeteListe || []).forEach(function(g){
+    var e = String(g.ergebnis || 'In Ordnung');
+    if(/aussch|ausgesch/i.test(e)) return;
+    var v = ventilArt(g);
+    if(v === 'dauerdruck') n.ventilkappen++;
+    if(v === 'co2') n.co2dichtung++;
+  });
+  return n;
+}
 function lieferscheinDaten(berichte, k){
   var gruppen = [];
   var index = {};
@@ -20338,6 +20419,7 @@ function lieferscheinDaten(berichte, k){
     feuerloescher: feuerloescher,
     gruppen: gruppen,
     plaketten: plaketten,
+    verschleiss: lsVerschleissZaehlen([].concat.apply([], berichte.map(function(b){ return b.geraeteSnapshot || []; }))),
     berichtNummern: nummern,
     begehung: begehung,
     objektZeile: objektZeile,
@@ -20800,9 +20882,13 @@ function modalLieferschein(berichte, k){
       z.querySelector('.lsPosPreis').value = pz.preis || '';
     });
   } else {
+    // Ventilkappen (Dauerdruck) und CO2-Dichtungen werden aus den gepruefften Loeschern vorgezaehlt
+    var vsl = daten.verschleiss || { ventilkappen: 0, co2dichtung: 0 };
     posZeileHinzu('Ventilkappen');
+    if(vsl.ventilkappen) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.ventilkappen;
     posZeileHinzu('Kleinmaterial');
     posZeileHinzu('CO2-Dichtung');
+    if(vsl.co2dichtung) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.co2dichtung;
   }
   // Gespeicherten Lieferschein wieder einsetzen (z.B. fuer das Sekretariat)
   if(lsAlt){
