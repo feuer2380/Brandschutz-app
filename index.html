@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-07 15:00';
-var APP_VERSION_TEXT = '07.12. 15:00';
+var APP_VERSION = '2026-12-07 15:40';
+var APP_VERSION_TEXT = '07.12. 15:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -19211,27 +19211,73 @@ function tagesberichtVorgabe(kundeId){
 }
 
 // Tagesbericht mit mehreren Objekten: je Objekt eine Zeile (besucht / was gemacht / Befund), vorbefuellt aus den Pruefungen des Tages
+// Material aus dem gespeicherten Lieferschein (Pruefbericht) dieses Objekts an diesem Tag
+function tbLieferscheinMaterial(kundeId, datum){
+  var m = [];
+  (state.sammelberichte || []).forEach(function(sb){
+    if(sb.kundeId !== kundeId || !sb.lsOpt || String(sb.datum || '').substring(0, 10) !== datum) return;
+    var o = sb.lsOpt;
+    var dazu = function(anz, bez){ var a = lsNum(anz); if(a > 0) m.push((a % 1 ? String(a).replace('.', ',') : a) + '× ' + bez); };
+    (o.positionen || []).forEach(function(pz){ if(pz.bez) dazu(pz.anz, pz.bez); });
+    if(o.innen){ var j = Object.keys(o.innen.jahre || {}); dazu(o.innen.anz, 'Innenrevision' + (j.length ? ' (' + j.join('/') + ' Jahre)' : '')); }
+    if(o.fuellung) dazu(o.fuellung.anz, 'Füllung/Austausch/Reparatur');
+    if(o.plakette) dazu(o.plakette.anz, 'Prüfplakette');
+  });
+  return m;
+}
+// Neukauf / ausgeschieden an diesem Tag
+function tbNeukaufText(kundeId, datum){
+  var neu = {};
+  (state.geraete || []).forEach(function(g){
+    if(g.kundeId !== kundeId || !neukaufJahr(g)) return;
+    var d = String(g.neukaufAm || g.erstelltAm || '').substring(0, 10);
+    if(d !== datum) return;
+    var t = g.typ || g.kategorie || 'Gerät';
+    neu[t] = (neu[t] || 0) + 1;
+  });
+  var k = Object.keys(neu);
+  return k.length ? k.map(function(t){ return neu[t] + '× ' + t; }).join(', ') : '';
+}
 function tbObjektAusPruefungen(kundeId, datum){
-  var kat = {}, mangel = 0, anz = 0;
+  var kat = {}, mangel = 0, anz = 0, aus = 0;
   (state.pruefungen || []).forEach(function(p){
     if(p.kundeId !== kundeId || !p.erledigt) return;
     var d = String(p.erledigtAm || p.datum || '').substring(0, 10);
     if(d !== datum) return;
     var g = (state.geraete || []).filter(function(x){ return x.id === p.geraetId; })[0];
     var kk = (g && g.kategorie) ? g.kategorie : 'Feuerlöscher';
-    kat[kk] = (kat[kk] || 0) + 1; anz++;
     var e = String(p.ergebnis || 'In Ordnung');
-    if(e !== 'In Ordnung' && e !== 'OK') mangel++;
+    if(/aussch|ausgesch/i.test(e)){ aus++; return; }
+    kat[kk] = (kat[kk] || 0) + 1; anz++;
+    if(e !== 'In Ordnung' && e !== 'OK' && e !== 'Angeschlossen') mangel++;
   });
-  if(!anz) return null;
-  var t = Object.keys(kat).map(function(kk){ return kat[kk] + '× ' + kk; }).join(', ') + ' geprüft';
-  if(mangel) t += ' (' + mangel + ' mit Mangel)';
-  return { text: t, befund: mangel ? 'mangel' : 'io', anz: anz };
+  var nk = tbNeukaufText(kundeId, datum);
+  var mat = tbLieferscheinMaterial(kundeId, datum);
+  if(!anz && !aus && !nk && !mat.length) return null;
+  var zeilen = [];
+  if(anz) zeilen.push(Object.keys(kat).map(function(kk){ return kat[kk] + '× ' + kk; }).join(', ') + ' geprüft' + (mangel ? ' (' + mangel + ' mit Mangel)' : ''));
+  if(aus) zeilen.push(aus + '× ausgeschieden');
+  if(nk) zeilen.push('Neukauf: ' + nk);
+  if(mat.length) zeilen.push('Material: ' + mat.join(', '));
+  return { text: zeilen.join('\n'), befund: mangel ? 'mangel' : 'io', anz: anz, material: mat };
+}
+// Vorschlag fuer "3. Verwendetes Material": alles aus den Lieferscheinen des Tages (bei mehreren Objekten mit Objektname)
+function tbMaterialVorschlag(ids, datum){
+  var z = [];
+  ids.forEach(function(id){
+    var mat = tbLieferscheinMaterial(id, datum);
+    var nk = tbNeukaufText(id, datum);
+    var ok = kundeById(id);
+    var wo = (ids.length > 1 && ok) ? ' (' + objektKurz(ok) + ')' : '';
+    if(nk) z.push('Neukauf: ' + nk + wo);
+    mat.forEach(function(m){ z.push(m + wo); });
+  });
+  return z.join('\n');
 }
 function tbObjektZeilenHtml(ids, datum, alt){
   var h = '<div class="section-title" style="margin-top:14px;">Objekte (' + ids.length + ')</div>';
-  h += '<div class="meta" style="margin-bottom:6px;">Ankreuzen, wo ihr wart. Aus den Prüfungen des Tages wird schon vorausgefüllt.</div>';
-  h += '<button type="button" class="btn small secondary block" id="tbObjFuellen" style="margin-bottom:8px;">&#8635; Aus Prüfungen vom gewählten Datum füllen</button>';
+  h += '<div class="meta" style="margin-bottom:6px;">Ankreuzen, wo ihr wart. Prüfungen, Neukauf und Material (Ventilkappen usw. aus dem Lieferschein) des Tages werden vorausgefüllt.</div>';
+  h += '<button type="button" class="btn small secondary block" id="tbObjFuellen" style="margin-bottom:8px;">&#8635; Aus Prüfungen &amp; Lieferschein vom gewählten Datum füllen</button>';
   ids.forEach(function(id){
     var ok = kundeById(id);
     var a = (alt || []).filter(function(z){ return z.kundeId === id; })[0] || {};
@@ -19241,7 +19287,7 @@ function tbObjektZeilenHtml(ids, datum, alt){
     var befund = a.befund || (auto ? auto.befund : '');
     h += '<div class="card" data-tbobj="' + escapeHtml(id) + '" data-befund="' + befund + '" style="padding:10px 12px; margin-bottom:8px;">';
     h += '<label style="display:flex; align-items:center; gap:10px; margin:0; font-weight:700; color:var(--ink);"><input type="checkbox" class="tbObjBes" style="width:22px; height:22px; margin:0; flex-shrink:0;"' + (besucht ? ' checked' : '') + '> ' + escapeHtml(objektKurz(ok) || 'Hauptadresse') + '</label>';
-    h += '<textarea class="tbObjText" rows="2" placeholder="Was wurde gemacht? z.B. 4 Löscher geprüft, RWA gewartet" style="margin-top:6px;">' + escapeHtml(text) + '</textarea>';
+    h += '<textarea class="tbObjText" rows="3" placeholder="Was wurde gemacht? z.B. 4 Löscher geprüft, RWA gewartet" style="margin-top:6px;">' + escapeHtml(text) + '</textarea>';
     h += '<div style="display:flex; gap:6px; margin-top:6px;">';
     [['io', 'i.O.', '#1e7b34'], ['mangel', 'Mängel', '#c23f12'], ['', '–', '#888']].forEach(function(b){
       var akt = befund === b[0];
@@ -19350,6 +19396,19 @@ function modalTagesberichtNeu(kundeId, vorgabe){
 
   openModal(html);
   if(tbObjIds) tbObjektZeilenBinden(tbObjIds);
+  // Material / Neukauf aus Lieferschein und Tausch des Tages vorschlagen
+  var tbMatFuellen = function(nurWennLeer){
+    var mEl = document.getElementById('tbMaterial');
+    if(!mEl || (nurWennLeer && mEl.value.trim())) return 0;
+    var v = tbMaterialVorschlag(tbObjIds || [kundeId], document.getElementById('tbDatum').value);
+    if(v) mEl.value = v;
+    return v ? 1 : 0;
+  };
+  tbMatFuellen(true);
+  var tbDatEl = document.getElementById('tbDatum');
+  if(tbDatEl) tbDatEl.addEventListener('change', function(){ tbMatFuellen(true); });
+  var tbFb = document.getElementById('tbObjFuellen');
+  if(tbFb){ var altFb = tbFb.onclick; tbFb.onclick = function(){ if(altFb) altFb(); tbMatFuellen(false); }; }
   document.getElementById('mClose').onclick = closeModal;
 
   var canvasTechniker = initSigPad('sigPadTechnikerTb');
