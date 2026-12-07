@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-07 17:00';
-var APP_VERSION_TEXT = '07.12. 17:00';
+var APP_VERSION = '2026-12-08 00:00';
+var APP_VERSION_TEXT = '08.12. 00:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2459,6 +2459,21 @@ function renderAuslastung(){
 }
 
 
+// Tausch sichtbar machen: neues Geraet (am Tag der Pruefung gekauft) -> "NEU - ersetzt ...", altes -> "ersetzt durch ..."
+function tauschHinweisPruefung(p, g){
+  if(!p || !p.erledigt || !g) return '';
+  var tag = String(p.erledigtAm || p.datum || '').substring(0, 10);
+  var badge = 'display:inline-flex; padding:0 6px; border-radius:4px; font-size:10.5px; font-weight:800; margin-left:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;';
+  if(neukaufJahr(g) && String(g.neukaufAm || g.erstelltAm || '').substring(0, 10) === tag && !/aussch|ausgesch/i.test(String(p.ergebnis || ''))){
+    var alt = g.ersetzt ? geraetById(g.ersetzt) : null;
+    return ' <span style="' + badge + ' background:#2f8a4a; color:#fff;">NEUKAUF</span>' + (alt ? '<span style="color:#2f6b40; font-size:11.5px;"> ersetzt ' + escapeHtml(alt.typ || 'Gerät') + (alt.baujahr ? ' (Bj. ' + escapeHtml(String(alt.baujahr)) + ')' : '') + '</span>' : '');
+  }
+  if(g.ausgeschieden && g.ersetztDurch){
+    var neu = geraetById(g.ersetztDurch);
+    if(neu) return '<span style="color:#8a1c10; font-size:11.5px;"> &rarr; ersetzt durch ' + escapeHtml(neu.typ || 'neues Gerät') + '</span>';
+  }
+  return '';
+}
 function pruefungAnzeigeText(p, ohnePerson){
   var g = geraetFuerPruefung(p);
   if(g){
@@ -2472,6 +2487,7 @@ function pruefungAnzeigeText(p, ohnePerson){
       var nrAnzeige = geraeteNummerAnzeige(g);
       if(nrAnzeige) text += ' &middot; ' + nrAnzeige;
       if(g.standort) text += ' &middot; ' + escapeHtml(g.standort);
+      text += tauschHinweisPruefung(p, g);
     }
     if(!ohnePerson){
       if(g.zustaendig) text += ' &middot; <b style="color:#1d5fa8;">&#128100; ' + escapeHtml(zustaendigKurz(g.zustaendig)) + '</b>';
