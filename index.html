@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-06 12:00';
-var APP_VERSION_TEXT = '06.12. 12:00';
+var APP_VERSION = '2026-12-07 14:30';
+var APP_VERSION_TEXT = '07.12. 14:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2008,6 +2008,11 @@ function objektListeText(ids){
 }
 // Gehoert ein Bericht/Termin (auch) zu diesem Kunden-Eintrag?
 function gehoertZuKunde(o, kundeId){ return o.kundeId === kundeId || (o.objektIds || []).indexOf(kundeId) > -1; }
+// Objekt-Zeile unter dem Kundennamen (Uebersicht), damit man bei Gemeinden mit vielen Gebaeuden sieht, welches es war
+function objektZeileHtml(k){
+  if(!k || !k.objekt) return '';
+  return '<div style="font-weight:700; font-size:14px; color:#9a5b00; margin:2px 0 4px;">&#127970; ' + escapeHtml(objektKurz(k)) + '</div>';
+}
 function kundeAnzeigeName(k){
   if(!k) return '';
   var basis = (k.name || '').trim();
@@ -2576,6 +2581,7 @@ function renderDashboard(){
       var k = kundeFuerPruefung(liste[0]);
       html += '<div class="card"' + (k ? ' data-id="' + k.id + '"' : '') + '>';
       html += '<div class="row"><h3>' + (k ? escapeHtml(kundeAnzeigeName(k)) : 'Unbekannt') + '</h3><span class="badge ok">' + liste.length + ' erledigt</span></div>';
+      html += objektZeileHtml(k);
       liste.forEach(function(p, idx){
         var ei = ergebnisInfo(p.ergebnis);
         html += '<div class="row" style="' + (idx > 0 ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : 'margin-top:6px;') + '"><span class="meta" style="flex:1;">' + pruefungAnzeigeText(p) + (p.erledigtVon ? '<br><b>von ' + escapeHtml(p.erledigtVon === 'Chef' ? CHEF_NAME : p.erledigtVon) + '</b>' : '') + (p.bemerkung ? '<br>' + escapeHtml(p.bemerkung) : '') + '</span><span class="badge ' + ei.badgeCls + '">' + ei.label + '</span></div>';
@@ -2605,6 +2611,7 @@ function renderDashboard(){
       gpReihe.forEach(function(gk){
         var g = gpGruppen[gk];
         html += '<div class="card kunde-card" data-id="' + (g.k ? g.k.id : '') + '"><div class="row"><h3>' + (g.k ? escapeHtml(kundeAnzeigeName(g.k)) : 'Unbekannt') + '</h3><span class="badge blau">' + fmtDate(g.datum) + (g.liste.length > 1 ? ' &middot; ' + g.liste.length + ' Stk.' : '') + '</span></div>';
+        html += objektZeileHtml(g.k);
         g.liste.forEach(function(p, idx){
           html += '<div class="meta"' + (idx ? ' style="border-top:1px solid #eee3d6; margin-top:6px; padding-top:6px;"' : '') + '>' + pruefungAnzeigeText(p) + '</div>';
         });
@@ -5542,20 +5549,33 @@ function schnellUebersichtHtml(){
       (mangel ? '<button type="button" class="btn small schnellFotoBtn" data-gid="' + g.id + '" style="flex:0 0 auto; margin:0;">\ud83d\udcf7' + ((g.mangelFotos && g.mangelFotos.length) ? ' ' + g.mangelFotos.length : '') + '</button>' : '') +
       '</div>' + (mangel ? fotoThumbsHtml(g) : '');
   };
+  // mehrere Objekte/Kunden in einer Runde: je Objekt ein eigener Block mit eigenem Gesamtbericht
+  var kids = [];
+  gescannt.forEach(function(g){ if(kids.indexOf(g.kundeId) < 0) kids.push(g.kundeId); });
   var h = '<div class="card" style="margin-top:12px;">';
-  h += '<div class="section-title">Diese Runde &ndash; ' + (k ? escapeHtml(kundeAnzeigeName(k)) : '') + '</div>';
-  h += '<div style="margin-top:4px; font-weight:800; color:var(--ok);">&#10003; Gescannt (' + gescannt.length + ')</div>';
-  gescannt.forEach(function(g){ h += zeileGescannt(g); });
-  if(gescannt.length) h += '<div class="meta" style="margin-top:4px;">Auf einen Löscher tippen, um seine Daten zu ändern.</div>';
-  if(offen.length){
-    h += '<div style="margin-top:12px; font-weight:800; color:#c98a1c;">Noch offen (' + offen.length + ')</div>';
-    h += '<div class="meta">Nicht abgehakt. Scannen &ndash; oder antippen, wenn der QR-Code nicht geht.</div>';
-    offen.forEach(function(g){ h += zeileOffen(g); });
-  } else {
-    h += '<div style="margin-top:12px; font-weight:800; color:var(--ok);">Alle Löscher dieses Kunden gescannt &#127881;</div>';
-  }
-  h += '<button type="button" class="btn block" id="schnellBericht" style="margin-top:14px;">Gesamtbericht erstellen (' + gescannt.length + ')</button>';
-  h += '<button type="button" class="btn block secondary" id="schnellLeeren" style="margin-top:8px;">Liste leeren</button>';
+  h += '<div class="section-title">Diese Runde' + (kids.length > 1 ? ' &ndash; ' + kids.length + ' Objekte' : (k ? ' &ndash; ' + escapeHtml(kundeAnzeigeName(k)) : '')) + '</div>';
+  kids.forEach(function(kid, ki){
+    var kk = kundeById(kid);
+    var gs = gescannt.filter(function(g){ return g.kundeId === kid; });
+    var of = state.geraete.filter(function(g){ return g.kundeId === kid && geraetSchnellFaehig(g) && state.schnellListe.indexOf(g.id) < 0; });
+    of.sort(geraeteSortierVergleich);
+    h += '<div style="' + (ki ? 'margin-top:18px; padding-top:12px; border-top:3px solid var(--line);' : 'margin-top:4px;') + '">';
+    if(kids.length > 1 || (kk && kk.objekt)) h += '<div style="font-weight:800; font-size:16px;">' + escapeHtml(kk ? kundeAnzeigeName(kk) : 'Unbekannt') + '</div>' + objektZeileHtml(kk);
+    h += '<div style="margin-top:4px; font-weight:800; color:var(--ok);">&#10003; Gescannt (' + gs.length + ')</div>';
+    gs.forEach(function(g){ h += zeileGescannt(g); });
+    if(of.length){
+      h += '<div style="margin-top:12px; font-weight:800; color:#c98a1c;">Noch offen (' + of.length + ')</div>';
+      h += '<div class="meta">Nicht abgehakt. Scannen &ndash; oder antippen, wenn der QR-Code nicht geht.</div>';
+      of.forEach(function(g){ h += zeileOffen(g); });
+    } else {
+      h += '<div style="margin-top:12px; font-weight:800; color:var(--ok);">Alle Löscher ' + (kk && kk.objekt ? 'von ' + escapeHtml(objektKurz(kk)) : 'dieses Kunden') + ' gescannt &#127881;</div>';
+    }
+    h += '<button type="button" class="btn block schnellBerichtBtn" data-kid="' + escapeHtml(kid) + '" style="margin-top:12px;">Gesamtbericht' + (kids.length > 1 && kk && kk.objekt ? ' ' + escapeHtml(objektKurz(kk)) : '') + ' erstellen (' + gs.length + ')</button>';
+    if(kids.length > 1) h += '<button type="button" class="btn small secondary block schnellObjWeg" data-kid="' + escapeHtml(kid) + '" style="margin-top:6px;">Dieses Objekt aus der Liste nehmen</button>';
+    h += '</div>';
+  });
+  if(gescannt.length) h += '<div class="meta" style="margin-top:8px;">Auf einen Löscher tippen, um seine Daten zu ändern. Du kannst Löscher von verschiedenen Objekten durcheinander scannen.</div>';
+  h += '<button type="button" class="btn block secondary" id="schnellLeeren" style="margin-top:10px;">Ganze Liste leeren</button>';
   h += '</div>';
   return h;
 }
@@ -5566,14 +5586,24 @@ function bindScan(){
     toast(chk.checked ? 'Schnell-Scan ein' : 'Schnell-Scan aus');
     render();
   };
-  var sb = document.getElementById('schnellBericht');
-  if(sb) sb.onclick = function(){
-    if(!state.schnellListe.length){ toast('Noch nichts gescannt'); return; }
-    var ids = state.schnellListe.slice();
-    var kid = state.schnellKundeId;
-    stopScanner();
-    modalSammelbericht(kid, ids);
-  };
+  document.querySelectorAll('.schnellBerichtBtn').forEach(function(sb){
+    sb.onclick = function(){
+      var kid = sb.getAttribute('data-kid');
+      var ids = state.schnellListe.filter(function(id){ var g = geraetById(id); return g && g.kundeId === kid; });
+      if(!ids.length){ toast('Noch nichts gescannt'); return; }
+      stopScanner();
+      modalSammelbericht(kid, ids);
+    };
+  });
+  document.querySelectorAll('.schnellObjWeg').forEach(function(b){
+    b.onclick = function(){
+      var kid = b.getAttribute('data-kid');
+      customConfirm('Die gescannten Löscher dieses Objekts aus der Liste nehmen? (Es wird nichts gelöscht.)', function(){
+        schnellObjektEntfernen(kid);
+        render();
+      });
+    };
+  });
   var sl = document.getElementById('schnellLeeren');
   if(sl) sl.onclick = function(){
     state.schnellListe = []; state.schnellKundeId = null; state.schnellMangel = {};
@@ -5835,9 +5865,15 @@ function schnellScanSetzen(an){
   state.schnellScan = !!an;
   try{ localStorage.setItem('bsvSchnellScan', an ? '1' : '0'); }catch(e){}
 }
+// nur die Loescher EINES Objekts aus der Scan-Liste nehmen (z.B. nachdem sein Gesamtbericht erstellt wurde)
+function schnellObjektEntfernen(kid){
+  state.schnellListe = state.schnellListe.filter(function(id){ var g = geraetById(id); if(g && g.kundeId === kid){ delete state.schnellMangel[id]; return false; } return !!g; });
+  var erster = state.schnellListe.length ? geraetById(state.schnellListe[0]) : null;
+  state.schnellKundeId = erster ? erster.kundeId : null;
+}
 function schnellErfassen(g){
   // anderer Kunde als die laufende Liste?
-  if(state.schnellListe.length && state.schnellKundeId && g.kundeId !== state.schnellKundeId){
+  if(false){
     stopScanner();
     var kAlt = kundeById(state.schnellKundeId), kNeu = kundeById(g.kundeId);
     var hw = '<div class="modal-head"><h3>Anderer Kunde</h3></div>';
@@ -5888,7 +5924,9 @@ function schnellBestaetigen(g, vonHand){
   h += '<button class="btn block secondary" id="sbAbbr" style="margin-top:10px;">Nicht erfassen</button>';
   openModal(h);
   var erfassen = function(mangel){
-    state.schnellKundeId = g.kundeId;
+    var neuesObj = state.schnellListe.length && !state.schnellListe.some(function(id){ var x = geraetById(id); return x && x.kundeId === g.kundeId; });
+    if(!state.schnellKundeId || !state.schnellListe.length) state.schnellKundeId = g.kundeId;
+    if(neuesObj){ var kn = kundeById(g.kundeId); setTimeout(function(){ toast('Neues Objekt in der Liste: ' + (kn ? (kn.objekt ? objektKurz(kn) : kundeAnzeigeName(kn)) : '')); }, 1800); }
     if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
     if(mangel) state.schnellMangel[g.id] = true; else delete state.schnellMangel[g.id];
     closeModal();
@@ -7489,8 +7527,7 @@ function schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride){
       g.ausgeschiedenAm = jetztIso;
       ausscheidenVermerken(g);
       if(window.__schnellTausch && window.__schnellTausch.altId === g.id){
-        if(state.schnellListe.length && state.schnellKundeId && state.schnellKundeId !== g.kundeId){ state.schnellListe = []; state.schnellMangel = {}; }
-        state.schnellKundeId = g.kundeId;
+        if(!state.schnellKundeId) state.schnellKundeId = g.kundeId;
         if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
       }
       dbPut('geraete', g, function(){
@@ -7668,8 +7705,7 @@ function checkAbschliessenAusfuehren(geraetId, ergebnis){
       g.ausgeschiedenAm = jetztIso;
       ausscheidenVermerken(g);
       if(window.__schnellTausch && window.__schnellTausch.altId === g.id){
-        if(state.schnellListe.length && state.schnellKundeId && state.schnellKundeId !== g.kundeId){ state.schnellListe = []; state.schnellMangel = {}; }
-        state.schnellKundeId = g.kundeId;
+        if(!state.schnellKundeId) state.schnellKundeId = g.kundeId;
         if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
       }
       dbPut('geraete', g, function(){
@@ -12389,7 +12425,7 @@ function modalErsatzSchnell(alt, altExterneId, altNr){
           neuenOffenenTerminAnlegen(g, function(){
             closeModal();
             if(window.__schnellTausch && window.__schnellTausch.altId === alt.id){
-              state.schnellKundeId = alt.kundeId;
+              if(!state.schnellKundeId) state.schnellKundeId = alt.kundeId;
               if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
               window.__schnellTausch = null;
             }
@@ -18686,7 +18722,7 @@ function modalSammelbericht(kundeId, nurIds){
         function speichereNaechstenBericht(){
           if(bi >= berichteZuSpeichern.length){
             fertigMarkiert = true;
-            state.schnellListe = []; state.schnellKundeId = null; state.schnellMangel = {};
+            schnellObjektEntfernen(kundeId);
             loadAll(function(){ state.tab = 'berichte'; render(); closeModal(); toast(berichteZuSpeichern.length + ' Prüfbericht(e) erstellt'); var kLs = kundeById(kundeId); modalLieferschein(berichteZuSpeichern, kLs); });
             return;
           }
