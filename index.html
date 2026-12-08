@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 17:30';
-var APP_VERSION_TEXT = '08.12. 17:30';
+var APP_VERSION = '2026-12-08 17:45';
+var APP_VERSION_TEXT = '08.12. 17:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1907,15 +1907,16 @@ function modalAltImport(o, suche){
 }
 function modalAltImportEinrichten(){
   var h = '<div class="modal-head"><h3>Knopf fürs alte Programm (PC)</h3><button class="close" id="mClose">&times;</button></div>';
-  h += '<div style="font-size:14px; line-height:1.5;">So überträgst du ein Gerät mit <b>2 Klicks</b> vom alten Programm in diese App &ndash; <b>am PC</b>:<ol style="padding-left:20px;">';
-  h += '<li>Am PC im Browser die <b>Lesezeichenleiste</b> einblenden (Strg+Umschalt+B).</li>';
-  h += '<li>Den Text unten <b>kopieren</b>.</li>';
-  h += '<li>Rechtsklick auf die Lesezeichenleiste &rarr; <b>Favorit/Seite hinzufügen</b>. Name: <b>&rarr; Neue App</b>, bei <b>URL</b> den kopierten Text einfügen, speichern.</li>';
-  h += '<li>Im alten Programm ein Gerät öffnen (&bdquo;Existierenden … bearbeiten&ldquo;) und auf <b>&rarr; Neue App</b> klicken.</li>';
-  h += '<li>Diese App öffnet sich, Kunden antippen, kontrollieren, <b>Speichern</b>.</li></ol></div>';
+  h += '<div style="font-size:15px; line-height:1.5;"><b>Einrichten (nur einmal, am PC):</b> Den grünen Knopf unten mit der Maus <b>festhalten</b> und nach oben in die <b>Favoritenleiste</b> ziehen, dort loslassen.</div>';
+  h += '<div style="text-align:center; margin:14px 0;"><a id="aiZiehen" draggable="true" style="display:inline-block; background:#2e7d32; color:#fff; font-weight:700; font-size:18px; padding:14px 26px; border-radius:10px; text-decoration:none; cursor:grab;">Neue App</a></div>';
+  h += '<div style="font-size:14px; line-height:1.5;"><b>Benutzen:</b> Im alten Programm ein Gerät öffnen (&bdquo;Existierenden … bearbeiten&ldquo;) und oben in der Favoritenleiste auf <b>Neue App</b> klicken. Diese App öffnet sich, Kunden anklicken, kontrollieren, <b>Speichern</b>.</div>';
+  h += '<details style="margin-top:10px; font-size:13px;"><summary>Ziehen klappt nicht? Text zum Kopieren</summary>';
   h += '<textarea id="aiLz" rows="5" readonly style="font-size:11px; font-family:monospace;">' + escapeHtml(ALT_IMPORT_LESEZEICHEN) + '</textarea>';
-  h += '<button class="btn block" id="aiKopieren" style="margin-top:8px;">Text kopieren</button>';
+  h += '<button class="btn block" id="aiKopieren" style="margin-top:8px;">Text kopieren</button></details>';
   openModal(h);
+  var az = document.getElementById('aiZiehen');
+  az.setAttribute('href', ALT_IMPORT_LESEZEICHEN);
+  az.onclick = function(ev){ ev.preventDefault(); toast('Nicht klicken – mit der Maus in die Favoritenleiste ziehen'); return false; };
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('aiKopieren').onclick = function(){
     var t = document.getElementById('aiLz');
