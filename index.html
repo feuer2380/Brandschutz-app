@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 16:45';
-var APP_VERSION_TEXT = '08.12. 16:45';
+var APP_VERSION = '2026-12-08 17:30';
+var APP_VERSION_TEXT = '08.12. 17:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1841,11 +1841,94 @@ function pruefungenAufraeumenAuto(){
     if(ok) neuenOffenenTerminAnlegen(g, weiter); else altePruefungenSchliessen(g, weiter);
   })();
 }
+// ---------- Uebernahme aus dem alten Programm per Lesezeichen-Knopf (PC) ----------
+// Das Lesezeichen liest auf der alten Bearbeiten-Seite alle Felder und oeffnet die App mit #altimport=...
+var ALT_IMPORT_LESEZEICHEN = "javascript:(function(){var o={};var r=document.getElementsByTagName('tr');for(var i=0;i<r.length;i++){var c=r[i].children;if(c.length<2)continue;var l=(c[0].innerText||'').trim();var e=c[1].querySelector('input,select,textarea');if(!l||!e)continue;var v=e.tagName=='SELECT'?((e.options[e.selectedIndex]||{}).text||''):e.value;o[l]=(v||'').trim();}var a=document.getElementsByTagName('a'),t=[];for(var j=0;j<a.length;j++)t.push((a[j].innerText||'').trim());var k=t.indexOf('Kunden');o._kunde=k>=0?t[k+1]:'';o._adresse=k>=0?t[k+2]:'';var m=location.search.match(/[?&]id=(\\d+)/);o._id=m?m[1]:'';window.open('https://feuer2380.github.io/Brandschutz-app/#altimport='+encodeURIComponent(JSON.stringify(o)),'bsvapp');})();";
+var altImportGeprueft = false;
+function altImportPruefen(){
+  if(altImportGeprueft || !state.rolle) return;
+  var h = String(location.hash || '');
+  if(h.indexOf('#altimport=') !== 0) return;
+  altImportGeprueft = true;
+  var o = null;
+  try{ o = JSON.parse(decodeURIComponent(h.substring(11))); }catch(e){}
+  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e2){}
+  if(!o){ toast('Daten aus dem alten Programm nicht lesbar'); return; }
+  setTimeout(function(){ modalAltImport(o); }, 300);
+}
+// Felder des alten Programms -> Text, den parseAltesSystemText versteht
+function altImportText(o){
+  var z = [];
+  Object.keys(o).forEach(function(k){ if(k.charAt(0) !== '_' && o[k]) z.push(k + ' ' + o[k]); });
+  return z.join('\n');
+}
+function modalAltImport(o, suche){
+  var w = parseAltesSystemText(altImportText(o));
+  var norm = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); };
+  var such = suche !== undefined ? suche : String(o._kunde || '').split(' ').slice(0, 3).join(' ');
+  var h = '<div class="modal-head"><h3>&#11015; Aus altem Programm übernehmen</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="card" style="padding:10px 12px; font-size:14px;">';
+  h += '<div class="meta">Altes Programm: <b>' + escapeHtml(o._kunde || '?') + '</b>' + (o._adresse ? ' &middot; ' + escapeHtml(o._adresse) : '') + (o._id ? ' &middot; ID ' + escapeHtml(o._id) : '') + '</div>';
+  [['Typ', w.typ], ['Nr.', w.nr], ['Seriennummer', w.seriennummer], ['Standort', w.standort], ['Baujahr', w.baujahr], ['Letzte Prüfung', w.letztePruefung]].forEach(function(x){ if(x[1]) h += '<div><span style="color:var(--muted);">' + x[0] + ':</span> <b>' + escapeHtml(x[1]) + '</b></div>'; });
+  h += '</div>';
+  h += '<label>Zu welchem Kunden?</label><input id="aiSuche" type="search" autocomplete="off" value="' + escapeHtml(such) + '" placeholder="Name oder Kundennummer">';
+  h += '<div id="aiTreffer" style="margin-top:8px;"></div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  var se = document.getElementById('aiSuche');
+  var zeichnen = function(){
+    var qw = norm(se.value).split(' ').filter(function(x){ return x; });
+    var tr = state.kunden.filter(function(k){
+      if(k.geloescht) return false;
+      var f = norm((k.name || '') + ' ' + (k.kundennummer || '') + ' ' + (k.objekt || '') + ' ' + (k.adresse || ''));
+      return qw.every(function(x){ return f.indexOf(x) > -1; });
+    }).slice(0, 20);
+    var b = '';
+    if(!tr.length) b = '<div class="empty">Kein Kunde gefunden &ndash; Suchbegriff kürzen</div>';
+    tr.forEach(function(k){ b += '<button class="btn block secondary aiKunde" data-kid="' + k.id + '" style="text-align:left; margin-bottom:6px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + (k.kundennummer ? ' <span class="badge blau">Nr. ' + escapeHtml(k.kundennummer) + '</span>' : '') + '</button>'; });
+    var box = document.getElementById('aiTreffer');
+    box.innerHTML = b;
+    box.querySelectorAll('.aiKunde').forEach(function(btn){
+      btn.onclick = function(){
+        var kid = btn.getAttribute('data-kid');
+        closeModal();
+        modalNeuesGeraet(kid);
+        setTimeout(function(){
+          var ta = document.getElementById('fEinfuegeText');
+          if(ta){ ta.value = altImportText(o); var ub = document.getElementById('btnEinfuegenUebernehmen'); if(ub) ub.click(); }
+          var ex = document.getElementById('fExterneId');
+          if(ex && o._id && !ex.value) ex.value = o._id;
+        }, 150);
+      };
+    });
+  };
+  se.oninput = zeichnen;
+  zeichnen();
+}
+function modalAltImportEinrichten(){
+  var h = '<div class="modal-head"><h3>Knopf fürs alte Programm (PC)</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div style="font-size:14px; line-height:1.5;">So überträgst du ein Gerät mit <b>2 Klicks</b> vom alten Programm in diese App &ndash; <b>am PC</b>:<ol style="padding-left:20px;">';
+  h += '<li>Am PC im Browser die <b>Lesezeichenleiste</b> einblenden (Strg+Umschalt+B).</li>';
+  h += '<li>Den Text unten <b>kopieren</b>.</li>';
+  h += '<li>Rechtsklick auf die Lesezeichenleiste &rarr; <b>Favorit/Seite hinzufügen</b>. Name: <b>&rarr; Neue App</b>, bei <b>URL</b> den kopierten Text einfügen, speichern.</li>';
+  h += '<li>Im alten Programm ein Gerät öffnen (&bdquo;Existierenden … bearbeiten&ldquo;) und auf <b>&rarr; Neue App</b> klicken.</li>';
+  h += '<li>Diese App öffnet sich, Kunden antippen, kontrollieren, <b>Speichern</b>.</li></ol></div>';
+  h += '<textarea id="aiLz" rows="5" readonly style="font-size:11px; font-family:monospace;">' + escapeHtml(ALT_IMPORT_LESEZEICHEN) + '</textarea>';
+  h += '<button class="btn block" id="aiKopieren" style="margin-top:8px;">Text kopieren</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('aiKopieren').onclick = function(){
+    var t = document.getElementById('aiLz');
+    try{ navigator.clipboard.writeText(ALT_IMPORT_LESEZEICHEN).then(function(){ toast('Kopiert'); }, function(){ t.select(); document.execCommand('copy'); toast('Kopiert'); }); }
+    catch(e){ t.select(); try{ document.execCommand('copy'); toast('Kopiert'); }catch(e2){} }
+  };
+}
 function render(){
   try { treueUmstellungAuto(); } catch(eU){}
   try { pruefungenAufraeumenAuto(); } catch(eA){}
   try {
     renderInner();
+    try{ altImportPruefen(); }catch(eAi){}
   } catch(err){
     console.error('Render-Fehler', err);
     zeigeStartFehler('Es ist ein Fehler beim Anzeigen aufgetreten: ' + (err && err.message ? err.message : err) + '. Bitte Seite neu laden. Falls das Problem bleibt, bitte Screenshot davon senden.');
@@ -12106,71 +12189,104 @@ function buildTypChips(){
   return '';
 }
 
-// Text aus dem alten System (kopiert ODER per iPhone-Live-Text aus einem Foto) in Geraetefelder zerlegen.
-// Live-Text liefert oft erst alle Beschriftungen und danach alle Werte -> beide Reihenfolgen werden erkannt.
+// Text aus dem alten System (kopiert ODER per iPhone-Live-Text / "Text scannen") in Geraetefelder zerlegen.
+// Live-Text liest oft erst alle Beschriftungen, dann alle Werte, und verschreibt sich ("Serienummer", "Feuerloscher").
+// Darum: Beschriftungen unscharf erkennen; stehen sie allein, werden die Werte nach ihrer ART zugeordnet
+// (Jahr -> Baujahr, Datum -> Pruefung/Kaufdatum, kleine Zahl -> Nr., Code mit Ziffern -> Seriennummer, langer Text -> Typ).
+function altNorm(t){ return String(t || '').toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss').replace(/[^a-z]/g, ''); }
+function altLev(a, b){
+  if(Math.abs(a.length - b.length) > 3) return 99;
+  var v0 = [], v1 = [], i, j;
+  for(i = 0; i <= b.length; i++) v0[i] = i;
+  for(i = 0; i < a.length; i++){
+    v1[0] = i + 1;
+    for(j = 0; j < b.length; j++) v1[j + 1] = Math.min(v1[j] + 1, v0[j + 1] + 1, v0[j] + (a[i] === b[j] ? 0 : 1));
+    for(j = 0; j <= b.length; j++) v0[j] = v1[j];
+  }
+  return v0[b.length];
+}
+var ALT_LABELS = [
+  ['feuerloschernr', 'externeId'], ['feuerloscher', 'typ'], ['beschreibung', 'beschreibung'], ['seriennummer', 'seriennummer'],
+  ['seriennr', 'seriennummer'], ['nummer', 'nr'], ['baujahr', 'baujahr'], ['ort', 'standort'], ['standort', 'standort'],
+  ['neuesdatum', 'naechstePruefung'], ['altesdatum', 'letztePruefung'], ['letzteuberprufung', 'letztePruefung'],
+  ['nachsteuberprufung', 'naechstePruefung'], ['kaufdatum', 'kaufdatum'], ['qrcode', '_qr']
+];
+// Ist die Zeile (oder ihr Anfang) eine Beschriftung? -> { feld, rest }
+function altLabel(zeile){
+  var worte = zeile.split(' ');
+  for(var n = Math.min(3, worte.length); n >= 1; n--){
+    // nur reine Wort-Beschriftungen (keine Ziffern), sonst wird z.B. "Ort 1 Sock" falsch zerlegt
+    if(worte.slice(0, n).some(function(w){ return /\d/.test(w); })) continue;
+    var kopf = altNorm(worte.slice(0, n).join(' '));
+    if(!kopf) continue;
+    var rest = worte.slice(n).join(' ').replace(/^[\s:.\-]+/, '').trim();
+    var best = null;
+    for(var i = 0; i < ALT_LABELS.length; i++){
+      var l = ALT_LABELS[i][0];
+      var erlaubt = l.length <= 4 ? 0 : (l.length <= 8 ? 1 : 2);
+      var d = kopf === l ? 0 : (erlaubt ? altLev(kopf, l) : 99);
+      if(d <= erlaubt && (!best || d < best.d)) best = { d: d, feld: ALT_LABELS[i][1] };
+    }
+    if(best) return { feld: best.feld, rest: rest };
+  }
+  return null;
+}
+function altDatum(v){
+  var m = String(v).match(/(\d{4})\s*[-.\/]\s*(\d{1,2})\s*[-.\/]\s*(\d{1,2})/);
+  if(m) return ('0' + m[3]).slice(-2) + '.' + ('0' + m[2]).slice(-2) + '.' + m[1];
+  var m2 = String(v).match(/(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/);
+  if(m2) return ('0' + m2[1]).slice(-2) + '.' + ('0' + m2[2]).slice(-2) + '.' + m2[3];
+  return '';
+}
 function parseAltesSystemText(text){
   var zeilen = String(text || '').split('\n').map(function(z){ return z.replace(/\s+/g, ' ').trim(); }).filter(function(z){ return z.length > 0; });
-  var labels = {
-    'feuerlöscher nr': 'externeId',
-    'feuerlöscher': 'typ',
-    'feuerloscher': 'typ',
-    'beschreibung': 'beschreibung',
-    'seriennummer': 'seriennummer',
-    'serien-nr': 'seriennummer',
-    'nummer': 'nr',
-    'baujahr': 'baujahr',
-    'ort': 'standort',
-    'standort': 'standort',
-    'neues datum': 'naechstePruefung',
-    'altes datum': 'letztePruefung',
-    'letzte überprüfung': 'letztePruefung',
-    'letzte uberprufung': 'letztePruefung',
-    'letzte überprufung': 'letztePruefung',
-    'nächste überprüfung': 'naechstePruefung',
-    'kaufdatum': 'kaufdatum',
-    'qr-code': '_qr'
-  };
-  var unwichtig = /^(home|kunden|existierenden|brandschutzverwaltung|zverwaltung|admin\.|https?:|wolfgang janiba|tel[:.]|suche)/i;
-  var labelSchluessel = Object.keys(labels).sort(function(a, b){ return b.length - a.length; });
-  var findeLabel = function(z){
-    var zl = z.toLowerCase();
-    for(var j = 0; j < labelSchluessel.length; j++){
-      var lbl = labelSchluessel[j];
-      if(zl.indexOf(lbl) !== 0) continue;
-      var rest = z.substring(lbl.length);
-      if(rest && !/^[\s:.\-]/.test(rest)) continue;
-      return { feld: labels[lbl], rest: rest.replace(/^[\s:.\-]+/, '').trim() };
-    }
-    return null;
-  };
-  var ergebnis = {};
-  var offeneLabels = [];
-  for(var i = 0; i < zeilen.length; i++){
-    var zeile = zeilen[i];
-    var l = findeLabel(zeile);
+  var unwichtig = /^(home\b|kunden\b|existierende|brandschutzverwaltung|\S*verwaltung\b|admin\.|https?:|\S+\.php|wolfgang janiba|tel[:.]|suche$|was ist neu|x$)/i;
+  var ergebnis = {}, labelReihe = [], lose = [];
+  zeilen.forEach(function(zeile){
+    if(unwichtig.test(zeile)) return;
+    var l = altLabel(zeile);
     if(l){
-      if(l.rest && !/this field is required|field is required|pflichtfeld/i.test(l.rest)){ if(l.feld !== '_qr') ergebnis[l.feld] = l.rest; }
-      else offeneLabels.push(l.feld);
-      continue;
+      if(l.rest && !/field is required|pflichtfeld/i.test(l.rest)){ if(l.feld !== '_qr' && !ergebnis[l.feld]) ergebnis[l.feld] = l.rest; }
+      else labelReihe.push(l.feld);
+      return;
     }
-    if(unwichtig.test(zeile)) continue;
-    // Wert ohne eigene Beschriftung -> zur naechsten offenen Beschriftung
-    while(offeneLabels.length && (offeneLabels[0] === '_qr' || ergebnis[offeneLabels[0]])) offeneLabels.shift();
-    if(offeneLabels.length){
-      var f = offeneLabels.shift();
-      if(!/this field is required|field is required|pflichtfeld/i.test(zeile)) ergebnis[f] = zeile;
-    }
-  }
-  // Datum ISO (2025-09-25 00:00:00) oder dd.mm.yyyy -> immer dd.mm.yyyy
-  ['letztePruefung', 'naechstePruefung', 'kaufdatum'].forEach(function(f){
-    var v = ergebnis[f];
-    if(!v) return;
-    var m = String(v).match(/(\d{4})\s*[-.\/]\s*(\d{1,2})\s*[-.\/]\s*(\d{1,2})/);
-    if(m){ ergebnis[f] = ('0' + m[3]).slice(-2) + '.' + ('0' + m[2]).slice(-2) + '.' + m[1]; return; }
-    var m2 = String(v).match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
-    if(m2) ergebnis[f] = ('0' + m2[1]).slice(-2) + '.' + ('0' + m2[2]).slice(-2) + '.' + m2[3];
-    else delete ergebnis[f];
+    if(/field is required|pflichtfeld|^\d{1,2}$/.test(zeile) && zeile.length <= 2 && /^(31|30)$/.test(zeile)) return; // Kalender-Symbol "31"
+    lose.push(zeile);
   });
+  // Werte ohne Beschriftung nach ihrer Art zuordnen
+  if(lose.length){
+    var frei = function(f){ return !ergebnis[f]; };
+    var daten = [], rest = [];
+    lose.forEach(function(z){
+      var d = altDatum(z);
+      if(d && /^\s*[\d\-.\/: ]+$/.test(z)){ daten.push(d); return; }
+      if(/^(19|20)\d{2}$/.test(z) && frei('baujahr')){ ergebnis.baujahr = z; return; }
+      if(/^\d{1,4}$/.test(z) && frei('nr')){ ergebnis.nr = z; return; }
+      rest.push(z);
+    });
+    var dFelder = labelReihe.filter(function(f){ return f === 'letztePruefung' || f === 'naechstePruefung' || f === 'kaufdatum'; });
+    if(!dFelder.length) dFelder = ['letztePruefung', 'kaufdatum'];
+    daten.forEach(function(d, i){ var f = dFelder[i] || (i === 0 ? 'letztePruefung' : 'kaufdatum'); if(frei(f)) ergebnis[f] = d; });
+    // Seriennummer: Code mit Ziffern, ohne Leerzeichen-Saetze (z.B. IDNR:522003905-002+004)
+    var rest2 = [];
+    rest.forEach(function(z){
+      if(frei('seriennummer') && /\d/.test(z) && (/idnr|s\/?n|^[A-Z0-9:+\-\/.]{5,}$/i.test(z.replace(/\s/g, '')) && z.split(' ').length <= 2)){ ergebnis.seriennummer = z; return; }
+      rest2.push(z);
+    });
+    // Typ: laengster "Produkt"-Text (Hersteller, Loescher, Tuer, GmbH ...), Folgezeile wird angehaengt
+    var typWort = /l(ö|o)scher|t(ü|u)r|gmbh|drehfl|gloria|bavaria|ifus|tyco|minimax|neuruppin|kg\b|\bei2?\s?\d|rwa|melder|klappe/i;
+    if(frei('typ')){
+      for(var i = 0; i < rest2.length; i++){
+        if(!typWort.test(rest2[i])) continue;
+        var t = rest2[i];
+        if(rest2[i + 1] && typWort.test(rest2[i + 1]) && !/^\d/.test(rest2[i + 1])){ t += ' ' + rest2[i + 1]; rest2.splice(i + 1, 1); }
+        ergebnis.typ = t; rest2.splice(i, 1); break;
+      }
+    }
+    // Standort: was uebrig bleibt (erste sinnvolle Zeile)
+    if(frei('standort')){ var so = rest2.filter(function(z){ return /[a-zäöü]{2,}/i.test(z) && z.length < 60; })[0]; if(so) ergebnis.standort = so; }
+  }
+  ['letztePruefung', 'naechstePruefung', 'kaufdatum'].forEach(function(f){ if(ergebnis[f]){ var d = altDatum(ergebnis[f]); if(d) ergebnis[f] = d; else delete ergebnis[f]; } });
   if(ergebnis.baujahr){ var bj = String(ergebnis.baujahr).match(/(19|20)\d{2}/); if(bj) ergebnis.baujahr = bj[0]; else delete ergebnis.baujahr; }
   if(ergebnis.nr){ var nr = String(ergebnis.nr).match(/\d+/); if(nr) ergebnis.nr = nr[0]; else delete ergebnis.nr; }
   if(!ergebnis.baujahr && ergebnis.kaufdatum) ergebnis.baujahr = ergebnis.kaufdatum.substring(6);
@@ -17598,6 +17714,7 @@ function modalMehrMenu(){
     html += '<button type="button" class="btn block secondary" id="mehrTagesberichte" style="justify-content:flex-start; gap:10px; margin-top:8px;">';
     html += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:19px; height:19px; flex-shrink:0;"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg>';
     html += 'Berichte &amp; Rechnungen (Tages-/Prüfberichte)</button>';
+    html += '<button type="button" class="btn block secondary" id="mehrAltImport" style="justify-content:flex-start; gap:10px; margin-top:8px;">&#11015; Geräte aus altem Programm übernehmen (PC-Knopf)</button>';
   }
   html += '<label style="display:flex; align-items:center; gap:10px; margin-top:16px; font-size:15px;"><input type="checkbox" id="mehrQuer" style="width:22px; height:22px;"' + (bsvQuerformat() ? ' checked' : '') + '> Berichte im Querformat drucken</label>';
   if(darfInfoVerwalten()){
@@ -17616,6 +17733,7 @@ function modalMehrMenu(){
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('mehrGeraetAbmelden').onclick = function(){ closeModal(); geraetAbmelden(); };
   if(document.getElementById('mehrTreue')) document.getElementById('mehrTreue').onclick = function(){ closeModal(); setTimeout(modalTreueUebersicht, 50); };
+  if(document.getElementById('mehrAltImport')) document.getElementById('mehrAltImport').onclick = function(){ closeModal(); setTimeout(modalAltImportEinrichten, 50); };
   if(document.getElementById('mehrTagesberichte')) document.getElementById('mehrTagesberichte').onclick = function(){ closeModal(); setTimeout(function(){ modalTagesberichtUebersicht(); }, 50); };
   if(document.getElementById('mehrSichern')) document.getElementById('mehrSichern').onclick = function(){ closeModal(); datensicherungErstellen(); };
   if(document.getElementById('mehrFluor')) document.getElementById('mehrFluor').onclick = function(){ closeModal(); modalFluorfreiListe(); };
