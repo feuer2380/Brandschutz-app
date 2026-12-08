@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 17:45';
-var APP_VERSION_TEXT = '08.12. 17:45';
+var APP_VERSION = '2026-12-08 18:00';
+var APP_VERSION_TEXT = '08.12. 18:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1843,7 +1843,7 @@ function pruefungenAufraeumenAuto(){
 }
 // ---------- Uebernahme aus dem alten Programm per Lesezeichen-Knopf (PC) ----------
 // Das Lesezeichen liest auf der alten Bearbeiten-Seite alle Felder und oeffnet die App mit #altimport=...
-var ALT_IMPORT_LESEZEICHEN = "javascript:(function(){var o={};var r=document.getElementsByTagName('tr');for(var i=0;i<r.length;i++){var c=r[i].children;if(c.length<2)continue;var l=(c[0].innerText||'').trim();var e=c[1].querySelector('input,select,textarea');if(!l||!e)continue;var v=e.tagName=='SELECT'?((e.options[e.selectedIndex]||{}).text||''):e.value;o[l]=(v||'').trim();}var a=document.getElementsByTagName('a'),t=[];for(var j=0;j<a.length;j++)t.push((a[j].innerText||'').trim());var k=t.indexOf('Kunden');o._kunde=k>=0?t[k+1]:'';o._adresse=k>=0?t[k+2]:'';var m=location.search.match(/[?&]id=(\\d+)/);o._id=m?m[1]:'';window.open('https://feuer2380.github.io/Brandschutz-app/#altimport='+encodeURIComponent(JSON.stringify(o)),'bsvapp');})();";
+var ALT_IMPORT_LESEZEICHEN = "javascript:(function(){var o={},n=0;function lab(e,d){var l='';if(e.id){var ls=d.getElementsByTagName('label');for(var z=0;z<ls.length;z++)if(ls[z].htmlFor==e.id)l=ls[z].innerText;}if(!l&&e.closest){var td=e.closest('td,th');if(td&&td.previousElementSibling)l=td.previousElementSibling.innerText;}var p=e.previousSibling;while(!l&&p){l=(p.textContent||'').trim();p=p.previousSibling;}return (l||e.name||e.id||'').trim().replace(/:$/,'');}function lies(d){var f=d.querySelectorAll('input,select,textarea');for(var i=0;i<f.length;i++){var e=f[i],t=(e.type||'').toLowerCase();if(/hidden|submit|button|image|checkbox|radio|file|password/.test(t))continue;var v=e.tagName=='SELECT'?((e.options[e.selectedIndex]||{}).text||''):e.value;var l=lab(e,d);if(!l)continue;n++;if(v&&!o[l])o[l]=String(v).trim();}var a=d.getElementsByTagName('a'),w=[];for(var j=0;j<a.length;j++)w.push((a[j].innerText||'').trim());var k=w.indexOf('Kunden');if(k>=0&&!o._kunde){o._kunde=w[k+1]||'';o._adresse=w[k+2]||'';}var m=d.location.search.match(/[?&]id=(\\d+)/);if(m&&!o._id)o._id=m[1];var fr=d.querySelectorAll('iframe,frame');for(var q=0;q<fr.length;q++){try{lies(fr[q].contentDocument);}catch(x){}}}lies(document);o._n=String(n);o._seite=(document.title||'')+' '+location.hostname+location.pathname;window.open('https://feuer2380.github.io/Brandschutz-app/#altimport='+encodeURIComponent(JSON.stringify(o)),'bsvapp');})();";
 var altImportGeprueft = false;
 function altImportPruefen(){
   if(altImportGeprueft || !state.rolle) return;
@@ -1864,6 +1864,7 @@ function altImportText(o){
 }
 function modalAltImport(o, suche){
   var w = parseAltesSystemText(altImportText(o));
+  var altLeer = !Object.keys(o).some(function(k){ return k.charAt(0) !== '_' && o[k]; });
   var norm = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); };
   var such = suche !== undefined ? suche : String(o._kunde || '').split(' ').slice(0, 3).join(' ');
   var h = '<div class="modal-head"><h3>&#11015; Aus altem Programm übernehmen</h3><button class="close" id="mClose">&times;</button></div>';
@@ -1871,6 +1872,7 @@ function modalAltImport(o, suche){
   h += '<div class="meta">Altes Programm: <b>' + escapeHtml(o._kunde || '?') + '</b>' + (o._adresse ? ' &middot; ' + escapeHtml(o._adresse) : '') + (o._id ? ' &middot; ID ' + escapeHtml(o._id) : '') + '</div>';
   [['Typ', w.typ], ['Nr.', w.nr], ['Seriennummer', w.seriennummer], ['Standort', w.standort], ['Baujahr', w.baujahr], ['Letzte Prüfung', w.letztePruefung]].forEach(function(x){ if(x[1]) h += '<div><span style="color:var(--muted);">' + x[0] + ':</span> <b>' + escapeHtml(x[1]) + '</b></div>'; });
   h += '</div>';
+  if(altLeer) h += '<div class="card" style="padding:10px 12px; background:#fdecea; color:#b71c1c; font-size:14px;"><b>Keine Gerätedaten gefunden.</b> Bitte im alten Programm zuerst ein Gerät öffnen (Seite &bdquo;Existierenden … bearbeiten&ldquo; mit den Feldern), dann auf <b>Neue App</b> klicken.<div style="margin-top:6px; font-size:12px; color:#555;">Info für Claude: Felder ' + escapeHtml(o._n || '0') + ' &middot; Seite: ' + escapeHtml(o._seite || '?') + '</div></div>';
   h += '<label>Zu welchem Kunden?</label><input id="aiSuche" type="search" autocomplete="off" value="' + escapeHtml(such) + '" placeholder="Name oder Kundennummer">';
   h += '<div id="aiTreffer" style="margin-top:8px;"></div>';
   openModal(h);
