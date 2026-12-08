@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 18:00';
-var APP_VERSION_TEXT = '08.12. 18:00';
+var APP_VERSION = '2026-12-08 18:15';
+var APP_VERSION_TEXT = '08.12. 18:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1843,7 +1843,7 @@ function pruefungenAufraeumenAuto(){
 }
 // ---------- Uebernahme aus dem alten Programm per Lesezeichen-Knopf (PC) ----------
 // Das Lesezeichen liest auf der alten Bearbeiten-Seite alle Felder und oeffnet die App mit #altimport=...
-var ALT_IMPORT_LESEZEICHEN = "javascript:(function(){var o={},n=0;function lab(e,d){var l='';if(e.id){var ls=d.getElementsByTagName('label');for(var z=0;z<ls.length;z++)if(ls[z].htmlFor==e.id)l=ls[z].innerText;}if(!l&&e.closest){var td=e.closest('td,th');if(td&&td.previousElementSibling)l=td.previousElementSibling.innerText;}var p=e.previousSibling;while(!l&&p){l=(p.textContent||'').trim();p=p.previousSibling;}return (l||e.name||e.id||'').trim().replace(/:$/,'');}function lies(d){var f=d.querySelectorAll('input,select,textarea');for(var i=0;i<f.length;i++){var e=f[i],t=(e.type||'').toLowerCase();if(/hidden|submit|button|image|checkbox|radio|file|password/.test(t))continue;var v=e.tagName=='SELECT'?((e.options[e.selectedIndex]||{}).text||''):e.value;var l=lab(e,d);if(!l)continue;n++;if(v&&!o[l])o[l]=String(v).trim();}var a=d.getElementsByTagName('a'),w=[];for(var j=0;j<a.length;j++)w.push((a[j].innerText||'').trim());var k=w.indexOf('Kunden');if(k>=0&&!o._kunde){o._kunde=w[k+1]||'';o._adresse=w[k+2]||'';}var m=d.location.search.match(/[?&]id=(\\d+)/);if(m&&!o._id)o._id=m[1];var fr=d.querySelectorAll('iframe,frame');for(var q=0;q<fr.length;q++){try{lies(fr[q].contentDocument);}catch(x){}}}lies(document);o._n=String(n);o._seite=(document.title||'')+' '+location.hostname+location.pathname;window.open('https://feuer2380.github.io/Brandschutz-app/#altimport='+encodeURIComponent(JSON.stringify(o)),'bsvapp');})();";
+var ALT_IMPORT_LESEZEICHEN = "javascript:(function(){var o={},n=0;function lab(e,d){var l='';if(e.id){var ls=d.getElementsByTagName('label');for(var z=0;z<ls.length;z++)if(ls[z].htmlFor==e.id)l=ls[z].innerText;}if(!l&&e.closest){var td=e.closest('td,th');if(td&&td.previousElementSibling)l=td.previousElementSibling.innerText;}var p=e.previousSibling;while(!l&&p){l=(p.textContent||'').trim();p=p.previousSibling;}return (l||e.name||e.id||'').trim().replace(/:$/,'');}function lies(d){var f=d.querySelectorAll('input,select,textarea');for(var i=0;i<f.length;i++){var e=f[i],t=(e.type||'').toLowerCase();if(/hidden|submit|button|image|checkbox|radio|file|password/.test(t))continue;var v=e.tagName=='SELECT'?((e.options[e.selectedIndex]||{}).text||''):e.value;var l=lab(e,d);if(!l)continue;n++;if(v&&!o[l])o[l]=String(v).trim();}var a=d.getElementsByTagName('a'),w=[];for(var j=0;j<a.length;j++){var tx=(a[j].innerText||'').trim();w.push(tx);if(!o._kunde&&/addresses\\/view/.test(a[j].href||'')&&tx){o._kunde=tx;o._adresse=((a[j+1]||{}).innerText||'').trim();}}var k=w.lastIndexOf('Kunden');if(k>=0&&!o._kunde){o._kunde=w[k+1]||'';o._adresse=w[k+2]||'';}var m=d.location.search.match(/[?&]id=(\\d+)/);if(m&&!o._id)o._id=m[1];var fr=d.querySelectorAll('iframe,frame');for(var q=0;q<fr.length;q++){try{lies(fr[q].contentDocument);}catch(x){}}}lies(document);o._n=String(n);o._seite=(document.title||'')+' '+location.hostname+location.pathname;window.open('https://feuer2380.github.io/Brandschutz-app/#altimport='+encodeURIComponent(JSON.stringify(o)),'bsvapp');})();";
 var altImportGeprueft = false;
 function altImportPruefen(){
   if(altImportGeprueft || !state.rolle) return;
@@ -1867,6 +1867,7 @@ function modalAltImport(o, suche){
   var altLeer = !Object.keys(o).some(function(k){ return k.charAt(0) !== '_' && o[k]; });
   var norm = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); };
   var such = suche !== undefined ? suche : String(o._kunde || '').split(' ').slice(0, 3).join(' ');
+  if(/^(artikel|hersteller|home|kunden|feuerl)/i.test(such)) such = '';
   var h = '<div class="modal-head"><h3>&#11015; Aus altem Programm übernehmen</h3><button class="close" id="mClose">&times;</button></div>';
   h += '<div class="card" style="padding:10px 12px; font-size:14px;">';
   h += '<div class="meta">Altes Programm: <b>' + escapeHtml(o._kunde || '?') + '</b>' + (o._adresse ? ' &middot; ' + escapeHtml(o._adresse) : '') + (o._id ? ' &middot; ID ' + escapeHtml(o._id) : '') + '</div>';
@@ -1905,6 +1906,9 @@ function modalAltImport(o, suche){
     });
   };
   se.oninput = zeichnen;
+  var vw = such.split(' ');
+  while(vw.length > 1 && !state.kunden.some(function(k){ if(k.geloescht) return false; var f = norm((k.name || '') + ' ' + (k.objekt || '')); return norm(vw.join(' ')).split(' ').every(function(x){ return f.indexOf(x) > -1; }); })) vw.pop();
+  se.value = vw.join(' ');
   zeichnen();
 }
 function modalAltImportEinrichten(){
