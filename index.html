@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 00:00';
-var APP_VERSION_TEXT = '08.12. 00:00';
+var APP_VERSION = '2026-12-08 06:45';
+var APP_VERSION_TEXT = '08.12. 06:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -20044,29 +20044,36 @@ function tagesberichtLeerOhneKundeDrucken(){
 }
 function modalTagesberichtFormularWahl(suchtext){
   var norm = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim(); };
-  var qw = norm(suchtext).split(' ').filter(function(w){ return w; });
-  var treffer = state.kunden.filter(function(k){
-    if(k.geloescht || !kundeSichtbarFuerRolle(k)) return false;
-    var f = norm((k.name || '') + ' ' + (k.kundennummer || '') + ' ' + (k.objekt || '') + ' ' + (k.adresse || ''));
-    return qw.every(function(w){ return f.indexOf(w) !== -1; });
-  }).sort(function(a, b){ return (a.name || '').localeCompare(b.name || ''); }).slice(0, 30);
   var html = '<div class="modal-head"><h3>Tagesbericht-Formular drucken</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div class="meta" style="margin-bottom:10px;">Für welchen Kunden? Das Formular bekommt dessen Namen und einen QR-Code zum Zuordnen.</div>';
   html += '<button class="btn block" id="tbFormOhneKunde" style="margin-bottom:10px;">Ohne Kunde (ganz leer)</button>';
-  html += '<input id="tbFormSuche" type="text" placeholder="Suche nach Name, Kundennummer oder Objekt..." value="' + escapeHtml(suchtext || '') + '" style="margin-bottom:10px;">';
-  if(!treffer.length) html += '<div class="empty">Keine Treffer</div>';
-  treffer.forEach(function(k){
-    html += '<button class="btn block secondary tbFormKundeBtn" data-kid="' + k.id + '" style="text-align:left; margin-bottom:8px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + (k.kundennummer ? ' <span class="badge blau" style="margin-left:6px;">Nr. ' + escapeHtml(k.kundennummer) + '</span>' : '') + '</button>';
-  });
+  html += '<input id="tbFormSuche" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Name, Kundennummer oder Objekt ..." value="' + escapeHtml(suchtext || '') + '" style="margin-bottom:10px;">';
+  html += '<div id="tbFormTreffer"></div>';
   openModal(html);
   document.getElementById('mClose').onclick = closeModal;
-  var se = document.getElementById('tbFormSuche');
-  if(suchtext){ se.focus(); se.setSelectionRange(se.value.length, se.value.length); }
-  se.oninput = function(){ modalTagesberichtFormularWahl(se.value); };
   document.getElementById('tbFormOhneKunde').onclick = function(){ closeModal(); tagesberichtLeerOhneKundeDrucken(); };
-  document.querySelectorAll('.tbFormKundeBtn').forEach(function(b){
-    b.onclick = function(){ var kid = b.getAttribute('data-kid'); closeModal(); tagesberichtLeerDrucken(kid); };
-  });
+  var se = document.getElementById('tbFormSuche');
+  // nur die Trefferliste neu zeichnen - das Eingabefeld bleibt (Tastatur bleibt auf Zahlen, Cursor bleibt)
+  var zeichnen = function(){
+    var qw = norm(se.value).split(' ').filter(function(w){ return w; });
+    var treffer = state.kunden.filter(function(k){
+      if(k.geloescht || !kundeSichtbarFuerRolle(k)) return false;
+      var f = norm((k.name || '') + ' ' + (k.kundennummer || '') + ' ' + (k.objekt || '') + ' ' + (k.adresse || ''));
+      return qw.every(function(w){ return f.indexOf(w) !== -1; });
+    }).sort(function(a, b){ return (a.name || '').localeCompare(b.name || ''); }).slice(0, 30);
+    var h = '';
+    if(!treffer.length) h += '<div class="empty">Keine Treffer</div>';
+    treffer.forEach(function(k){
+      h += '<button class="btn block secondary tbFormKundeBtn" data-kid="' + k.id + '" style="text-align:left; margin-bottom:8px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + (k.kundennummer ? ' <span class="badge blau">Nr. ' + escapeHtml(k.kundennummer) + '</span>' : '') + '</button>';
+    });
+    var box = document.getElementById('tbFormTreffer');
+    box.innerHTML = h;
+    box.querySelectorAll('.tbFormKundeBtn').forEach(function(b){
+      b.onclick = function(){ var kid = b.getAttribute('data-kid'); closeModal(); tagesberichtLeerDrucken(kid); };
+    });
+  };
+  se.oninput = zeichnen;
+  zeichnen();
 }
 
 function tagesberichtLeerDrucken(kundeId){
