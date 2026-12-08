@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 09:40';
-var APP_VERSION_TEXT = '08.12. 09:40';
+var APP_VERSION = '2026-12-08 10:25';
+var APP_VERSION_TEXT = '08.12. 10:25';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -19998,6 +19998,7 @@ function modalTagesberichtAnsicht(tbId){
   if(k && k.email) html += '<div class="meta" style="text-align:center; margin-top:4px;">E-Mail des Kunden: ' + escapeHtml(k.email) + '</div>';
   html += '<button class="btn block secondary" id="druckBtnTb" style="margin-top:10px;">Drucken / Als PDF teilen</button>';
   html += berRechnungKnoepfeHtml(tb);
+  html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
   html += '</div>';
   openModal(html);
   document.getElementById('mClose').onclick = function(){
@@ -20006,6 +20007,24 @@ function modalTagesberichtAnsicht(tbId){
   };
   tbQrEinfuegen(qrIdAnsicht, k);
   berRechnungKnoepfeBinden('tb', tb, k);
+  // gespeicherten Bericht nachtraeglich aus den Pruefungen / Lieferscheinen des Tages neu fuellen (Unterschriften bleiben)
+  document.getElementById('tbNeuRechnen').onclick = function(){
+    var d = String(tb.datum || '').substring(0, 10);
+    var ids = objektIdsVon(tb) || [tb.kundeId];
+    customConfirm('Objekt-Tabelle und Material dieses Berichts aus den Prüfungen vom ' + fmtDate(d) + ' neu berechnen? Unterschriften und deine anderen Texte bleiben.', function(){
+      if(objektIdsVon(tb)){
+        var alt = tb.objektZeilen || [];
+        tb.objektZeilen = ids.map(function(id){
+          var a = alt.filter(function(z){ return z.kundeId === id; })[0] || {};
+          var auto = tbObjektAusPruefungen(id, d);
+          return { kundeId: id, besucht: auto ? true : !!a.besucht, text: auto ? auto.text : (a.text || ''), befund: a.befund || (auto ? auto.befund : '') };
+        });
+      }
+      var m = tbMaterialVorschlag(ids, d);
+      if(m) tb.material = m;
+      dbPut('tagesberichte', tb, function(){ toast('Bericht neu berechnet'); modalTagesberichtAnsicht(tb.id); });
+    });
+  };
   document.getElementById('sendenBtnTb').onclick = function(){
     var btn = document.getElementById('sendenBtnTb');
     btn.disabled = true;
