@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 08:45';
-var APP_VERSION_TEXT = '08.12. 08:45';
+var APP_VERSION = '2026-12-08 09:40';
+var APP_VERSION_TEXT = '08.12. 09:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -19333,17 +19333,43 @@ function tbObjektAusPruefungen(kundeId, datum){
   return { text: zeilen.join('\n'), befund: mangel ? 'mangel' : 'io', anz: anz, material: mat };
 }
 // Vorschlag fuer "3. Verwendetes Material": alles aus den Lieferscheinen des Tages (bei mehreren Objekten mit Objektname)
+// Vorschlag fuer "3. Verwendetes Material": je Artikel EINE Zeile mit Gesamtmenge, dahinter aufgeteilt nach Objekt
 function tbMaterialVorschlag(ids, datum){
-  var z = [];
+  var posten = {}, reihe = [];
+  var dazu = function(bez, anz, objName){
+    if(!(anz > 0)) return;
+    if(!posten[bez]){ posten[bez] = { summe: 0, je: [] }; reihe.push(bez); }
+    posten[bez].summe += anz;
+    var e = posten[bez].je.filter(function(x){ return x.o === objName; })[0];
+    if(e) e.n += anz; else posten[bez].je.push({ o: objName, n: anz });
+  };
   ids.forEach(function(id){
-    var mat = tbLieferscheinMaterial(id, datum);
-    var nk = tbNeukaufText(id, datum);
     var ok = kundeById(id);
-    var wo = (ids.length > 1 && ok) ? ' (' + objektKurz(ok) + ')' : '';
-    if(nk) z.push('Neukauf: ' + nk + wo);
-    mat.forEach(function(m){ z.push(m + wo); });
+    var on = ok ? (objektKurz(ok) || kundeAnzeigeName(ok)) : '';
+    // Neukauf je Typ
+    (state.geraete || []).forEach(function(g){
+      if(g.kundeId !== id || !neukaufJahr(g)) return;
+      if(String(g.neukaufAm || g.erstelltAm || '').substring(0, 10) !== datum) return;
+      dazu('Neukauf ' + (g.typ || g.kategorie || 'Gerät'), 1, on);
+    });
+    tbLieferscheinMaterial(id, datum).forEach(function(m){
+      var mm = String(m).match(/^([\d,.]+)× (.*)$/);
+      if(mm) dazu(mm[2], parseFloat(mm[1].replace(',', '.')), on);
+    });
   });
-  return z.join('\n');
+  var rang = function(b){
+    if(/^Neukauf /.test(b)) return 0;
+    var r = ['Prüfplakette', 'Ventilkappe', 'Ventilkappen', 'CO2-Dichtung', 'Manometer-Dichtung'].indexOf(b);
+    return r < 0 ? 9 : 1 + r;
+  };
+  reihe.sort(function(x, y){ return (rang(x) - rang(y)) || x.localeCompare(y); });
+  var zahl = function(n){ return n % 1 ? String(n).replace('.', ',') : String(n); };
+  return reihe.map(function(b){
+    var p = posten[b];
+    var t = zahl(p.summe) + '× ' + b;
+    if(ids.length > 1) t += '  –  ' + p.je.map(function(x){ return x.o + ' ' + zahl(x.n); }).join(', ');
+    return t;
+  }).join('\n');
 }
 function tbObjektZeilenHtml(ids, datum, alt){
   var h = '<div class="section-title" style="margin-top:14px;">Objekte (' + ids.length + ')</div>';
