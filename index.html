@@ -54,7 +54,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 10:25';
+var APP_VERSION = '2026-12-08 12:00';
 var APP_VERSION_TEXT = '08.12. 10:25';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
@@ -21360,6 +21360,20 @@ function statMonateHtml(jahr, fuerDruck){
     h += statZahlungslisteHtml(jahr);
     h += '<div class="bericht-fuss">Wolfgang Janiba Brandschutztechnik GmbH &middot; Ketzergasse 299, 2380 Perchtoldsdorf &middot; Tel 0676/305 83 98 &middot; info@loeschtechnik.at</div></div>';
   } else {
+    var sAnz = 0;
+    m.forEach(function(x){ sAnz += x.anz; });
+    var sBez = sJahr - sOffen;
+    var gBez = sJahr ? Math.round(sBez / sJahr * 100) : 0;
+    var gOff = sJahr ? (100 - gBez) : 0;
+    h += '<div style="margin-top:6px; padding:11px 12px; border-radius:10px; background:#f6f2ea; border:2px solid #d9cdb8;">';
+    h += '<div style="display:flex; align-items:baseline; gap:8px;"><span style="flex:1; font-weight:800; font-size:15px;">Gesamt ' + jahr + '</span><span style="font-weight:800; font-size:18px;">' + eurText(sJahr) + '</span></div>';
+    h += '<div style="display:flex; height:10px; border-radius:5px; background:#efe8dc; margin-top:6px; overflow:hidden;"><div style="width:' + gBez + '%; background:#1e8449;"></div><div style="width:' + gOff + '%; background:#e8541f;"></div></div>';
+    h += '<div style="display:flex; gap:8px; margin-top:8px; font-size:13px;">';
+    h += '<div style="flex:1; padding:6px 8px; border-radius:8px; background:#e5f4ea; color:#1e8449;">bezahlt<br><b style="font-size:15px;">' + eurText(sBez) + '</b></div>';
+    h += '<div style="flex:1; padding:6px 8px; border-radius:8px; background:#fbe9e3; color:#c23f12;">offen<br><b style="font-size:15px;">' + eurText(sOffen) + '</b></div>';
+    h += '</div>';
+    h += '<div class="meta" style="margin-top:6px; font-size:12px;">' + sAnz + ' Rechnung' + (sAnz === 1 ? '' : 'en') + ' &middot; eingegangen im Jahr ' + eurText(sEing) + '</div>';
+    h += '</div>';
     h += '<div style="display:flex; gap:12px; align-items:center; margin-top:8px; font-size:11px; color:var(--muted);"><span><span style="display:inline-block; width:10px; height:10px; border-radius:2px; background:#1e8449;"></span> bezahlt</span><span><span style="display:inline-block; width:10px; height:10px; border-radius:2px; background:#e8541f;"></span> offen</span><span style="flex:1;"></span><button type="button" class="btn small secondary" id="statMonatDruck" data-jahr="' + jahr + '" style="margin:0;">Drucken / PDF</button></div>';
     h += '</div>';
   }
