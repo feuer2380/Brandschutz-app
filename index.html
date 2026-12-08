@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 18:15';
-var APP_VERSION_TEXT = '08.12. 18:15';
+var APP_VERSION = '2026-12-08 19:50';
+var APP_VERSION_TEXT = '08.12. 19:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1845,6 +1845,7 @@ function pruefungenAufraeumenAuto(){
 // Das Lesezeichen liest auf der alten Bearbeiten-Seite alle Felder und oeffnet die App mit #altimport=...
 var ALT_IMPORT_LESEZEICHEN = "javascript:(function(){var o={},n=0;function lab(e,d){var l='';if(e.id){var ls=d.getElementsByTagName('label');for(var z=0;z<ls.length;z++)if(ls[z].htmlFor==e.id)l=ls[z].innerText;}if(!l&&e.closest){var td=e.closest('td,th');if(td&&td.previousElementSibling)l=td.previousElementSibling.innerText;}var p=e.previousSibling;while(!l&&p){l=(p.textContent||'').trim();p=p.previousSibling;}return (l||e.name||e.id||'').trim().replace(/:$/,'');}function lies(d){var f=d.querySelectorAll('input,select,textarea');for(var i=0;i<f.length;i++){var e=f[i],t=(e.type||'').toLowerCase();if(/hidden|submit|button|image|checkbox|radio|file|password/.test(t))continue;var v=e.tagName=='SELECT'?((e.options[e.selectedIndex]||{}).text||''):e.value;var l=lab(e,d);if(!l)continue;n++;if(v&&!o[l])o[l]=String(v).trim();}var a=d.getElementsByTagName('a'),w=[];for(var j=0;j<a.length;j++){var tx=(a[j].innerText||'').trim();w.push(tx);if(!o._kunde&&/addresses\\/view/.test(a[j].href||'')&&tx){o._kunde=tx;o._adresse=((a[j+1]||{}).innerText||'').trim();}}var k=w.lastIndexOf('Kunden');if(k>=0&&!o._kunde){o._kunde=w[k+1]||'';o._adresse=w[k+2]||'';}var m=d.location.search.match(/[?&]id=(\\d+)/);if(m&&!o._id)o._id=m[1];var fr=d.querySelectorAll('iframe,frame');for(var q=0;q<fr.length;q++){try{lies(fr[q].contentDocument);}catch(x){}}}lies(document);o._n=String(n);o._seite=(document.title||'')+' '+location.hostname+location.pathname;window.open('https://feuer2380.github.io/Brandschutz-app/#altimport='+encodeURIComponent(JSON.stringify(o)),'bsvapp');})();";
 var altImportGeprueft = false;
+window.addEventListener('hashchange', function(){ if(String(location.hash || '').indexOf('#altimport=') === 0){ altImportGeprueft = false; altImportPruefen(); } });
 function altImportPruefen(){
   if(altImportGeprueft || !state.rolle) return;
   var h = String(location.hash || '');
@@ -1862,7 +1863,49 @@ function altImportText(o){
   Object.keys(o).forEach(function(k){ if(k.charAt(0) !== '_' && o[k]) z.push(k + ' ' + o[k]); });
   return z.join('\n');
 }
+// Zuordnung altes Programm (Kunde/Adresse) -> Kunde in dieser App, dauerhaft gemerkt
+var ALT_ZUORD_ID = 'altKundenZuordnung';
+var altLetzteAuto = null;
+function altZuordSchluessel(o){ return String((o._kunde || '') + '|' + (o._adresse || '')).toLowerCase().replace(/\s+/g, ' ').trim(); }
+function altZuordFinden(o){
+  var sch = altZuordSchluessel(o);
+  if(sch === '|') return null;
+  var e = fbEinstellung(ALT_ZUORD_ID);
+  var t = (e && e.liste ? e.liste : []).filter(function(x){ return x.s === sch; })[0];
+  if(!t) return null;
+  var k = state.kunden.filter(function(x){ return x.id === t.k && !x.geloescht; })[0];
+  return k || null;
+}
+function altZuordMerken(o, kid){
+  var sch = altZuordSchluessel(o);
+  if(sch === '|') return;
+  var e = fbEinstellung(ALT_ZUORD_ID);
+  var l = (e && e.liste ? e.liste : []).filter(function(x){ return x.s !== sch; });
+  l.push({ s: sch, k: kid });
+  fbEinstellungSpeichern({ id: ALT_ZUORD_ID, liste: l });
+}
+function altImportGeraetOeffnen(o, kid){
+  closeModal();
+  modalNeuesGeraet(kid);
+  setTimeout(function(){
+    var ta = document.getElementById('fEinfuegeText');
+    if(ta){ ta.value = altImportText(o); var ub = document.getElementById('btnEinfuegenUebernehmen'); if(ub) ub.click(); }
+    var ex = document.getElementById('fExterneId');
+    if(ex && o._id && !ex.value) ex.value = o._id;
+  }, 150);
+}
 function modalAltImport(o, suche){
+  if(suche === undefined){
+    var gemerkt = altZuordFinden(o);
+    var nochmal = altLetzteAuto && altLetzteAuto.id === (o._id || '') && (Date.now() - altLetzteAuto.t) < 10 * 60 * 1000;
+    if(gemerkt && !nochmal){
+      altLetzteAuto = { id: o._id || '', t: Date.now() };
+      altImportGeraetOeffnen(o, gemerkt.id);
+      setTimeout(function(){ toast('Kunde: ' + kundeAnzeigeName(gemerkt) + ' (gemerkt). Falsch? Abbrechen und nochmal auf „Neue App“ klicken.'); }, 400);
+      return;
+    }
+    altLetzteAuto = null;
+  }
   var w = parseAltesSystemText(altImportText(o));
   var altLeer = !Object.keys(o).some(function(k){ return k.charAt(0) !== '_' && o[k]; });
   var norm = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim(); };
@@ -1894,14 +1937,8 @@ function modalAltImport(o, suche){
     box.querySelectorAll('.aiKunde').forEach(function(btn){
       btn.onclick = function(){
         var kid = btn.getAttribute('data-kid');
-        closeModal();
-        modalNeuesGeraet(kid);
-        setTimeout(function(){
-          var ta = document.getElementById('fEinfuegeText');
-          if(ta){ ta.value = altImportText(o); var ub = document.getElementById('btnEinfuegenUebernehmen'); if(ub) ub.click(); }
-          var ex = document.getElementById('fExterneId');
-          if(ex && o._id && !ex.value) ex.value = o._id;
-        }, 150);
+        altZuordMerken(o, kid);
+        altImportGeraetOeffnen(o, kid);
       };
     });
   };
