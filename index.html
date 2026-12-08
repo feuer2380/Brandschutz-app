@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 12:00';
-var APP_VERSION_TEXT = '08.12. 10:25';
+var APP_VERSION = '2026-12-08 16:45';
+var APP_VERSION_TEXT = '08.12. 16:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -12106,37 +12106,74 @@ function buildTypChips(){
   return '';
 }
 
+// Text aus dem alten System (kopiert ODER per iPhone-Live-Text aus einem Foto) in Geraetefelder zerlegen.
+// Live-Text liefert oft erst alle Beschriftungen und danach alle Werte -> beide Reihenfolgen werden erkannt.
 function parseAltesSystemText(text){
-  var zeilen = text.split('\n').map(function(z){ return z.trim(); }).filter(function(z){ return z.length > 0; });
+  var zeilen = String(text || '').split('\n').map(function(z){ return z.replace(/\s+/g, ' ').trim(); }).filter(function(z){ return z.length > 0; });
   var labels = {
     'feuerlöscher nr': 'externeId',
     'feuerlöscher': 'typ',
+    'feuerloscher': 'typ',
     'beschreibung': 'beschreibung',
     'seriennummer': 'seriennummer',
+    'serien-nr': 'seriennummer',
+    'nummer': 'nr',
     'baujahr': 'baujahr',
     'ort': 'standort',
+    'standort': 'standort',
     'neues datum': 'naechstePruefung',
-    'altes datum': 'letztePruefung'
+    'altes datum': 'letztePruefung',
+    'letzte überprüfung': 'letztePruefung',
+    'letzte uberprufung': 'letztePruefung',
+    'letzte überprufung': 'letztePruefung',
+    'nächste überprüfung': 'naechstePruefung',
+    'kaufdatum': 'kaufdatum',
+    'qr-code': '_qr'
   };
+  var unwichtig = /^(home|kunden|existierenden|brandschutzverwaltung|zverwaltung|admin\.|https?:|wolfgang janiba|tel[:.]|suche)/i;
   var labelSchluessel = Object.keys(labels).sort(function(a, b){ return b.length - a.length; });
-  var ergebnis = {};
-  for(var i = 0; i < zeilen.length; i++){
-    var zeile = zeilen[i];
-    var zeileLower = zeile.toLowerCase();
+  var findeLabel = function(z){
+    var zl = z.toLowerCase();
     for(var j = 0; j < labelSchluessel.length; j++){
       var lbl = labelSchluessel[j];
-      if(zeileLower.indexOf(lbl) !== 0) continue;
-      var rest = zeile.substring(lbl.length).replace(/^[\s:.\-]+/, '').trim();
-      var feld = labels[lbl];
-      if(!rest && zeilen[i+1]){
-        rest = zeilen[i+1];
-        i++;
-      }
-      if(rest && /this field is required|field is required|pflichtfeld/i.test(rest)) rest = '';
-      if(rest) ergebnis[feld] = rest;
-      break;
+      if(zl.indexOf(lbl) !== 0) continue;
+      var rest = z.substring(lbl.length);
+      if(rest && !/^[\s:.\-]/.test(rest)) continue;
+      return { feld: labels[lbl], rest: rest.replace(/^[\s:.\-]+/, '').trim() };
+    }
+    return null;
+  };
+  var ergebnis = {};
+  var offeneLabels = [];
+  for(var i = 0; i < zeilen.length; i++){
+    var zeile = zeilen[i];
+    var l = findeLabel(zeile);
+    if(l){
+      if(l.rest && !/this field is required|field is required|pflichtfeld/i.test(l.rest)){ if(l.feld !== '_qr') ergebnis[l.feld] = l.rest; }
+      else offeneLabels.push(l.feld);
+      continue;
+    }
+    if(unwichtig.test(zeile)) continue;
+    // Wert ohne eigene Beschriftung -> zur naechsten offenen Beschriftung
+    while(offeneLabels.length && (offeneLabels[0] === '_qr' || ergebnis[offeneLabels[0]])) offeneLabels.shift();
+    if(offeneLabels.length){
+      var f = offeneLabels.shift();
+      if(!/this field is required|field is required|pflichtfeld/i.test(zeile)) ergebnis[f] = zeile;
     }
   }
+  // Datum ISO (2025-09-25 00:00:00) oder dd.mm.yyyy -> immer dd.mm.yyyy
+  ['letztePruefung', 'naechstePruefung', 'kaufdatum'].forEach(function(f){
+    var v = ergebnis[f];
+    if(!v) return;
+    var m = String(v).match(/(\d{4})\s*[-.\/]\s*(\d{1,2})\s*[-.\/]\s*(\d{1,2})/);
+    if(m){ ergebnis[f] = ('0' + m[3]).slice(-2) + '.' + ('0' + m[2]).slice(-2) + '.' + m[1]; return; }
+    var m2 = String(v).match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+    if(m2) ergebnis[f] = ('0' + m2[1]).slice(-2) + '.' + ('0' + m2[2]).slice(-2) + '.' + m2[3];
+    else delete ergebnis[f];
+  });
+  if(ergebnis.baujahr){ var bj = String(ergebnis.baujahr).match(/(19|20)\d{2}/); if(bj) ergebnis.baujahr = bj[0]; else delete ergebnis.baujahr; }
+  if(ergebnis.nr){ var nr = String(ergebnis.nr).match(/\d+/); if(nr) ergebnis.nr = nr[0]; else delete ergebnis.nr; }
+  if(!ergebnis.baujahr && ergebnis.kaufdatum) ergebnis.baujahr = ergebnis.kaufdatum.substring(6);
   return ergebnis;
 }
 
@@ -12169,7 +12206,22 @@ function bindEinfuegenAltesSystem(kundeIdFuerListe){
     var standortFeld = document.getElementById('fStandort');
     if(standortFeld && werte.standort) standortFeld.value = werte.standort;
     var nrFeld = document.getElementById('fNr');
-    if(nrFeld && werte.externeId && /^[0-9]+$/.test(werte.externeId.trim())){
+    if(nrFeld && werte.nr){ nrFeld.value = werte.nr; nrFeld.setAttribute('data-manuell', '1'); }
+    // Kategorie aus dem Typ erraten (z.B. "Brandschutztüre")
+    var katFeld = document.getElementById('fKategorie');
+    if(katFeld && werte.typ){
+      var tl = werte.typ.toLowerCase(), katNeu = '';
+      if(/brandschutzt(ü|u)r|drehfl(ü|u)gel|\bei2?\s?\d/.test(tl)) katNeu = 'Brandschutztüren';
+      else if(/rwa|rauchabzug/.test(tl)) katNeu = 'RWA-Anlage';
+      else if(/rauchmelder/.test(tl)) katNeu = 'Rauchmelder';
+      else if(/notbeleucht|notlicht/.test(tl)) katNeu = 'Notbeleuchtung';
+      else if(/klappe/.test(tl)) katNeu = 'Brandschutzklappen';
+      if(katNeu && katFeld.value !== katNeu && [].some.call(katFeld.options, function(o){ return o.value === katNeu; })){
+        katFeld.value = katNeu;
+        try{ katFeld.dispatchEvent(new Event('change')); }catch(eK){}
+      }
+    }
+    if(nrFeld && !werte.nr && werte.externeId && /^[0-9]+$/.test(werte.externeId.trim())){
       nrFeld.value = werte.externeId.trim();
       nrFeld.setAttribute('data-manuell', '1');
     }
@@ -12514,7 +12566,7 @@ function modalNeuesGeraet(kundeId, vorgabe){
   html += '<div class="modal-head"><h3>Neues Gerät</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div class="card" style="background:#f3e9da; margin-bottom:12px;">';
   html += '<label style="margin-top:0;">Text aus altem System einfügen (optional)</label>';
-  html += '<textarea id="fEinfuegeText" rows="4" placeholder="Text von der alten Seite hier reinkopieren..."></textarea>';
+  html += '<textarea id="fEinfuegeText" rows="4" placeholder="Text von der alten Seite hier reinkopieren &ndash; oder Foto vom Bildschirm: in Fotos auf das Text-Symbol tippen, alles kopieren, hier einfügen ..."></textarea>';
   html += '<button type="button" class="btn secondary small" id="btnEinfuegenUebernehmen" style="margin-top:8px;">Übernehmen &amp; Felder ausfüllen</button>';
   html += '</div>';
   html += '<label>Kategorie</label><select id="fKategorie">';
