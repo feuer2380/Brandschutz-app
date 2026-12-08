@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 06:45';
-var APP_VERSION_TEXT = '08.12. 06:45';
+var APP_VERSION = '2026-12-08 08:45';
+var APP_VERSION_TEXT = '08.12. 08:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -19348,6 +19348,7 @@ function tbMaterialVorschlag(ids, datum){
 function tbObjektZeilenHtml(ids, datum, alt){
   var h = '<div class="section-title" style="margin-top:14px;">Objekte (' + ids.length + ')</div>';
   h += '<div class="meta" style="margin-bottom:6px;">Ankreuzen, wo ihr wart. Prüfungen, Neukauf und Material (Ventilkappen usw. aus dem Lieferschein) des Tages werden vorausgefüllt.</div>';
+  h += '<div id="tbDatumHinweis"></div>';
   h += '<button type="button" class="btn small secondary block" id="tbObjFuellen" style="margin-bottom:8px;">&#8635; Aus Prüfungen &amp; Lieferschein vom gewählten Datum füllen</button>';
   ids.forEach(function(id){
     var ok = kundeById(id);
@@ -19477,9 +19478,30 @@ function modalTagesberichtNeu(kundeId, vorgabe){
   };
   tbMatFuellen(true);
   var tbDatEl = document.getElementById('tbDatum');
-  if(tbDatEl) tbDatEl.addEventListener('change', function(){ tbMatFuellen(true); });
   var tbFb = document.getElementById('tbObjFuellen');
-  if(tbFb){ var altFb = tbFb.onclick; tbFb.onclick = function(){ if(altFb) altFb(); tbMatFuellen(false); }; }
+  var tbDatumPruefen = function(){
+    var box = document.getElementById('tbDatumHinweis');
+    if(!box || !tbDatEl) return;
+    var ids = tbObjIds || [kundeId];
+    var hat = function(d){ return ids.some(function(id){ return tbObjektAusPruefungen(id, d); }); };
+    var d0 = tbDatEl.value;
+    if(!d0 || hat(d0)){ box.innerHTML = ''; return; }
+    var basis = new Date(d0 + 'T12:00:00'), gefunden = '';
+    for(var i = 1; i <= 14 && !gefunden; i++){
+      var dt = new Date(basis.getTime() - i * 86400000);
+      var key = dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
+      if(hat(key)) gefunden = key;
+    }
+    if(!gefunden){ box.innerHTML = '<div class="meta" style="margin-bottom:8px;">Am ' + fmtDate(d0) + ' wurde bei diesen Objekten nichts geprüft.</div>'; return; }
+    box.innerHTML = '<div style="padding:10px 12px; border-radius:10px; background:#fff3d6; color:#7a4e00; margin-bottom:8px; font-size:14px;">Am <b>' + fmtDate(d0) + '</b> wurde hier nichts geprüft &ndash; die Prüfungen sind vom <b>' + fmtDate(gefunden) + '</b>.<button type="button" class="btn small block" id="tbDatumUebernehmen" style="margin-top:8px; background:#c98a1c; border-color:#c98a1c;">Datum auf ' + fmtDate(gefunden) + ' setzen &amp; alles übernehmen</button></div>';
+    document.getElementById('tbDatumUebernehmen').onclick = function(){
+      tbDatEl.value = gefunden;
+      if(tbFb) tbFb.onclick(); else tbMatFuellen(false);
+    };
+  };
+  if(tbFb){ var altFb = tbFb.onclick; tbFb.onclick = function(){ if(altFb) altFb(); tbMatFuellen(false); tbDatumPruefen(); }; }
+  if(tbDatEl) tbDatEl.addEventListener('change', function(){ if(tbFb) tbFb.onclick(); else tbMatFuellen(true); });
+  tbDatumPruefen();
   document.getElementById('mClose').onclick = closeModal;
 
   var canvasTechniker = initSigPad('sigPadTechnikerTb');
