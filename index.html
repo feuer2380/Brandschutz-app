@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-08 19:50';
-var APP_VERSION_TEXT = '08.12. 19:50';
+var APP_VERSION = '2026-12-09 08:00';
+var APP_VERSION_TEXT = '09.12. 08:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -947,7 +947,10 @@ function dateiAuslagern(obj){
   var inhalt = obj.dataUrl;
   dateiSpeicher[did] = inhalt;
   try{
-    db.collection(DATEIEN_STORE).doc(did).set({ id: did, dataUrl: inhalt }).catch(function(err){ console.error('Datei speichern Fehler', err); });
+    db.collection(DATEIEN_STORE).doc(did).set({ id: did, dataUrl: inhalt }).catch(function(err){
+      console.error('Datei speichern Fehler', err);
+      try{ toast('PDF konnte nicht in der Cloud gespeichert werden – bitte nochmal hochladen (' + (err && err.message ? err.message : err) + ')'); }catch(e3){}
+    });
   }catch(e){ console.error(e); }
   obj.dateiId = did;
   obj.dateiGroesseKB = Math.round(inhalt.length * 0.75 / 1024);
@@ -17792,6 +17795,62 @@ function modalMehrMenu(){
   });
 }
 
+// Plaene, die bei einem anderen Eintrag desselben Kunden liegen (gleiche Kundennummer oder gleicher Name)
+function bsplanVerwandte(kundeId){
+  var k = kundeById(kundeId);
+  if(!k) return [];
+  var n = function(t){ return String(t || '').toLowerCase().replace(/[^a-z0-9äöüß]/g, ''); };
+  return state.brandschutzplaene.filter(function(p){
+    if(p.kundeId === kundeId) return false;
+    var a = kundeById(p.kundeId);
+    if(!a) return false;
+    if(k.kundennummer && a.kundennummer && n(k.kundennummer) === n(a.kundennummer)) return true;
+    return n(a.name) && n(a.name) === n(k.name);
+  });
+}
+function modalAlleBrandschutzplaene(zielKundeId, suche, nurVerwandte){
+  var ziel = kundeById(zielKundeId);
+  var n = function(t){ return String(t || '').toLowerCase(); };
+  var liste = nurVerwandte ? bsplanVerwandte(zielKundeId) : state.brandschutzplaene.slice();
+  var kname = function(p){ var k = kundeById(p.kundeId); return k ? kundeAnzeigeName(k) + (k.objekt ? ' · ' + objektKurz(k) : '') : ''; };
+  liste.sort(function(a, b){ return kname(a).localeCompare(kname(b)) || String(a.name || '').localeCompare(String(b.name || '')); });
+  var h = '<div class="modal-head"><h3>Alle Brandschutzpläne (' + state.brandschutzplaene.length + ')</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<input id="bsaSuche" type="search" placeholder="Kunde oder Planname" value="' + escapeHtml(suche || '') + '">';
+  h += '<div id="bsaListe" style="margin-top:8px;"></div>';
+  h += '<button class="btn block secondary" id="bsaZurueck" style="margin-top:10px;">Zurück</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('bsaZurueck').onclick = function(){ if(ziel) modalBrandschutzplan(zielKundeId); else closeModal(); };
+  var se = document.getElementById('bsaSuche');
+  var zeichnen = function(){
+    var q = n(se.value).split(' ').filter(function(x){ return x; });
+    var b = '';
+    var tr = liste.filter(function(p){ var f = n(kname(p) + ' ' + (p.name || '')); return q.every(function(x){ return f.indexOf(x) > -1; }); });
+    if(!tr.length) b = '<div class="empty">Keine Pläne gefunden</div>';
+    tr.forEach(function(p){
+      var k = kundeById(p.kundeId);
+      b += '<div class="card" style="padding:10px 12px;">';
+      b += '<div style="font-weight:700;">' + escapeHtml(p.name || 'Brandschutzplan') + '</div>';
+      b += '<div class="meta">' + (k ? escapeHtml(kname(p)) + (k.geloescht ? ' <span class="badge rot">Kunde gelöscht</span>' : '') : '<span class="badge rot">Kunde fehlt</span>') + (p.hochgeladenAm ? ' &middot; ' + fmtDate(p.hochgeladenAm) : '') + '</div>';
+      b += '<div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;"><button class="btn small secondary bsaOeffnen" data-pid="' + p.id + '">Öffnen</button>';
+      if(ziel && p.kundeId !== zielKundeId) b += '<button class="btn small bsaHierher" data-pid="' + p.id + '">Zu &bdquo;' + escapeHtml(kundeAnzeigeName(ziel)) + (ziel.objekt ? ' · ' + escapeHtml(objektKurz(ziel)) : '') + '&ldquo; verschieben</button>';
+      b += '</div></div>';
+    });
+    var box = document.getElementById('bsaListe');
+    box.innerHTML = b;
+    box.querySelectorAll('.bsaOeffnen').forEach(function(x){ x.onclick = function(){ var p = state.brandschutzplaene.filter(function(y){ return y.id === x.getAttribute('data-pid'); })[0]; if(p) modalBrandschutzplanAnsicht(p.kundeId, p.id); }; });
+    box.querySelectorAll('.bsaHierher').forEach(function(x){ x.onclick = function(){
+      var p = state.brandschutzplaene.filter(function(y){ return y.id === x.getAttribute('data-pid'); })[0];
+      if(!p) return;
+      customConfirm('Plan "' + (p.name || 'Brandschutzplan') + '" zu diesem Kunden verschieben?', function(){
+        p.kundeId = zielKundeId;
+        dbPut('brandschutzplaene', p, function(){ toast('Plan verschoben'); modalBrandschutzplan(zielKundeId); });
+      });
+    }; });
+  };
+  se.oninput = zeichnen;
+  zeichnen();
+}
 function modalBrandschutzplan(kundeId){
   var k = kundeById(kundeId);
   if(!k) return;
@@ -17817,6 +17876,8 @@ function modalBrandschutzplan(kundeId){
   html += '<button class="btn block" id="bsplanHochladenBtn" style="margin-top:12px;">Plan hinzufügen</button>';
 
   html += '<div class="section-title" style="margin-top:20px;">Hinterlegte Pläne</div>';
+  var bsAndere = bsplanVerwandte(kundeId);
+  if(bsAndere.length) html += '<div class="card" style="background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b>' + bsAndere.length + ' Plan/Pläne</b> liegen bei einem anderen Objekt/Eintrag dieses Kunden. <button class="btn small" id="bsplanAndereBtn" style="margin-top:6px;">Anzeigen</button></div>';
   if(plaene.length === 0){
     html += '<div class="empty">Noch keine Brandschutzpläne hinterlegt</div>';
   } else {
@@ -17831,8 +17892,11 @@ function modalBrandschutzplan(kundeId){
     });
   }
 
+  html += '<button class="btn block secondary" id="bsplanAlleBtn" style="margin-top:14px;">Plan nicht da? Alle Brandschutzpläne anzeigen</button>';
   openModal(html);
   document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('bsplanAlleBtn').onclick = function(){ modalAlleBrandschutzplaene(kundeId, ''); };
+  if(document.getElementById('bsplanAndereBtn')) document.getElementById('bsplanAndereBtn').onclick = function(){ modalAlleBrandschutzplaene(kundeId, '', true); };
 
   if(plaene.length > 0){
     document.getElementById('bsplanListSuchenBtn').onclick = function(){ bsplanSucheInListe(kundeId); };
@@ -17930,12 +17994,14 @@ function bsplanSucheInListe(kundeId){
   var trefferLocker = [];
   var planIndex = 0;
 
+  bsplanLadeFehler = [];
   function naechsterPlan(){
     if(planIndex >= plaene.length){
       bsplanListeSucheFertig(kundeId, trefferGenau.length ? trefferGenau : trefferLocker, sucheRoh);
       return;
     }
     var plan = plaene[planIndex];
+    var fehlerWeiter = function(){ bsplanLadeFehler.push(plan.name || 'Brandschutzplan'); planIndex++; naechsterPlan(); };
     bsplanPdfLaden(plan, function(pdfDoc){
       var seite = 1;
       function naechsteSeite(){
@@ -17980,7 +18046,7 @@ function bsplanSucheInListe(kundeId){
         });
       }
       naechsteSeite();
-    });
+    }, fehlerWeiter);
   }
   naechsterPlan();
 }
@@ -17988,6 +18054,11 @@ function bsplanSucheInListe(kundeId){
 function bsplanListeSucheFertig(kundeId, gefunden, suche){
   var ergebnis = document.getElementById('bsplanListErgebnis');
   if(!ergebnis) return;
+  if(bsplanLadeFehler.length){
+    var warnTxt = '⚠ ' + bsplanLadeFehler.length + ' Plan/Pläne konnten NICHT geladen werden und wurden nicht durchsucht: ' + bsplanLadeFehler.join(', ') + '. Internet prüfen und nochmal suchen. Bleibt es so, fehlt die PDF-Datei – Plan neu hochladen.';
+    setTimeout(function(){ var e2 = document.getElementById('bsplanListErgebnis'); if(e2){ var w = document.createElement('div'); w.style.cssText = 'margin-top:8px; padding:8px; background:#fdecea; color:#b71c1c; border-radius:8px; font-weight:600;'; w.textContent = warnTxt; e2.insertBefore(w, e2.firstChild); } }, 50);
+    if(!gefunden.length){ ergebnis.textContent = ''; return; }
+  }
   if(gefunden.length === 0){
     ergebnis.innerHTML = '';
     var txt = document.createElement('div');
@@ -18055,6 +18126,7 @@ function bsplanOcrSucheListe(kundeId, suche){
       return;
     }
     var plan = plaene[planIndex];
+    var fehlerWeiterO = function(){ planIndex++; naechsterPlan(); };
     bsplanPdfLaden(plan, function(pdfDoc){
       var seite = 1;
       function naechsteSeite(){
@@ -18079,7 +18151,7 @@ function bsplanOcrSucheListe(kundeId, suche){
         });
       }
       naechsteSeite();
-    });
+    }, fehlerWeiterO);
   }
   naechsterPlan();
 }
@@ -18227,7 +18299,8 @@ function bsplanPinchAktivieren(){
   });
 }
 
-function bsplanPdfLaden(plan, cb){
+var bsplanLadeFehler = [];
+function bsplanPdfLaden(plan, cb, fehlerCb){
   if(!plan.dataUrl && plan.dateiId && !dateiSpeicher[plan.dateiId]){
     var info0 = document.getElementById('bsplanSeiteInfo');
     if(info0) info0.textContent = 'Plan wird geladen ...';
@@ -18235,13 +18308,14 @@ function bsplanPdfLaden(plan, cb){
   dateiLaden(plan, function(dataUrl){
     if(!dataUrl){
       var info1 = document.getElementById('bsplanSeiteInfo');
-      if(info1) info1.textContent = 'Plan konnte nicht geladen werden';
+      if(info1) info1.textContent = 'Plan-PDF konnte nicht geladen werden (Datei fehlt oder keine Verbindung)';
+      if(fehlerCb) fehlerCb();
       return;
     }
-    bsplanPdfAusDaten(dataUrl, cb);
+    bsplanPdfAusDaten(dataUrl, cb, fehlerCb);
   });
 }
-function bsplanPdfAusDaten(dataUrl, cb){
+function bsplanPdfAusDaten(dataUrl, cb, fehlerCb){
   try {
     var u8arr = bsplanDataUrlZuUint8Array(dataUrl);
     var ladeAufgabe = pdfjsLib.getDocument({ data: u8arr });
@@ -18251,9 +18325,11 @@ function bsplanPdfAusDaten(dataUrl, cb){
       console.error('Brandschutzplan konnte nicht geladen werden', err);
       var info = document.getElementById('bsplanSeiteInfo');
       if(info) info.textContent = 'Plan konnte nicht geladen werden';
+      if(fehlerCb) fehlerCb();
     });
   } catch(err){
     console.error('Brandschutzplan Ladefehler', err);
+    if(fehlerCb) fehlerCb();
   }
 }
 
