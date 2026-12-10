@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 21:20';
-var APP_VERSION_TEXT = '10.12. 21:20';
+var APP_VERSION = '2026-12-10 22:00';
+var APP_VERSION_TEXT = '10.12. 22:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2760,6 +2760,27 @@ function renderDashboard(){
     html += '</div>';
   }
 
+  // ---- Offene Maengel: Geraete, deren letzte Pruefung "Reparatur noetig" ist ----
+  var maengelOffen = [];
+  geraeteSichtbar.forEach(function(g){ var lp = letztePruefungFuerGeraet(g.id); if(lp && lp.ergebnis === 'Reparatur nötig') maengelOffen.push({ g: g, p: lp }); });
+  if(maengelOffen.length){
+    maengelOffen.sort(function(a, b){ return new Date(b.p.erledigtAm || b.p.datum) - new Date(a.p.erledigtAm || a.p.datum); });
+    var mZeig = state.dashMaengelAlle ? maengelOffen : maengelOffen.slice(0, 8);
+    html += '<div class="section-title" style="margin-top:16px; color:#8a5a00;">&#9888; Offene Mängel (' + maengelOffen.length + ')</div>';
+    html += '<div class="card" style="border-left:4px solid #c98a1c;">';
+    mZeig.forEach(function(e, idx){
+      var kM = kundeById(e.g.kundeId);
+      var nF = (e.g.mangelFotos || []).length;
+      html += '<div class="dashMangelZeile" data-kid="' + (kM ? kM.id : '') + '" style="cursor:pointer;' + (idx > 0 ? ' border-top:1px solid #eee2d3; padding-top:8px; margin-top:8px;' : '') + '">';
+      html += '<div style="font-weight:700;">' + escapeHtml(kM ? kundeAnzeigeName(kM) : '?') + (kM && kM.objekt ? ' <span style="color:#b26a00;">&middot; &#127970; ' + escapeHtml(objektKurz(kM)) + '</span>' : '') + '</div>';
+      html += '<div class="meta" style="color:var(--ink);">Nr. ' + geraeteNummerWert(e.g) + ' &middot; ' + escapeHtml(e.g.typ || '') + (e.g.standort ? ' &middot; ' + escapeHtml(e.g.standort) : '') + (nF ? ' &middot; &#128247; ' + nF : '') + ' &middot; ' + fmtDate(e.p.erledigtAm || e.p.datum) + '</div>';
+      if(e.p.bemerkung) html += '<div style="font-size:13px; margin-top:2px;">' + escapeHtml(e.p.bemerkung) + '</div>';
+      html += '</div>';
+    });
+    if(maengelOffen.length > mZeig.length) html += '<button type="button" class="btn small secondary" id="dashMaengelAlle" style="margin-top:8px;">Alle ' + maengelOffen.length + ' anzeigen</button>';
+    html += '</div>';
+  }
+
   // ---- Tagesübersicht: was wurde an einem Tag erledigt (blättern mit Pfeilen), dazu heute/morgen geplant ----
   var htmlVorTagesuebersicht = html.length;
   var tagOffset = state.dashTagOffset || 0;
@@ -2776,13 +2797,14 @@ function renderDashboard(){
   } else {
     var etGruppen = {}, etReihe = [];
     erledigtTag.forEach(function(p){
-      var kid = p.kundeId || 'unbekannt';
+      var kEt = kundeFuerPruefung(p);
+      var kid = kEt ? kEt.id : (p.kundeId || 'unbekannt');
       if(!etGruppen[kid]){ etGruppen[kid] = []; etReihe.push(kid); }
       etGruppen[kid].push(p);
     });
     etReihe.forEach(function(kid){
       var liste = etGruppen[kid];
-      var k = kundeFuerPruefung(liste[0]);
+      var k = kundeById(kid) || kundeFuerPruefung(liste[0]);
       html += '<div class="card"' + (k ? ' data-id="' + k.id + '"' : '') + '>';
       html += '<div class="row"><h3>' + (k ? escapeHtml(kundeAnzeigeName(k)) : 'Unbekannt') + '</h3><span class="badge ok">' + liste.length + ' erledigt</span></div>';
       html += objektZeileHtml(k);
@@ -6181,9 +6203,14 @@ function schnellSofortSpeichern(g, mangel){
   });
 }
 // Mangel beim Schnell-Scan: Text eintragen + Foto (Text kommt als Bemerkung in die Pruefung und in den Gesamtbericht)
-function schnellMangelFenster(g){
+function mangelPruefungFuer(g){
   var pid = state.schnellPruefId && state.schnellPruefId[g.id];
   var p = pid ? state.pruefungen.filter(function(x){ return x.id === pid; })[0] : null;
+  if(!p){ var lp = letztePruefungFuerGeraet(g.id); if(lp && lp.ergebnis === 'Reparatur nötig') p = lp; }
+  return p || null;
+}
+function schnellMangelFenster(g){
+  var p = mangelPruefungFuer(g);
   var nFotos = (g.mangelFotos || []).length;
   var hf = '<div class="modal-head"><h3>&#9888; Mangel &ndash; Nr. ' + geraeteNummerWert(g) + '</h3><button class="close" id="mClose">&times;</button></div>';
   hf += '<div class="meta" style="margin-bottom:6px;">' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
@@ -6194,8 +6221,7 @@ function schnellMangelFenster(g){
   var textSpeichern = function(){
     var t = (document.getElementById('sbMangelText') || {}).value;
     t = String(t || '').trim();
-    var pid2 = state.schnellPruefId && state.schnellPruefId[g.id];
-    var p2 = pid2 ? state.pruefungen.filter(function(x){ return x.id === pid2; })[0] : null;
+    var p2 = mangelPruefungFuer(g);
     if(p2 && (p2.bemerkung || '') !== t){ p2.bemerkung = t; dbPut('pruefungen', p2, function(){}); }
   };
   document.getElementById('sbFotoJa').onclick = function(){ textSpeichern(); closeModal(); fotoAnGeraet(g.id, function(){ schnellMangelFenster(geraetById(g.id) || g); }); };
@@ -7893,7 +7919,7 @@ function schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride){
         });
       });
     } else {
-      loadAll(function(){ render(); toast('Gespeichert: Reparatur nötig'); });
+      loadAll(function(){ render(); toast('Gespeichert: Reparatur nötig'); var gR = geraetById(geraetId); if(gR && ergebnis === 'reparatur') setTimeout(function(){ schnellMangelFenster(gR); }, 200); });
     }
   });
 }
@@ -8532,6 +8558,14 @@ function renderKundeDetail(kundeId){
           if(istKegAnschluss && bereitsHeute.ergebnis === 'Angeschlossen'){
             html += '<div class="meta" style="margin-top:2px;">War das eigentlich eine Abfüllung, kein Anschluss? <span class="korrAbfuellBtn" data-gid="' + g.id + '" data-pid="' + bereitsHeute.id + '" style="color:#1d5fa8; text-decoration:underline; cursor:pointer;">Zu Abfüllung korrigieren</span></div>';
           }
+        }
+        if(aktLetzte && aktLetzte.ergebnis === 'Reparatur nötig'){
+          html += '<div style="margin-top:6px; padding:8px 10px; background:#fff4e5; border:1px solid #f0c987; border-radius:8px;">';
+          html += '<div style="font-weight:700; color:#8a5a00;">&#9888; Mangel' + (aktLetzte.erledigtAm ? ' <span class="meta" style="font-weight:400;">(' + fmtDate(aktLetzte.erledigtAm) + ')</span>' : '') + '</div>';
+          html += '<div style="font-size:13px; margin-top:2px;">' + (aktLetzte.bemerkung ? escapeHtml(aktLetzte.bemerkung) : '<span class="meta">noch keine Beschreibung</span>') + '</div>';
+          html += fotoThumbsHtml(g);
+          html += '<button type="button" class="btn small secondary mangelBearbBtn" data-gid="' + g.id + '" style="margin-top:6px;">&#9998; Mangel beschreiben / &#128247; Foto</button>';
+          html += '</div>';
         }
         if(g.letztePruefung || g.naechstePruefung){
           html += '<div class="meta" style="margin-top:6px; font-size:12px;">' + (g.letztePruefung ? ((istKegAnschluss ? 'Zuletzt angeschlossen: ' : 'Zuletzt geprüft: ') + '<b>' + fmtDate(g.letztePruefung) + '</b>') : '') + (g.letztePruefung && g.naechstePruefung ? ' &middot; ' : '') + (g.naechstePruefung ? ('Nächste: <b>' + fmtDate(g.naechstePruefung) + '</b>') : '') + '</div>';
@@ -22683,6 +22717,8 @@ function bindDynamic(){
   var logoutBtn = document.getElementById('logoutBtn');
   var agBox = document.getElementById('alleGeraeteBox');
   if(agBox) agBox.addEventListener('toggle', function(){ state.alleGeraeteBoxOffen = agBox.open; });
+  document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
+  var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
   if(dtz) dtz.onclick = function(){ state.dashTagOffset = (state.dashTagOffset || 0) - 1; render(); };
   var dtf = document.getElementById('dashTbFormularBtn');
@@ -23036,6 +23072,10 @@ function bindDynamic(){
       rwaPaketPruefen(state.activeKundeId, b.getAttribute('data-rwapaket'), b.getAttribute('data-erg'));
     };
   });
+  document.querySelectorAll('.mangelBearbBtn').forEach(function(b){
+    b.onclick = function(ev){ if(ev) ev.stopPropagation(); var gM = geraetById(b.getAttribute('data-gid')); if(gM) schnellMangelFenster(gM); };
+  });
+  try{ fotoThumbsBinden(); }catch(eFT){}
   document.querySelectorAll('[data-rwaqr]').forEach(function(b){
     b.onclick = function(ev){ if(ev) ev.stopPropagation(); modalQrRwa(state.activeKundeId, b.getAttribute('data-rwaqr')); };
   });
