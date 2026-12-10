@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 11:45';
-var APP_VERSION_TEXT = '10.12. 11:45';
+var APP_VERSION = '2026-12-10 13:30';
+var APP_VERSION_TEXT = '10.12. 13:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -5894,12 +5894,17 @@ function zeigeGeraetAuswahl(matches){
     var sf = matches.filter(function(x){ return geraetSchnellFaehig(x); });
     if(sf.length){
       var offenS = sf.filter(function(x){ return state.schnellListe.indexOf(x.id) < 0; });
-      if(offenS.length === 1){ toast('Gleicher QR-Code an ' + sf.length + ' Geräten – Nr. ' + geraeteNummerWert(offenS[0]) + ' (' + (offenS[0].standort || '') + ') genommen'); schnellErfassen(offenS[0]); return; }
+      // gleiches Objekt wie in der laufenden Runde bevorzugen
+      var rundeKids = state.schnellListe.map(function(id){ var x = geraetById(id); return x ? x.kundeId : null; });
+      var imObjekt = offenS.filter(function(x){ return rundeKids.indexOf(x.kundeId) > -1; });
+      var andereObj = offenS.some(function(x){ return x.kundeId !== offenS[0].kundeId; });
+      if(imObjekt.length === 1 && andereObj){ schnellErfassen(imObjekt[0]); return; }
+      if(offenS.length === 1 && !(andereObj)){ toast('Gleicher QR-Code an ' + sf.length + ' Geräten – Nr. ' + geraeteNummerWert(offenS[0]) + ' (' + (offenS[0].standort || '') + ') genommen'); schnellErfassen(offenS[0]); return; }
       if(!offenS.length){ scanPiep(false); toast('Alle ' + sf.length + ' Geräte mit diesem QR-Code sind schon dabei'); render(); return; }
       stopScanner();
       var hs = '<div class="modal-head"><h3>Gleicher QR-Code</h3><button class="close" id="mClose">&times;</button></div>';
       hs += '<div class="meta" style="margin-bottom:10px;">Dieser QR-Code hängt an mehreren Geräten. Welches ist es?</div>';
-      offenS.forEach(function(g){ var k = kundeById(g.kundeId); hs += '<button class="btn block secondary schAuswahlBtn" data-gid="' + g.id + '" style="text-align:left; margin-bottom:8px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; <b>' + escapeHtml(g.standort) + '</b>' : '') + '<br><span class="meta">' + escapeHtml(k ? kundeAnzeigeName(k) + (k.objekt ? ' · ' + objektKurz(k) : '') : '') + '</span></button>'; });
+      offenS.forEach(function(g){ var k = kundeById(g.kundeId); hs += '<button class="btn block secondary schAuswahlBtn" data-gid="' + g.id + '" style="text-align:left; margin-bottom:8px;">' + (k && k.objekt ? '<div style="color:#b26a00; font-weight:800;">&#127970; ' + escapeHtml(objektKurz(k)) + '</div>' : '') + '<b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; <b>' + escapeHtml(g.standort) + '</b>' : '') + '<br><span class="meta">' + escapeHtml(k ? kundeAnzeigeName(k) : '') + '</span></button>'; });
       hs += '<div class="meta">Tipp: Danach beim falschen Gerät einen neuen QR-Aufkleber zuordnen (&bdquo;Daten ändern&ldquo; &rarr; Externe ID).</div>';
       openModal(hs);
       document.getElementById('mClose').onclick = function(){ closeModal(); render(); };
@@ -5979,10 +5984,12 @@ function fotoKomprimieren(file, cb){
 function fotoAnGeraet(geraetId, cb){
   var g = geraetById(geraetId);
   if(!g){ if(cb) cb(); return; }
+  try{ stopScanner(); }catch(eS){}
   var inp = document.createElement('input');
   inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
   inp.style.display = 'none';
   document.body.appendChild(inp);
+  try{ inp.addEventListener('cancel', function(){ if(inp.parentNode) inp.parentNode.removeChild(inp); if(cb) cb(); }); }catch(eC){}
   inp.onchange = function(){
     var file = inp.files && inp.files[0];
     if(inp.parentNode) inp.parentNode.removeChild(inp);
@@ -6123,6 +6130,7 @@ function schnellBestaetigen(g, vonHand){
   if(vonHand) h += '<div class="meta" style="margin-bottom:6px;">Ohne Scan von Hand abhaken (z.B. QR-Aufkleber kaputt)</div>';
   h += '<div style="margin-bottom:12px;">';
   h += zeile('Kunde', escapeHtml(k ? kundeAnzeigeName(k) : '-'));
+  if(k && k.objekt) h += zeile('Objekt', '<b style="color:#b26a00;">&#127970; ' + escapeHtml(objektKurz(k)) + '</b>');
   h += zeile('Standort', escapeHtml(g.standort || '-'));
   h += zeile('Serien-Nr.', escapeHtml(g.seriennummer || '-'));
   h += zeile('Baujahr', escapeHtml(String(g.baujahr || '-')));
@@ -6139,7 +6147,7 @@ function schnellBestaetigen(g, vonHand){
   h += '<button class="btn block secondary" id="sbTausch" style="margin-top:10px; color:#b3261e; border-color:#b3261e;">&#8635; Ausscheiden &amp; gegen neuen tauschen</button>';
   h += '<button class="btn block secondary" id="sbAbbr" style="margin-top:10px;">Nicht erfassen</button>';
   openModal(h);
-  var erfassen = function(mangel){
+  var erfassen = function(mangel, ohneRender){
     var neuesObj = state.schnellListe.length && !state.schnellListe.some(function(id){ var x = geraetById(id); return x && x.kundeId === g.kundeId; });
     if(!state.schnellKundeId || !state.schnellListe.length) state.schnellKundeId = g.kundeId;
     if(neuesObj){ var kn = kundeById(g.kundeId); setTimeout(function(){ toast('Neues Objekt in der Liste: ' + (kn ? (kn.objekt ? objektKurz(kn) : kundeAnzeigeName(kn)) : '')); }, 1800); }
@@ -6148,10 +6156,19 @@ function schnellBestaetigen(g, vonHand){
     try{ schnellSofortSpeichern(g, mangel); }catch(eS){ console.error(eS); }
     closeModal();
     toast((mangel ? '\u26a0 Nr. ' : '\u2713 Nr. ') + geraeteNummerWert(g) + (mangel ? ' mit Mangel' : ' in Ordnung') + ' · ' + state.schnellListe.length + ' gesamt');
-    render();
+    if(!ohneRender) render();
   };
   document.getElementById('sbOk').onclick = function(){ erfassen(false); };
-  document.getElementById('sbMangel').onclick = function(){ erfassen(true); };
+  document.getElementById('sbMangel').onclick = function(){
+    erfassen(true, true);
+    var hf = '<div class="modal-head"><h3>&#9888; Mangel &ndash; Nr. ' + geraeteNummerWert(g) + '</h3></div>';
+    hf += '<div style="font-size:15px; margin-bottom:14px;">Foto vom Mangel machen?</div>';
+    hf += '<button class="btn block" id="sbFotoJa" style="font-size:18px; padding:14px;">&#128247; Foto aufnehmen</button>';
+    hf += '<button class="btn block secondary" id="sbFotoNein" style="margin-top:10px;">Ohne Foto weiter</button>';
+    openModal(hf);
+    document.getElementById('sbFotoJa').onclick = function(){ closeModal(); fotoAnGeraet(g.id, function(){ render(); }); };
+    document.getElementById('sbFotoNein').onclick = function(){ closeModal(); render(); };
+  };
   document.getElementById('sbAendern').onclick = function(){
     window.__nachGeraetBearbeiten = function(){ var g2 = geraetById(g.id); if(g2) schnellBestaetigen(g2, vonHand); };
     modalGeraetBearbeiten(g.id);
