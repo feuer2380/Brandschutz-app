@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 20:45';
-var APP_VERSION_TEXT = '10.12. 20:45';
+var APP_VERSION = '2026-12-10 21:20';
+var APP_VERSION_TEXT = '10.12. 21:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1454,7 +1454,16 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
     };
     var fehlerListe = [];
     var flachePos = [];
+    // iPhone/Safari: eine Zeichenflaeche darf hoechstens ca. 16 Mio. Bildpunkte haben, sonst stuerzt die Seite ab.
+    // Bei langen Berichten (z.B. Tagesbericht mit 100 Pruefungen) die Aufloesung deshalb automatisch verringern.
+    var skalaBegrenzen = function(wunsch){
+      var hoehe = Math.max(1, pa.scrollHeight || pa.offsetHeight || 1);
+      var maxS = Math.sqrt(10000000 / (cssBreite * hoehe));
+      var s2 = Math.min(wunsch, Math.floor(maxS * 10) / 10);
+      return Math.max(0.8, s2);
+    };
     var pdfVersuch = function(skala, extra){
+      skala = skalaBegrenzen(skala);
       var o = {
         scale: skala,
         backgroundColor: '#ffffff',
