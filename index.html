@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-09 08:00';
-var APP_VERSION_TEXT = '09.12. 08:00';
+var APP_VERSION = '2026-12-10 11:30';
+var APP_VERSION_TEXT = '10.12. 11:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -5759,6 +5759,7 @@ function bindScan(){
     b.onclick = function(){
       var gid = b.getAttribute('data-gid');
       if(state.schnellMangel[gid]) delete state.schnellMangel[gid]; else state.schnellMangel[gid] = true;
+      try{ schnellSofortSpeichern(geraetById(gid), !!state.schnellMangel[gid]); }catch(eS){}
       try{ if(navigator.vibrate) navigator.vibrate(30); }catch(e){}
       render();
     };
@@ -6058,6 +6059,43 @@ function schnellErfassen(g){
   scanPiep(true);
   schnellBestaetigen(g);
 }
+// Schnell-Scan: Ergebnis sofort speichern (Geraet zeigt gleich "geprueft"), der Gesamtbericht verwendet spaeter dieselbe Pruefung
+function schnellSofortSpeichern(g, mangel){
+  if(!g) return;
+  state.schnellPruefId = state.schnellPruefId || {};
+  state.schnellAlt = state.schnellAlt || {};
+  var jetzt = new Date().toISOString();
+  var p = null;
+  var pid = state.schnellPruefId[g.id];
+  if(pid){
+    p = state.pruefungen.filter(function(x){ return x.id === pid; })[0] || null;
+    if(p && (!p.erledigtAm || (Date.now() - new Date(p.erledigtAm).getTime()) > 24 * 3600 * 1000)) p = null;
+  }
+  if(!p){
+    if(!state.schnellAlt[g.id]) state.schnellAlt[g.id] = { l: g.letztePruefung || '', n: g.naechstePruefung || '' };
+    p = state.pruefungen.filter(function(x){ return x.geraetId === g.id && !x.erledigt; })[0];
+    if(!p){ p = { id: uid(), kundeId: g.kundeId, geraetId: g.id, typ: g.typ, datum: jetzt.substring(0, 10), erledigt: false }; state.pruefungen.push(p); }
+    p.erledigt = true;
+    p.erledigtAm = jetzt;
+    p.erledigtVon = (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || 'Mitarbeiter'));
+    p.bericht = true;
+    p.schnell = true;
+  }
+  p.ergebnis = mangel ? 'Reparatur nötig' : (istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()) ? 'Angeschlossen' : 'In Ordnung');
+  state.schnellPruefId[g.id] = p.id;
+  dbPut('pruefungen', p, function(){
+    if(!mangel){
+      g.letztePruefung = String(p.erledigtAm).substring(0, 10);
+      g.naechstePruefung = naechsterTerminBeiAbschluss(g, p.erledigtAm);
+      dbPut('geraete', g, function(){ neuenOffenenTerminAnlegen(g, function(){}); });
+    } else if(state.schnellAlt[g.id]){
+      // Mangel: Termine wie vorher (Geraet bleibt faellig)
+      g.letztePruefung = state.schnellAlt[g.id].l || g.letztePruefung;
+      g.naechstePruefung = state.schnellAlt[g.id].n || g.naechstePruefung;
+      dbPut('geraete', g, function(){});
+    }
+  });
+}
 // Nach dem Scan: Daten des Loeschers zeigen, einmal OK druecken (oder Mangel / Daten aendern)
 function schnellBestaetigen(g, vonHand){
   stopScanner();
@@ -6089,6 +6127,7 @@ function schnellBestaetigen(g, vonHand){
     if(neuesObj){ var kn = kundeById(g.kundeId); setTimeout(function(){ toast('Neues Objekt in der Liste: ' + (kn ? (kn.objekt ? objektKurz(kn) : kundeAnzeigeName(kn)) : '')); }, 1800); }
     if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
     if(mangel) state.schnellMangel[g.id] = true; else delete state.schnellMangel[g.id];
+    try{ schnellSofortSpeichern(g, mangel); }catch(eS){ console.error(eS); }
     closeModal();
     toast((mangel ? '\u26a0 Nr. ' : '\u2713 Nr. ') + geraeteNummerWert(g) + (mangel ? ' mit Mangel' : ' in Ordnung') + ' · ' + state.schnellListe.length + ' gesamt');
     render();
@@ -6148,6 +6187,7 @@ function verarbeiteScan(text){
     toast('Lagerartikel nicht gefunden');
     return;
   }
+  if(id.indexOf('BSV-RWA:') === 0){ rwaScanOeffnen(id); return; }
   if(id.indexOf('BSV-GERAET:') === 0) id = id.substring('BSV-GERAET:'.length);
   else if(id.indexOf('BSV-KUNDE:') === 0){
     var kid = id.substring('BSV-KUNDE:'.length);
@@ -8450,6 +8490,48 @@ function rwaPaketSchluessel(g){
   var liste = Object.keys(gruppen);
   return liste.length === 1 ? liste[0] : 'RWA-Anlage';
 }
+function rwaAnkerId(key){ return String(key || '').replace(/[^A-Za-z0-9]/g, '_'); }
+// QR-Code fuer die ganze RWA-Anlage (Paket): beim Scannen springt die App direkt zur Anlage
+function rwaQrText(kundeId, key){ return 'BSV-RWA:' + kundeId + '|' + encodeURIComponent(key); }
+function modalQrRwa(kundeId, key){
+  var k = kundeById(kundeId);
+  var qrText = rwaQrText(kundeId, key);
+  var titel = 'RWA-Anlage · ' + key;
+  var html = '<div class="modal-head"><h3>QR-Code ' + escapeHtml(titel) + '</h3><button class="close" id="mClose">&times;</button></div>';
+  html += '<div class="meta">' + escapeHtml(k ? kundeAnzeigeName(k) + (k.objekt ? ' · ' + objektKurz(k) : '') : '') + '</div>';
+  html += '<div class="meta" style="margin:6px 0;">Diesen Aufkleber an die <b>RWA-Zentrale</b> kleben. Beim Scannen mit der App öffnet sich direkt die ganze Anlage (&bdquo;Alles in Ordnung&ldquo; / &bdquo;Mängel&ldquo;). Der Code funktioniert nur in dieser App.</div>';
+  html += '<div class="qr-box" id="qrTarget"></div>';
+  html += '<button type="button" class="btn block" id="qrEtikettDruckBtn" style="margin-top:14px;">Als Etikett drucken</button>';
+  openModal(html);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('qrEtikettDruckBtn').onclick = function(){
+    var pa = document.getElementById('printArea');
+    pa.innerHTML = '<div class="qr-etikett"><div class="qr-etikett-firma">Brandschutztechnik Janiba GmbH</div><div id="qrEtikettZiel"></div><div class="qr-etikett-firma">' + escapeHtml(titel) + '</div></div>';
+    try{ new QRCode(document.getElementById('qrEtikettZiel'), { text: qrText, width: 280, height: 280, correctLevel: QRCode.CorrectLevel.M }); }catch(e){}
+    bsvDruckenOderTeilen(null, 'QR-Etikett RWA ' + key + '.pdf');
+  };
+  try{ new QRCode(document.getElementById('qrTarget'), { text: qrText, width: 500, height: 500, correctLevel: QRCode.CorrectLevel.M }); }
+  catch(e){ document.getElementById('qrTarget').innerHTML = '<div class="meta">QR-Code konnte nicht geladen werden (offline)</div>'; }
+}
+function rwaScanOeffnen(code){
+  var rest = code.substring('BSV-RWA:'.length);
+  var i = rest.indexOf('|');
+  var kid = i > -1 ? rest.substring(0, i) : rest;
+  var key = i > -1 ? decodeURIComponent(rest.substring(i + 1)) : '';
+  var k = kundeById(kid);
+  if(!k || k.geloescht){ toast('Kunde zur RWA-Anlage nicht gefunden'); return; }
+  if(!rwaPaketTeile(kid, key).length){ toast('RWA-Anlage ' + key + ' nicht gefunden'); }
+  state.activeKundeId = kid;
+  state.tab = 'kundeDetail';
+  render();
+  setTimeout(function(){
+    var el = document.getElementById('rwaKarte_' + rwaAnkerId(key));
+    if(!el) return;
+    try{ el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }catch(e){ el.scrollIntoView(); }
+    el.style.boxShadow = '0 0 0 4px #f5a623';
+    setTimeout(function(){ el.style.boxShadow = ''; }, 2500);
+  }, 300);
+}
 function rwaPaketHtml(kundeId, key, teile){
   var offen = !!(state.rwaPaketOffen && state.rwaPaketOffen[kundeId + '|' + key]);
   var naechste = '', letzte = '', alleHeute = true, repAnz = 0;
@@ -8467,11 +8549,12 @@ function rwaPaketHtml(kundeId, key, teile){
   var datumWert = (state.schnellDatumWerte && state.schnellDatumWerte['rwa|' + key]) || heuteIso;
   var keyAttr = escapeHtml(key);
   var h = '';
-  h += '<div class="device-item rwa-paket" style="flex-direction:column; align-items:stretch; border-left:5px solid #c23f12; background:#fff8f4;">';
+  h += '<div class="device-item rwa-paket" id="rwaKarte_' + rwaAnkerId(key) + '" style="flex-direction:column; align-items:stretch; border-left:5px solid #c23f12; background:#fff8f4;">';
   h += '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">';
   h += '<div style="flex:1; min-width:0;"><strong>&#128293; RWA-Anlage &middot; ' + escapeHtml(key) + '</strong><br><span class="meta">' + teile.length + ' Bauteil' + (teile.length === 1 ? '' : 'e') + ' (Zentrale, Notstrom, Taster, Öffnungen &hellip;) als ein Paket</span></div>';
   h += '<div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">';
   h += '<span class="badge ' + st.cls + '">' + st.label + '</span>';
+  h += '<button type="button" class="btn secondary small" data-rwaqr="' + keyAttr + '" style="padding:5px 9px;">QR</button>';
   if(repAnz) h += '<span class="badge soon">' + repAnz + '&times; Reparatur</span>';
   h += '</div></div>';
   if(alleHeute) h += '<div class="meta" style="margin-top:6px; color:var(--ok); font-weight:600;">&#10003; Ganze Anlage bereits geprüft</div>';
@@ -19161,12 +19244,18 @@ function modalSammelbericht(kundeId, nurIds){
       var istRueckwirkendSb = pruefdatumWertVorab && pruefdatumWertVorab !== jetztIso.substring(0,10);
       var erledigtAmWert = istRueckwirkendSb ? (pruefdatumWertVorab + 'T12:00:00') : jetztIso;
 
-      var offenePruefung = state.pruefungen.filter(function(p){ return p.geraetId === g.id && !p.erledigt; })[0];
+      var spId = state.schnellPruefId && state.schnellPruefId[g.id];
+      var schnellP = spId ? state.pruefungen.filter(function(p){ return p.id === spId && p.erledigt && p.erledigtAm && (Date.now() - new Date(p.erledigtAm).getTime()) < 24 * 3600 * 1000; })[0] : null;
+      var offenePruefung = schnellP || state.pruefungen.filter(function(p){ return p.geraetId === g.id && !p.erledigt; })[0];
       if(!offenePruefung){
         offenePruefung = { id: uid(), kundeId: kundeId, geraetId: g.id, typ: g.typ, datum: erledigtAmWert.substring(0,10), erledigt: false };
       }
+      if(schnellP && ergebnis !== 'in_ordnung' && state.schnellAlt && state.schnellAlt[g.id]){
+        g.letztePruefung = state.schnellAlt[g.id].l || g.letztePruefung;
+        g.naechstePruefung = state.schnellAlt[g.id].n || g.naechstePruefung;
+      }
       offenePruefung.erledigt = true;
-      offenePruefung.erledigtAm = erledigtAmWert;
+      offenePruefung.erledigtAm = (schnellP && !istRueckwirkendSb) ? schnellP.erledigtAm : erledigtAmWert;
       offenePruefung.erledigtVon = (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || 'Mitarbeiter'));
       offenePruefung.bericht = true;
       offenePruefung.ergebnis = ergebnisLabel;
@@ -22798,6 +22887,9 @@ function bindDynamic(){
       e.stopPropagation();
       rwaPaketPruefen(state.activeKundeId, b.getAttribute('data-rwapaket'), b.getAttribute('data-erg'));
     };
+  });
+  document.querySelectorAll('[data-rwaqr]').forEach(function(b){
+    b.onclick = function(ev){ if(ev) ev.stopPropagation(); modalQrRwa(state.activeKundeId, b.getAttribute('data-rwaqr')); };
   });
   document.querySelectorAll('[data-rwapaketloeschen]').forEach(function(b){
     b.onclick = function(e){
