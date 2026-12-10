@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 17:15';
-var APP_VERSION_TEXT = '10.12. 17:15';
+var APP_VERSION = '2026-12-10 20:45';
+var APP_VERSION_TEXT = '10.12. 20:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2287,7 +2287,7 @@ function kundeKarteOderTerminVerweis(k, eintraege, statusFn){
   // Karte antippen -> Kunde mit seinen Loeschern; nur das blaue Termin-Schild fuehrt zum Kalender
   var h = '<div class="aufgabe blau kunde-card" data-id="' + escapeHtml(k.id) + '" style="cursor:pointer; padding:10px 14px; border-style:dashed;">';
   h += '<div style="display:flex; align-items:center; gap:10px;"><div style="flex:1; min-width:0;"><b>' + escapeHtml(kundeAnzeigeName(k)) + '</b>';
-  h += '<div class="meta">' + reihe.map(function(x){ return kats[x] + '&times; ' + escapeHtml(x); }).join(' &middot; ') + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '</div></div>';
+  h += '<div class="meta">' + reihe.map(function(x){ return kats[x] + '&times; ' + escapeHtml(x); }).join(' &middot; ') + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + '</div></div>';
   h += '<span class="badge blau" data-dashtermin="' + tv.key + '" style="white-space:nowrap; cursor:pointer;">&#128197; beim Termin ' + wt[dT.getDay()] + ' ' + fmtDate(tv.key + 'T12:00:00').substring(0, 6) + (tv.t.zeit ? ' ' + escapeHtml(tv.t.zeit) : '') + '</span></div></div>';
   return h;
 }
@@ -2307,7 +2307,7 @@ function kundeAufgabeKarteHtml(k, eintraege, statusFn){
     kats[kat]++;
   });
   var zusammen = katReihe.map(function(kt){ return kats[kt] + '&times; ' + escapeHtml(kt); }).join(' &middot; ');
-  if(k && k.objekt) zusammen += ' &middot; ' + escapeHtml(k.objekt);
+  if(k && k.objekt) zusammen += ' &middot; ' + escapeHtml(objektKurz(k));
   // Verschiedene Termine beim selben Kunden: jede Pruefung mit eigenem Datum auflisten (sonst geht z.B. die Begehung unter)
   var tageVerschieden = liste.some(function(p){ return String(p.datum).substring(0, 10) !== String(erste.datum).substring(0, 10); });
   var detailHtml = '';
@@ -8265,7 +8265,7 @@ function modalDoppelteKundenVorschau(){
       html += '<div class="card"><h3>' + escapeHtml(l[0].name) + (l[0].kundennummer ? ' &middot; Nr. ' + escapeHtml(l[0].kundennummer) : '') + '</h3><div class="meta">' + escapeHtml(l[0].adresse || '') + '</div>';
       l.forEach(function(k, i){
         html += '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--line); margin-top:' + (i === 0 ? '8' : '0') + 'px;">';
-        html += '<span class="meta" style="min-width:0;">Eintrag ' + (i + 1) + ' &middot; ' + zaehle(k) + ' Geräte' + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : ' &middot; <i>kein Objekt</i>') + '</span>';
+        html += '<span class="meta" style="min-width:0;">Eintrag ' + (i + 1) + ' &middot; ' + zaehle(k) + ' Geräte' + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : ' &middot; <i>kein Objekt</i>') + '</span>';
         html += '<button type="button" class="btn small secondary" data-dupoeffnen="' + escapeHtml(k.id) + '" style="white-space:nowrap;">Öffnen</button></div>';
       });
       html += '<div style="display:flex; gap:8px; margin-top:8px;">';
@@ -9709,7 +9709,7 @@ function buildBaldFaelligDruckHtml(){
       var k = gr.kunde;
       html += '<div class="pb-kundenbox" style="margin-bottom:14px;">';
       html += '<div class="knr">Kunde' + (k && k.kundennummer ? ' Nr. ' + escapeHtml(k.kundennummer) : '') + '</div>';
-      html += '<div style="font-weight:700; margin:2px 0;">' + (k ? escapeHtml(kundeAnzeigeName(k)) : 'Unbekannt') + (k && k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '</div>';
+      html += '<div style="font-weight:700; margin:2px 0;">' + (k ? escapeHtml(kundeAnzeigeName(k)) : 'Unbekannt') + (k && k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + '</div>';
       html += '<div>' + (k ? escapeHtml(k.adresse||'') : '') + '</div>';
       html += '<table class="pb-tabelle" style="margin-top:8px;"><thead><tr><th>Gerät/Prüfung</th><th>Fällig</th></tr></thead><tbody>';
       gr.eintraege.forEach(function(p){
@@ -9740,32 +9740,61 @@ function buildTagesuebersichtDruckHtml(tagDatum){
   liste.sort(function(a, b){ return new Date(a.erledigtAm) - new Date(b.erledigtAm); });
   var gruppen = {}, reihenfolge = [], proMa = {};
   liste.forEach(function(p){
-    var kid = p.kundeId || 'unbekannt';
+    // nach dem Objekt gruppieren, in dem das Geraet JETZT steht
+    var kP = kundeFuerPruefung(p);
+    var kid = kP ? kP.id : (p.kundeId || 'unbekannt');
     if(!gruppen[kid]){ gruppen[kid] = []; reihenfolge.push(kid); }
     gruppen[kid].push(p);
     var wer = p.erledigtVon ? (p.erledigtVon === 'Chef' ? CHEF_NAME : p.erledigtVon) : 'unbekannt';
     proMa[wer] = (proMa[wer] || 0) + 1;
+  });
+  // Objekte desselben Kunden zusammen, nach Kunde und Objekt sortiert (Reihenfolge der Kunden = erste Pruefung des Tages)
+  var kundenSchl = function(k){ return k ? String(k.kundennummer || '').trim() || String(k.name || '').trim().toLowerCase() : 'zz'; };
+  var ersteZeit = {};
+  reihenfolge.forEach(function(kid, i){ var sk = kundenSchl(kundeById(kid)); if(ersteZeit[sk] === undefined) ersteZeit[sk] = i; });
+  reihenfolge.sort(function(a, b){
+    var ka = kundeById(a), kb = kundeById(b);
+    var sa = kundenSchl(ka), sb2 = kundenSchl(kb);
+    if(sa !== sb2) return ersteZeit[sa] - ersteZeit[sb2];
+    return String(ka && ka.objekt ? objektKurz(ka) : '').localeCompare(String(kb && kb.objekt ? objektKurz(kb) : ''));
   });
   var html = '<div class="bericht-brief">';
   html += '<div class="pb-kopfzeile">';
   html += '<div class="pb-titel"><h1>Tagesbericht</h1><div class="sub">' + wt[tagDatum.getDay()] + ', ' + fmtDate(tagDatum.toISOString()) + '</div></div>';
   html += '<img src="' + LOGO_DATA + '" class="pb-logo">';
   html += '</div>';
-  html += '<div class="pb-berichtnr">' + liste.length + ' Prüfung' + (liste.length === 1 ? '' : 'en') + ' bei ' + reihenfolge.length + ' Kunde' + (reihenfolge.length === 1 ? '' : 'n');
+  var kundenAnz = {}; reihenfolge.forEach(function(x){ kundenAnz[kundenSchl(kundeById(x))] = 1; });
+  var kAnz = Object.keys(kundenAnz).length;
+  html += '<div class="pb-berichtnr">' + liste.length + ' Prüfung' + (liste.length === 1 ? '' : 'en') + ' bei ' + kAnz + ' Kunde' + (kAnz === 1 ? '' : 'n') + (reihenfolge.length > kAnz ? ' (' + reihenfolge.length + ' Objekte)' : '');
   var maTeile = Object.keys(proMa).map(function(n){ return escapeHtml(n) + ': ' + proMa[n]; });
   if(maTeile.length) html += ' &middot; ' + maTeile.join(' &middot; ');
   html += '</div>';
   if(!liste.length){
     html += '<div class="empty">An diesem Tag wurde nichts erledigt</div>';
   } else {
+    var vorherKunde = null;
     reihenfolge.forEach(function(kid){
       var eintraege = gruppen[kid];
-      var k = kundeFuerPruefung(eintraege[0]);
-      html += '<div class="pb-kundenbox" style="margin-bottom:14px;">';
-      html += '<div class="knr">Kunde' + (k && k.kundennummer ? ' Nr. ' + escapeHtml(k.kundennummer) : '') + '</div>';
-      html += '<div style="font-weight:700; margin:2px 0;">' + (k ? escapeHtml(kundeAnzeigeName(k)) : 'Unbekannt') + (k && k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '</div>';
-      html += '<div>' + (k ? escapeHtml(k.adresse || '') : '') + '</div>';
-      html += '<table class="pb-tabelle" style="margin-top:8px;"><thead><tr><th>Uhrzeit</th><th>Gerät/Prüfung</th><th>Ergebnis</th><th>Von</th></tr></thead><tbody>';
+      var k = kundeById(kid) || kundeFuerPruefung(eintraege[0]);
+      var sk = kundenSchl(k);
+      var objName = k && k.objekt ? objektKurz(k) : '';
+      // Wie viele Objekte dieses Kunden kommen heute vor?
+      var objAnz = reihenfolge.filter(function(x){ return kundenSchl(kundeById(x)) === sk; }).length;
+      if(sk !== vorherKunde){
+        html += '<div class="pb-kundenbox" style="margin:' + (vorherKunde ? '18px' : '0') + ' 0 6px 0;">';
+        html += '<div class="knr">Kunde' + (k && k.kundennummer ? ' Nr. ' + escapeHtml(k.kundennummer) : '') + '</div>';
+        html += '<div style="font-weight:700; margin:2px 0;">' + (k ? escapeHtml(kundeAnzeigeName(k)) : 'Unbekannt') + '</div>';
+        html += '<div>' + (k ? escapeHtml(k.adresse || '') : '') + '</div>';
+        if(objAnz > 1){
+          var teile = reihenfolge.filter(function(x){ return kundenSchl(kundeById(x)) === sk; }).map(function(x){ var kx = kundeById(x); return '<b>' + escapeHtml(kx && kx.objekt ? objektKurz(kx) : 'ohne Objekt') + '</b>: ' + gruppen[x].length; });
+          html += '<div style="margin-top:4px;">' + objAnz + ' Objekte heute &ndash; ' + teile.join(' &middot; ') + '</div>';
+        }
+        html += '</div>';
+        vorherKunde = sk;
+      }
+      html += '<div style="margin-bottom:12px;">';
+      if(objName) html += '<div style="font-weight:800; font-size:14px; color:#b26a00; margin:8px 0 2px 0;">&#127970; ' + escapeHtml(objName) + (k.objektAdresse ? ' <span style="font-weight:400; color:#555; font-size:12px;">&middot; ' + escapeHtml(k.objektAdresse) + '</span>' : '') + ' <span style="font-weight:400; color:#555; font-size:12px;">(' + eintraege.length + ')</span></div>';
+      html += '<table class="pb-tabelle" style="margin-top:4px;"><thead><tr><th>Uhrzeit</th><th>Gerät/Prüfung' + (objName ? ' &ndash; ' + escapeHtml(objName) : '') + '</th><th>Ergebnis</th><th>Von</th></tr></thead><tbody>';
       eintraege.forEach(function(p){
         var ei = ergebnisInfo(p.ergebnis);
         var ergText = p.ergebnis || ei.label;
@@ -11472,7 +11501,7 @@ function kundeEingabeHilfe(eigeneId){
     treffer.forEach(function(k){
       var adr = [k.adresszusatz, k.strasse, ((k.plz || '') + ' ' + (k.ort || '')).trim()].filter(function(x){ return x; }).join(', ') || k.adresse || '';
       h += '<div style="display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:#eef4fb; border:1px solid #c9dcf0; margin-bottom:6px;">';
-      h += '<div style="flex:1; min-width:0; font-size:13px; color:#1a1410;"><b>' + escapeHtml(k.name) + '</b>' + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '<br><span style="color:#5a5048;">' + escapeHtml(adr) + '</span></div>';
+      h += '<div style="flex:1; min-width:0; font-size:13px; color:#1a1410;"><b>' + escapeHtml(k.name) + '</b>' + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + '<br><span style="color:#5a5048;">' + escapeHtml(adr) + '</span></div>';
       h += '<button type="button" class="btn small" data-fuebern="' + escapeHtml(k.id) + '" style="white-space:nowrap; background:#1565c0; border-color:#1565c0;">Daten übernehmen</button></div>';
     });
     box.innerHTML = '<div class="meta" style="margin-bottom:4px;">Ähnlicher Kunde schon vorhanden &ndash; Name, Adresse, Telefon und E-Mail übernehmen?</div>' + h;
@@ -11633,7 +11662,7 @@ function modalKundenZusammenfuehren(quelleId){
     if(!sq && treffer.length) html += '<div class="meta" style="margin-bottom:6px;">Gleicher Name / gleiche Kundennummer:</div>';
     if(!treffer.length){ html += '<div class="empty">' + (sq ? 'Keine Treffer' : 'Kein gleichnamiger Kunde gefunden – oben suchen') + '</div>'; }
     treffer.forEach(function(k){
-      html += '<button class="btn block secondary zfZielBtn" data-kid="' + k.id + '" style="text-align:left; margin-bottom:8px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + '<br><span class="meta">' + escapeHtml(k.adresse || '') + ' &middot; ' + zaehle(k.id) + ' Geräte' + (k.kundennummer ? ' &middot; Nr. ' + escapeHtml(k.kundennummer) : '') + '</span></button>';
+      html += '<button class="btn block secondary zfZielBtn" data-kid="' + k.id + '" style="text-align:left; margin-bottom:8px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + '<br><span class="meta">' + escapeHtml(k.adresse || '') + ' &middot; ' + zaehle(k.id) + ' Geräte' + (k.kundennummer ? ' &middot; Nr. ' + escapeHtml(k.kundennummer) : '') + '</span></button>';
     });
     openModal(html);
     document.getElementById('mClose').onclick = closeModal;
@@ -11848,7 +11877,7 @@ function modalGeraetVerschieben(geraetId){
       html += '<div class="empty">Keine Treffer</div>';
     } else {
       treffer.forEach(function(k){
-        html += '<button class="btn block secondary verschiebenZielBtn" data-kid="' + k.id + '" style="text-align:left; margin-bottom:8px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') + (k.kundennummer ? ' <span class="badge blau" style="margin-left:6px;">Nr. ' + escapeHtml(k.kundennummer) + '</span>' : '') + '</button>';
+        html += '<button class="btn block secondary verschiebenZielBtn" data-kid="' + k.id + '" style="text-align:left; margin-bottom:8px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + (k.kundennummer ? ' <span class="badge blau" style="margin-left:6px;">Nr. ' + escapeHtml(k.kundennummer) + '</span>' : '') + '</button>';
       });
     }
     openModal(html);
