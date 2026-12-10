@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 22:40';
-var APP_VERSION_TEXT = '10.12. 22:40';
+var APP_VERSION = '2026-12-10 23:15';
+var APP_VERSION_TEXT = '10.12. 23:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1525,7 +1525,7 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
       var zurueck = canvasWeg();
       return pdfVersuch(2).then(function(c){ zurueck(); return c; }, function(e){ zurueck(); throw e; });
     };
-    bilderBereit().then(function(){ bilderVereinfachen(); return bilderBereit(); }).then(function(){ bilderPruefen(); return pdfVersuch(3); }).catch(function(e1){
+    dateiBilderFuellen(pa).then(function(){ return bilderBereit(); }).then(function(){ bilderVereinfachen(); return bilderBereit(); }).then(function(){ bilderPruefen(); return pdfVersuch(3); }).catch(function(e1){
       fehlerListe.push('V1: ' + (e1 && e1.message ? e1.message : e1));
       return versuch2();
     }).catch(function(e2){
@@ -19325,7 +19325,11 @@ function modalSammelbericht(kundeId, nurIds){
           html += '<label style="margin-top:6px;">Mängel</label><textarea id="sbMaengel_' + g.id + '" rows="3" placeholder="Festgestellte Mängel eintragen...">' + escapeHtml(g.maengel || '') + '</textarea>';
         }
       }
-      html += '<textarea id="sbNotiz_' + g.id + '" rows="2" placeholder="Notiz zu diesem Gerät (optional)" style="margin-top:8px;">' + (letzte && letzte.bemerkung ? escapeHtml(letzte.bemerkung) : '') + '</textarea>';
+      var mpSb = mangelPruefungFuer(g);
+      var notizVor = (letzte && letzte.bemerkung) ? letzte.bemerkung : (mpSb && mpSb.bemerkung ? mpSb.bemerkung : '');
+      html += '<textarea id="sbNotiz_' + g.id + '" rows="2" placeholder="Notiz / Mangel zu diesem Gerät (optional)" style="margin-top:8px;">' + escapeHtml(notizVor) + '</textarea>';
+      var fotosSb = mangelFotosZurPruefung(g, new Date().toISOString());
+      if(fotosSb.length) html += '<div class="meta" style="margin-top:4px;">&#128247; ' + fotosSb.length + ' Foto' + (fotosSb.length === 1 ? '' : 's') + ' &ndash; kommt bei Mangel/Notiz in den Bericht (Anhang &bdquo;Fotos zu den Mängeln&ldquo;)</div>' + fotoThumbsHtml({ mangelFotos: (g.mangelFotos || []).filter(function(f){ return fotosSb.some(function(x){ return x.dateiId === (f.dateiId || ('foto_' + f.id)); }); }) });
       html += '</div>';
     });
   }
@@ -19350,6 +19354,7 @@ function modalSammelbericht(kundeId, nurIds){
   html += '<button class="btn block" id="sbSpeichern" style="margin-top:16px;">Sammelbericht erstellen</button>';
 
   openModal(html);
+  try{ fotoThumbsBinden(); }catch(eFT){} try{ var mrF = document.querySelector('.modal') || document; dateiBilderFuellen(mrF); }catch(eDF){}
   document.getElementById('mClose').onclick = closeModal;
 
   var sbPruefdatumAlleBtn = document.getElementById('sbPruefdatumAlleBtn');
@@ -19627,6 +19632,7 @@ function modalSammelbericht(kundeId, nurIds){
             abfuelldatum: g.abfuelldatum || null,
             ergebnis: ergebnisLabel,
             notiz: notiz,
+            fotos: (ergebnis !== 'in_ordnung' || notiz) ? mangelFotosZurPruefung(g, offenePruefung.erledigtAm) : [],
             naechstePruefung: naechstePruefungWert || null,
             letztePruefung: g.letztePruefung || null,
             innenrevision: bjSnap ? bjSnap.label : null,
@@ -19761,11 +19767,56 @@ function buildRwaBerichtHtml(sb, k){
   h += '<div style="width:250px; text-align:center;"><div style="height:62px; display:flex; align-items:flex-end; justify-content:center;">' + (sb.unterschriftKunde ? '<img src="' + sb.unterschriftKunde + '" style="max-height:60px;">' : sigKundeFehltHtml(60)) + '</div><div style="border-top:1.5px solid #000; padding-top:3px;">Unterschrift Kunde</div></div>';
   h += '</div></div>';
   h += '<div style="margin-top:14px; border-top:1px solid #999; padding-top:4px; font-size:9px; display:flex; justify-content:space-between;"><span>Wolfgang Janiba Brandschutztechnik GmbH</span><span><b>Prüfbericht Nr.: ' + escapeHtml(nr) + (k && k.kundennummer ? ' / Kd.Nr.: ' + escapeHtml(k.kundennummer) : '') + ((sb.rwaProjektNr || (k && k.rwaProjektNr)) ? ' / Projekt Nr.: ' + escapeHtml(sb.rwaProjektNr || k.rwaProjektNr) : '') + '</b></span><span>Druckdatum: ' + fmtDate(new Date().toISOString()) + ' &middot; Leistungsdatum: ' + fmtDate(sb.datum) + '</span></div>';
+  h += mangelFotoAnhangHtml(sb);
   h += '<div style="font-size:9px; text-align:center; margin-top:3px;">Die geprüfte(n) Anlage(n) ist/sind zum Zeitpunkt der Prüfung in einem ordnungsgemäßen und funktionsfähigen Zustand, sofern im Prüfergebnis &bdquo;i.O.&ldquo; vermerkt ist.</div>';
   h += '</div></div>';
   return h;
 }
 
+// Maengel-Fotos eines Geraets, die zu dieser Pruefung gehoeren (14 Tage vor bis 2 Tage nach dem Pruefdatum)
+function mangelFotosZurPruefung(g, datumIso){
+  if(!g || !g.mangelFotos || !g.mangelFotos.length) return [];
+  var t = new Date(datumIso || Date.now()).getTime();
+  return g.mangelFotos.filter(function(f){ var a = new Date(f.am || 0).getTime(); return a >= t - 14 * 86400000 && a <= t + 2 * 86400000; })
+    .map(function(f){ return { dateiId: f.dateiId || ('foto_' + f.id), am: f.am || '' }; });
+}
+// Fotos-Anhang am Ende eines Pruefberichts
+function mangelFotoAnhangHtml(sb){
+  var l = (sb.geraeteSnapshot || []).filter(function(g){ return g.fotos && g.fotos.length; });
+  if(!l.length) return '';
+  var h = '<div class="bericht-fotos" style="margin-top:18px; page-break-inside:auto;">';
+  h += '<div style="font-size:15px; font-weight:700; border-bottom:2px solid #1a1410; padding-bottom:4px; margin-bottom:8px;">Fotos zu den Mängeln</div>';
+  l.forEach(function(g){
+    h += '<div class="card" style="padding:8px 10px; margin-bottom:10px; page-break-inside:avoid; border:1px solid #ddd; box-shadow:none;">';
+    h += '<div style="font-weight:700; font-size:12.5px;">Nr. ' + escapeHtml(String(g.nr || '')) + ' &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + (g.ergebnis ? ' &middot; <span style="color:#c23f12;">' + escapeHtml(g.ergebnis) + '</span>' : '') + '</div>';
+    if(g.notiz) h += '<div style="font-size:12px; margin:2px 0 6px;">' + escapeHtml(g.notiz) + '</div>';
+    h += '<div style="display:flex; flex-wrap:wrap; gap:8px;">';
+    g.fotos.forEach(function(f){
+      var src = (typeof dateiSpeicher !== 'undefined' && dateiSpeicher[f.dateiId]) ? dateiSpeicher[f.dateiId] : '';
+      h += '<img data-dateiid="' + escapeHtml(f.dateiId) + '"' + (src ? ' src="' + src + '"' : '') + ' style="width:220px; height:165px; object-fit:cover; border-radius:4px; border:1px solid #ccc;">';
+    });
+    h += '</div></div>';
+  });
+  h += '</div>';
+  return h;
+}
+// Bilder mit data-dateiid nachladen (Fotos liegen im Datei-Speicher); Promise wird nach max. 15 s erfuellt
+function dateiBilderFuellen(wurzel){
+  return new Promise(function(fertig){
+    var liste = [];
+    try{ (wurzel || document).querySelectorAll('img[data-dateiid]').forEach(function(im){ if(!im.getAttribute('src')) liste.push(im); }); }catch(e){}
+    if(!liste.length){ fertig(); return; }
+    var offen = liste.length, aus = false;
+    var ende = function(){ if(aus) return; aus = true; fertig(); };
+    setTimeout(ende, 15000);
+    liste.forEach(function(im){
+      dateiLaden({ dateiId: im.getAttribute('data-dateiid') }, function(src){
+        if(src) im.setAttribute('src', src); else { var ph = document.createElement('div'); ph.textContent = '(Foto nicht verfügbar)'; ph.style.cssText = 'font-size:11px; color:#888;'; if(im.parentNode) im.parentNode.replaceChild(ph, im); }
+        offen--; if(offen <= 0) setTimeout(ende, 200);
+      });
+    });
+  });
+}
 function buildSammelberichtHtml(sb, k){
   if(istNurRwaBericht(sb)) return buildRwaBerichtHtml(sb, k);
   var html = '';
@@ -19892,6 +19943,7 @@ function buildSammelberichtHtml(sb, k){
   html += '<div class="sig-label">Unterschrift Kunde' + (k ? ' (' + escapeHtml(kundeAnzeigeName(k)) + ')' : '') + '</div>';
   html += '</div>';
   html += '</div>';
+  html += mangelFotoAnhangHtml(sb);
 
   html += '</div>';
   return html;
@@ -20960,6 +21012,7 @@ function modalSammelberichtAnsicht(sbId){
   html += '<button class="btn block secondary" id="sbRueckBtn" style="margin-top:16px; color:#c23f12; border-color:#e6b19d;">Versehentlich erstellt? Prüfungen zurücksetzen und Bericht löschen</button>';
   html += '</div>';
   openModal(html);
+  try{ fotoThumbsBinden(); }catch(eFT){} try{ var mrF = document.querySelector('.modal') || document; dateiBilderFuellen(mrF); }catch(eDF){}
   document.getElementById('mClose').onclick = function(){
     if(window.__tbAusUebersicht){ modalTagesberichtUebersicht(); return; }
     closeModal();
@@ -21020,6 +21073,7 @@ function modalQrKunde(kundeId){
   html += '<div class="meta qr-hinweis" style="margin-bottom:6px;">Zum Sichern: Finger auf dem schwarz-weißen Muster unten gedrückt halten, bis das Menü erscheint. Weißen Rand beim Zuschneiden nicht wegschneiden.</div>';
   html += '<div class="qr-box" id="qrTarget"></div>';
   openModal(html);
+  try{ fotoThumbsBinden(); }catch(eFT){} try{ var mrF = document.querySelector('.modal') || document; dateiBilderFuellen(mrF); }catch(eDF){}
   document.getElementById('mClose').onclick = closeModal;
   try{
     new QRCode(document.getElementById('qrTarget'), {
