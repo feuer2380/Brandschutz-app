@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 13:30';
-var APP_VERSION_TEXT = '10.12. 13:30';
+var APP_VERSION = '2026-12-10 13:45';
+var APP_VERSION_TEXT = '10.12. 13:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -5761,6 +5761,7 @@ function bindScan(){
       if(state.schnellMangel[gid]) delete state.schnellMangel[gid]; else state.schnellMangel[gid] = true;
       try{ schnellSofortSpeichern(geraetById(gid), !!state.schnellMangel[gid]); }catch(eS){}
       try{ if(navigator.vibrate) navigator.vibrate(30); }catch(e){}
+      if(state.schnellMangel[gid]){ var gM = geraetById(gid); if(gM){ setTimeout(function(){ schnellMangelFenster(gM); }, 150); return; } }
       render();
     };
   });
@@ -5775,7 +5776,7 @@ function bindScan(){
     };
   });
   document.querySelectorAll('.schnellFotoBtn').forEach(function(b){
-    b.onclick = function(){ fotoAnGeraet(b.getAttribute('data-gid'), function(){ render(); }); };
+    b.onclick = function(){ var gF = geraetById(b.getAttribute('data-gid')); if(gF) schnellMangelFenster(gF); };
   });
   fotoThumbsBinden();
 }
@@ -6121,6 +6122,28 @@ function schnellSofortSpeichern(g, mangel){
     }
   });
 }
+// Mangel beim Schnell-Scan: Text eintragen + Foto (Text kommt als Bemerkung in die Pruefung und in den Gesamtbericht)
+function schnellMangelFenster(g){
+  var pid = state.schnellPruefId && state.schnellPruefId[g.id];
+  var p = pid ? state.pruefungen.filter(function(x){ return x.id === pid; })[0] : null;
+  var nFotos = (g.mangelFotos || []).length;
+  var hf = '<div class="modal-head"><h3>&#9888; Mangel &ndash; Nr. ' + geraeteNummerWert(g) + '</h3><button class="close" id="mClose">&times;</button></div>';
+  hf += '<div class="meta" style="margin-bottom:6px;">' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
+  hf += '<label>Was ist der Mangel?</label><textarea id="sbMangelText" rows="4" placeholder="z.B. Türschließer defekt, Tür schließt nicht selbstständig">' + escapeHtml(p && p.bemerkung ? p.bemerkung : '') + '</textarea>';
+  hf += '<button class="btn block secondary" id="sbFotoJa" style="margin-top:10px; font-size:17px; padding:12px;">&#128247; Foto aufnehmen' + (nFotos ? ' (' + nFotos + ' vorhanden)' : '') + '</button>';
+  hf += '<button class="btn block" id="sbMangelFertig" style="margin-top:10px; font-size:17px; padding:12px;">Speichern</button>';
+  openModal(hf);
+  var textSpeichern = function(){
+    var t = (document.getElementById('sbMangelText') || {}).value;
+    t = String(t || '').trim();
+    var pid2 = state.schnellPruefId && state.schnellPruefId[g.id];
+    var p2 = pid2 ? state.pruefungen.filter(function(x){ return x.id === pid2; })[0] : null;
+    if(p2 && (p2.bemerkung || '') !== t){ p2.bemerkung = t; dbPut('pruefungen', p2, function(){}); }
+  };
+  document.getElementById('sbFotoJa').onclick = function(){ textSpeichern(); closeModal(); fotoAnGeraet(g.id, function(){ schnellMangelFenster(geraetById(g.id) || g); }); };
+  document.getElementById('sbMangelFertig').onclick = function(){ textSpeichern(); closeModal(); render(); };
+  document.getElementById('mClose').onclick = function(){ textSpeichern(); closeModal(); render(); };
+}
 // Nach dem Scan: Daten des Loeschers zeigen, einmal OK druecken (oder Mangel / Daten aendern)
 function schnellBestaetigen(g, vonHand){
   stopScanner();
@@ -6161,13 +6184,7 @@ function schnellBestaetigen(g, vonHand){
   document.getElementById('sbOk').onclick = function(){ erfassen(false); };
   document.getElementById('sbMangel').onclick = function(){
     erfassen(true, true);
-    var hf = '<div class="modal-head"><h3>&#9888; Mangel &ndash; Nr. ' + geraeteNummerWert(g) + '</h3></div>';
-    hf += '<div style="font-size:15px; margin-bottom:14px;">Foto vom Mangel machen?</div>';
-    hf += '<button class="btn block" id="sbFotoJa" style="font-size:18px; padding:14px;">&#128247; Foto aufnehmen</button>';
-    hf += '<button class="btn block secondary" id="sbFotoNein" style="margin-top:10px;">Ohne Foto weiter</button>';
-    openModal(hf);
-    document.getElementById('sbFotoJa').onclick = function(){ closeModal(); fotoAnGeraet(g.id, function(){ render(); }); };
-    document.getElementById('sbFotoNein').onclick = function(){ closeModal(); render(); };
+    schnellMangelFenster(g);
   };
   document.getElementById('sbAendern').onclick = function(){
     window.__nachGeraetBearbeiten = function(){ var g2 = geraetById(g.id); if(g2) schnellBestaetigen(g2, vonHand); };
