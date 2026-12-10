@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 22:15';
-var APP_VERSION_TEXT = '10.12. 22:15';
+var APP_VERSION = '2026-12-10 22:30';
+var APP_VERSION_TEXT = '10.12. 22:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -9789,6 +9789,156 @@ function buildBaldFaelligDruckHtml(){
   return html;
 }
 
+// Tagesbericht als PDF direkt mit Text schreiben (ohne Bild-Umweg) -> braucht kaum Speicher, auch bei 100+ Pruefungen
+function pdfTextSauber(t){
+  var d = document.createElement('div');
+  d.innerHTML = String(t == null ? '' : t).replace(/<br\s*\/?>/gi, ' ');
+  var x = (d.textContent || '').replace(/\s+/g, ' ').trim();
+  x = x.replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”„]/g, '"').replace(/…/g, '...');
+  return x.replace(/[^\u0000-ÿ]/g, '');
+}
+function tagesberichtPdfTeilen(tagDatum, dateiname){
+  if(!window.jspdf || !window.jspdf.jsPDF){ toast('PDF-Bibliothek nicht geladen (Internet?) – bitte kurz warten und nochmal'); return; }
+  var tagKey = zeitTagKey(tagDatum.toISOString());
+  var wt = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'];
+  var liste = state.pruefungen.filter(function(p){ return p.erledigt && p.erledigtAm && zeitTagKey(p.erledigtAm) === tagKey; });
+  liste.sort(function(a, b){ return new Date(a.erledigtAm) - new Date(b.erledigtAm); });
+  var gruppen = {}, reihenfolge = [], proMa = {};
+  liste.forEach(function(p){
+    var kP = kundeFuerPruefung(p);
+    var kid = kP ? kP.id : (p.kundeId || 'unbekannt');
+    if(!gruppen[kid]){ gruppen[kid] = []; reihenfolge.push(kid); }
+    gruppen[kid].push(p);
+    var wer = p.erledigtVon ? (p.erledigtVon === 'Chef' ? CHEF_NAME : p.erledigtVon) : 'unbekannt';
+    proMa[wer] = (proMa[wer] || 0) + 1;
+  });
+  var kundenSchl = function(k){ return k ? String(k.kundennummer || '').trim() || String(k.name || '').trim().toLowerCase() : 'zz'; };
+  var ersteZeit = {};
+  reihenfolge.forEach(function(kid, i){ var sk = kundenSchl(kundeById(kid)); if(ersteZeit[sk] === undefined) ersteZeit[sk] = i; });
+  reihenfolge.sort(function(a, b){
+    var ka = kundeById(a), kb = kundeById(b);
+    var sa = kundenSchl(ka), sb2 = kundenSchl(kb);
+    if(sa !== sb2) return ersteZeit[sa] - ersteZeit[sb2];
+    return String(ka && ka.objekt ? objektKurz(ka) : '').localeCompare(String(kb && kb.objekt ? objektKurz(kb) : ''));
+  });
+  var kundenAnz = {}; reihenfolge.forEach(function(x){ kundenAnz[kundenSchl(kundeById(x))] = 1; });
+  var kAnz = Object.keys(kundenAnz).length;
+
+  var pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4', compress: true });
+  var B = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
+  var R = 36, UNTEN = H - 46;
+  var sp = [R, R + 44, R + 44 + 330, R + 44 + 330 + 86];
+  var spB = [44, 330, 86, B - R - (R + 44 + 330 + 86)];
+  var y = R;
+  var T = function(t){ return pdfTextSauber(t); };
+  var schrift = function(stil, gr, farbe){ pdf.setFont('helvetica', stil || 'normal'); pdf.setFontSize(gr || 9); var f = farbe || [26, 20, 16]; pdf.setTextColor(f[0], f[1], f[2]); };
+  var kopfZeile = function(objName){
+    pdf.setFillColor(26, 20, 16); pdf.rect(R, y, B - 2 * R, 16, 'F');
+    schrift('bold', 7.5, [245, 239, 230]);
+    pdf.text('UHRZEIT', sp[0] + 4, y + 11);
+    pdf.text(T('GERÄT/PRÜFUNG' + (objName ? ' - ' + objName.toUpperCase() : '')).substring(0, 70), sp[1] + 4, y + 11);
+    pdf.text('ERGEBNIS', sp[2] + 4, y + 11);
+    pdf.text('VON', sp[3] + 4, y + 11);
+    y += 18;
+  };
+  var neueSeite = function(objName){ pdf.addPage(); y = R; if(objName !== undefined) kopfZeile(objName); };
+  var platz = function(h, objName){ if(y + h > UNTEN){ neueSeite(objName); return true; } return false; };
+
+  // Kopf
+  try{
+    var fmt = String(LOGO_DATA).indexOf('image/png') > -1 ? 'PNG' : 'JPEG';
+    var ip = pdf.getImageProperties(LOGO_DATA);
+    var lb = 120, lh = lb * ip.height / ip.width;
+    if(lh > 50){ lh = 50; lb = lh * ip.width / ip.height; }
+    pdf.addImage(LOGO_DATA, fmt, B - R - lb, y - 4, lb, lh);
+  }catch(eL){}
+  schrift('bold', 20); pdf.text('Tagesbericht', R, y + 16);
+  schrift('normal', 11, [90, 80, 70]); pdf.text(T(wt[tagDatum.getDay()] + ', ' + fmtDate(tagDatum.toISOString())), R, y + 32);
+  y += 50;
+  var maTeile = Object.keys(proMa).map(function(n){ return n + ': ' + proMa[n]; });
+  schrift('bold', 9.5);
+  pdf.text(pdf.splitTextToSize(T(liste.length + ' Prüfung' + (liste.length === 1 ? '' : 'en') + ' bei ' + kAnz + ' Kunde' + (kAnz === 1 ? '' : 'n') + (reihenfolge.length > kAnz ? ' (' + reihenfolge.length + ' Objekte)' : '') + (maTeile.length ? ' · ' + maTeile.join(' · ') : '')), B - 2 * R), R, y);
+  y += 18;
+  if(!liste.length){ schrift('normal', 11); pdf.text('An diesem Tag wurde nichts erledigt', R, y + 10); y += 20; }
+
+  var vorherKunde = null;
+  reihenfolge.forEach(function(kid){
+    var eintraege = gruppen[kid];
+    var k = kundeById(kid) || kundeFuerPruefung(eintraege[0]);
+    var sk = kundenSchl(k);
+    var objName = k && k.objekt ? objektKurz(k) : '';
+    if(sk !== vorherKunde){
+      var objIds = reihenfolge.filter(function(x){ return kundenSchl(kundeById(x)) === sk; });
+      var boxH = 46 + (objIds.length > 1 ? 12 : 0);
+      if(vorherKunde) y += 8;
+      platz(boxH + 60);
+      pdf.setFillColor(245, 239, 230); pdf.rect(R, y, B - 2 * R, boxH, 'F');
+      schrift('bold', 7.5, [120, 110, 100]); pdf.text(T('KUNDE' + (k && k.kundennummer ? ' NR. ' + k.kundennummer : '')), R + 6, y + 11);
+      schrift('bold', 11); pdf.text(T(k ? kundeAnzeigeName(k) : 'Unbekannt').substring(0, 90), R + 6, y + 25);
+      schrift('normal', 9); pdf.text(T(k ? (k.adresse || '') : '').substring(0, 110), R + 6, y + 38);
+      if(objIds.length > 1){
+        var teile = objIds.map(function(x){ var kx = kundeById(x); return (kx && kx.objekt ? objektKurz(kx) : 'ohne Objekt') + ': ' + gruppen[x].length; });
+        schrift('normal', 8.5, [120, 70, 0]); pdf.text(T(objIds.length + ' Objekte heute - ' + teile.join(' · ')).substring(0, 130), R + 6, y + 50);
+      }
+      y += boxH + 6;
+      vorherKunde = sk;
+    }
+    platz(50);
+    if(objName){
+      schrift('bold', 11, [178, 106, 0]);
+      pdf.text(T('Gebäude/Objekt: ' + objName + '  (' + eintraege.length + ')'), R, y + 10);
+      y += 16;
+    }
+    kopfZeile(objName);
+    eintraege.forEach(function(p, idx){
+      var txt = T(pruefungAnzeigeText(p));
+      schrift('normal', 8.5);
+      var zl = pdf.splitTextToSize(txt, spB[1] - 8);
+      var bem = p.bemerkung ? pdf.splitTextToSize(T(p.bemerkung), spB[1] - 8) : [];
+      var ei = ergebnisInfo(p.ergebnis);
+      var ergText = T(p.ergebnis || ei.label);
+      var wer = T(p.erledigtVon ? (p.erledigtVon === 'Chef' ? CHEF_NAME : p.erledigtVon) : '-');
+      var werZ = pdf.splitTextToSize(wer, spB[3] - 6);
+      var ergZ = pdf.splitTextToSize(ergText, spB[2] - 8);
+      var n = Math.max(zl.length + bem.length, werZ.length, ergZ.length);
+      var h = n * 10.5 + 6;
+      platz(h, objName);
+      if(idx % 2 === 1){ pdf.setFillColor(250, 246, 240); pdf.rect(R, y - 2, B - 2 * R, h, 'F'); }
+      schrift('normal', 8.5);
+      pdf.text(T(fmtZeit(p.erledigtAm)), sp[0] + 4, y + 8);
+      pdf.text(zl, sp[1] + 4, y + 8);
+      if(bem.length){ schrift('italic', 8.5, [90, 80, 70]); pdf.text(bem, sp[1] + 4, y + 8 + zl.length * 10.5); }
+      var kritisch = (p.ergebnis === 'Reparatur nötig' || p.ergebnis === 'Ausgeschieden');
+      schrift(kritisch ? 'bold' : 'normal', 8.5, kritisch ? [194, 63, 18] : [26, 20, 16]);
+      pdf.text(ergZ, sp[2] + 4, y + 8);
+      schrift('normal', 8.5);
+      pdf.text(werZ, sp[3] + 4, y + 8);
+      y += h;
+      pdf.setDrawColor(230, 222, 210); pdf.line(R, y - 2, B - R, y - 2);
+    });
+    y += 10;
+  });
+  // Fusszeile + Seitenzahlen
+  var seiten = pdf.internal.getNumberOfPages();
+  for(var si = 1; si <= seiten; si++){
+    pdf.setPage(si);
+    schrift('normal', 7, [120, 110, 100]);
+    pdf.text(T('Wolfgang Janiba Brandschutztechnik GmbH · Ketzergasse 299, 2380 Perchtoldsdorf · Tel 0676/305 83 98 · info@loeschtechnik.at'), R, H - 24);
+    pdf.text('Seite ' + si + ' / ' + seiten, B - R, H - 24, { align: 'right' });
+  }
+  var blob = pdf.output('blob');
+  var geteilt = false;
+  if(navigator.canShare && window.File){
+    try{
+      var datei = new File([blob], dateiname, { type: 'application/pdf' });
+      if(navigator.canShare({ files: [datei] })){
+        geteilt = true;
+        navigator.share({ files: [datei], title: dateiname }).catch(function(err){ console.error('Teilen abgebrochen', err); });
+      }
+    }catch(eS){ console.error(eS); }
+  }
+  if(!geteilt){ var url = URL.createObjectURL(blob); window.open(url, '_blank'); }
+}
 function dashTagDatumFuerOffset(off){
   var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + (off || 0));
   return d;
@@ -22744,7 +22894,8 @@ function bindDynamic(){
   if(dtd) dtd.onclick = function(){
     var dt = dashTagDatumFuerOffset(state.dashTagOffset || 0);
     var nm = dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2);
-    bsvDruckenOderTeilen(buildTagesuebersichtDruckHtml(dt), 'Tagesbericht-' + nm + '.pdf');
+    try{ tagesberichtPdfTeilen(dt, 'Tagesbericht-' + nm + '.pdf'); }
+    catch(eTb){ console.error(eTb); toast('Tagesbericht-Fehler: ' + (eTb && eTb.message ? eTb.message : eTb)); }
   };
   var dtv = document.getElementById('dashTagVor');
   if(dtv) dtv.onclick = function(){ if((state.dashTagOffset || 0) < 0){ state.dashTagOffset = state.dashTagOffset + 1; render(); } };
