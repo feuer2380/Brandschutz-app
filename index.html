@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 22:00';
-var APP_VERSION_TEXT = '10.12. 22:00';
+var APP_VERSION = '2026-12-10 22:15';
+var APP_VERSION_TEXT = '10.12. 22:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1352,8 +1352,14 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
   pa.style.width = (quer ? '1100' : '780') + 'px';
   pa.style.background = '#fff';
   pa.style.zIndex = '-1';
-
+  // unsichtbar zeichnen (sonst scheint der Bericht hinter der App durch); im Abbild wird er wieder sichtbar gemacht
+  pa.style.opacity = '0';
+  pa.style.pointerEvents = 'none';
+  var aufgeraeumt = false;
   function aufraeumen(){
+    if(aufgeraeumt) return;
+    aufgeraeumt = true;
+    try{ clearTimeout(wachhundPdf); }catch(eW){}
     pa.style.display = '';
     pa.style.position = '';
     pa.style.left = '';
@@ -1361,7 +1367,17 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
     pa.style.width = '';
     pa.style.zIndex = '';
     pa.style.background = '';
+    pa.style.opacity = '';
+    pa.style.pointerEvents = '';
   }
+  // Wachhund: haengt die PDF-Erstellung, nach 90 Sekunden abbrechen statt die App zu blockieren
+  var wachhundPdf = setTimeout(function(){
+    if(aufgeraeumt) return;
+    aufraeumen();
+    try{ pa.innerHTML = ''; }catch(eL){}
+    toast('PDF-Erstellung hat zu lange gedauert – bitte nochmal versuchen');
+    if(blobZiel){ try{ blobZiel(null, new Error('Zeitüberschreitung')); }catch(eB){} }
+  }, 90000);
 
   setTimeout(function(){
     var bruchCss = { p: [], t: [] };
@@ -1474,6 +1490,7 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
         ignoreElements: function(el){ return !!el && el.tagName === 'CANVAS'; },
         // Seitenumbruch-Stellen direkt im gezeichneten Abbild messen (genau dieselbe Anordnung wie im PDF)
         onclone: function(klonDoc, klonEl){
+          try{ klonEl.style.opacity = '1'; }catch(eO){}
           try{ var m = messeBruch(klonEl); if(m.p.length) bruchCss = m; }catch(eM){}
           // Lage der vereinfachten Bilder (Unterschriften) im gezeichneten Abbild merken
           try{
