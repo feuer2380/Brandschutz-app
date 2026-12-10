@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 14:15';
-var APP_VERSION_TEXT = '10.12. 14:15';
+var APP_VERSION = '2026-12-10 17:15';
+var APP_VERSION_TEXT = '10.12. 17:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21590,8 +21590,9 @@ function lsKombiErstellen(berichte, k, daten, optWerte, statusEl, fertig){
       if(err2){ meld('Fehler: ' + (err2.message || err2), true); fertig(); return; }
       lieferscheinPdfErzeugen(daten, vorlage.slice(0), optWerte).then(function(lsBytes){
         meld('Prüfbericht wird erstellt (kann einige Sekunden dauern)...');
-        // Im gemeinsamen PDF immer Hochformat (gleiche Seitenbreite wie der Lieferschein)
-        var html = '<div class="nur-hochformat"></div>';
+        // Im gemeinsamen PDF Hochformat (gleiche Seitenbreite wie der Lieferschein) - ausser RWA-Bericht: der ist im Querformat aufgebaut
+        var mitRwa = berichte.some(function(b){ try{ return istNurRwaBericht(b); }catch(eR){ return false; } });
+        var html = mitRwa ? '' : '<div class="nur-hochformat"></div>';
         for(var bi = 0; bi < berichte.length; bi++){
           if(bi > 0) html += '<div style="page-break-before:always;"></div>';
           html += buildSammelberichtHtml(berichte[bi], k);
