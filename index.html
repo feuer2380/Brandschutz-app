@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 22:30';
-var APP_VERSION_TEXT = '10.12. 22:30';
+var APP_VERSION = '2026-12-10 22:40';
+var APP_VERSION_TEXT = '10.12. 22:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -9845,16 +9845,19 @@ function tagesberichtPdfTeilen(tagDatum, dateiname){
   var platz = function(h, objName){ if(y + h > UNTEN){ neueSeite(objName); return true; } return false; };
 
   // Kopf
+  var logoUnten = y;
   try{
     var fmt = String(LOGO_DATA).indexOf('image/png') > -1 ? 'PNG' : 'JPEG';
     var ip = pdf.getImageProperties(LOGO_DATA);
     var lb = 120, lh = lb * ip.height / ip.width;
     if(lh > 50){ lh = 50; lb = lh * ip.width / ip.height; }
-    pdf.addImage(LOGO_DATA, fmt, B - R - lb, y - 4, lb, lh);
+    if(lh > 44){ lh = 44; lb = lh * ip.width / ip.height; }
+    pdf.addImage(LOGO_DATA, fmt, B - R - lb, y - 6, lb, lh);
+    logoUnten = y - 6 + lh;
   }catch(eL){}
   schrift('bold', 20); pdf.text('Tagesbericht', R, y + 16);
   schrift('normal', 11, [90, 80, 70]); pdf.text(T(wt[tagDatum.getDay()] + ', ' + fmtDate(tagDatum.toISOString())), R, y + 32);
-  y += 50;
+  y = Math.max(y + 50, logoUnten + 16);
   var maTeile = Object.keys(proMa).map(function(n){ return n + ': ' + proMa[n]; });
   schrift('bold', 9.5);
   pdf.text(pdf.splitTextToSize(T(liste.length + ' Prüfung' + (liste.length === 1 ? '' : 'en') + ' bei ' + kAnz + ' Kunde' + (kAnz === 1 ? '' : 'n') + (reihenfolge.length > kAnz ? ' (' + reihenfolge.length + ' Objekte)' : '') + (maTeile.length ? ' · ' + maTeile.join(' · ') : '')), B - 2 * R), R, y);
