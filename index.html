@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 11:30';
-var APP_VERSION_TEXT = '10.12. 11:30';
+var APP_VERSION = '2026-12-10 11:45';
+var APP_VERSION_TEXT = '10.12. 11:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -5889,9 +5889,27 @@ function startScanner(){
 }
 
 function zeigeGeraetAuswahl(matches){
+  // Schnell-Scan: gleicher QR-Code an mehreren Geraeten -> das noch nicht gescannte nehmen bzw. auswaehlen lassen
+  if(state.schnellScan){
+    var sf = matches.filter(function(x){ return geraetSchnellFaehig(x); });
+    if(sf.length){
+      var offenS = sf.filter(function(x){ return state.schnellListe.indexOf(x.id) < 0; });
+      if(offenS.length === 1){ toast('Gleicher QR-Code an ' + sf.length + ' Geräten – Nr. ' + geraeteNummerWert(offenS[0]) + ' (' + (offenS[0].standort || '') + ') genommen'); schnellErfassen(offenS[0]); return; }
+      if(!offenS.length){ scanPiep(false); toast('Alle ' + sf.length + ' Geräte mit diesem QR-Code sind schon dabei'); render(); return; }
+      stopScanner();
+      var hs = '<div class="modal-head"><h3>Gleicher QR-Code</h3><button class="close" id="mClose">&times;</button></div>';
+      hs += '<div class="meta" style="margin-bottom:10px;">Dieser QR-Code hängt an mehreren Geräten. Welches ist es?</div>';
+      offenS.forEach(function(g){ var k = kundeById(g.kundeId); hs += '<button class="btn block secondary schAuswahlBtn" data-gid="' + g.id + '" style="text-align:left; margin-bottom:8px;"><b>Nr. ' + geraeteNummerWert(g) + '</b> &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; <b>' + escapeHtml(g.standort) + '</b>' : '') + '<br><span class="meta">' + escapeHtml(k ? kundeAnzeigeName(k) + (k.objekt ? ' · ' + objektKurz(k) : '') : '') + '</span></button>'; });
+      hs += '<div class="meta">Tipp: Danach beim falschen Gerät einen neuen QR-Aufkleber zuordnen (&bdquo;Daten ändern&ldquo; &rarr; Externe ID).</div>';
+      openModal(hs);
+      document.getElementById('mClose').onclick = function(){ closeModal(); render(); };
+      document.querySelectorAll('.schAuswahlBtn').forEach(function(b){ b.onclick = function(){ closeModal(); var g = geraetById(b.getAttribute('data-gid')); if(g) schnellErfassen(g); }; });
+      return;
+    }
+  }
   var html = '';
   html += '<div class="modal-head"><h3>Mehrere Treffer</h3><button class="close" id="mClose">&times;</button></div>';
-  html += '<div class="meta" style="margin-bottom:10px;">Diese Nummer ist bei mehreren Kunden vergeben (altes Aufkleber-System). Bitte auswählen, um wen es sich handelt:</div>';
+  html += '<div class="meta" style="margin-bottom:10px;">Dieser Code gehört zu mehreren Geräten. Bitte auswählen:</div>';
   matches.forEach(function(g){
     var k = kundeById(g.kundeId);
     html += '<button class="btn block secondary auswahlGeraetBtn" data-gid="' + g.id + '" style="text-align:left; margin-bottom:8px;">' + escapeHtml(k ? k.name : 'Unbekannter Kunde') + ' &middot; ' + escapeHtml(g.typ) + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + (g.ausgeschieden ? ' <span class="badge warn" style="margin-left:6px;">ausgeschieden ' + fmtDate(g.ausgeschiedenAm) + '</span>' : ' <span class="badge ok" style="margin-left:6px;">aktiv</span>') + '</button>';
@@ -6217,7 +6235,12 @@ function verarbeiteScan(text){
           render();
           return;
         } else if(externTreffer.length > 1){
-          zeigeGeraetAuswahl(externTreffer);
+          var externAktiv = externTreffer.filter(function(x){ return !x.ausgeschieden; });
+          if(externAktiv.length === 1){
+            if(state.schnellScan && geraetSchnellFaehig(externAktiv[0])){ schnellErfassen(externAktiv[0]); return; }
+            state.activeGeraetId = externAktiv[0].id; state.checkRueckkehrZuKunde = null; state.tab = 'geraetCheck'; render(); return;
+          }
+          zeigeGeraetAuswahl(externAktiv.length ? externAktiv : externTreffer);
           return;
         }
         var externLagerTreffer = state.lagerartikel.filter(function(x){ return x.externeId === params.id; })[0];
@@ -6251,6 +6274,7 @@ function verarbeiteScan(text){
   }
   if(treffer.length > 1){
     var aktiveTreffer = treffer.filter(function(x){ return !x.ausgeschieden; });
+    if(aktiveTreffer.length > 1 && state.schnellScan){ zeigeGeraetAuswahl(aktiveTreffer); return; }
     if(aktiveTreffer.length === 1){
       if(state.schnellScan && geraetSchnellFaehig(aktiveTreffer[0])){ schnellErfassen(aktiveTreffer[0]); return; }
       state.activeGeraetId = aktiveTreffer[0].id;
