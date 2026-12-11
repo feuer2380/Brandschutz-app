@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 22:50';
-var APP_VERSION_TEXT = '11.12. 22:50';
+var APP_VERSION = '2026-12-11 23:20';
+var APP_VERSION_TEXT = '11.12. 23:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -97,11 +97,11 @@ try {
     background-image:linear-gradient(90deg, rgba(20,15,12,.96) 0%, rgba(20,15,12,.82) 42%, rgba(20,15,12,.25) 100%), var(--flammenBild);
     background-size:cover; background-position:right center; background-repeat:no-repeat;
     padding:calc(8px + env(safe-area-inset-top)) 16px 7px 16px;
-    display:flex; align-items:baseline; justify-content:space-between;
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
     border-bottom:3px solid var(--ember);
   }
   header.top h1{font-size:17px; color:#fff; font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif; font-weight:700;}
-  header.top .sub{font-size:11px; color:var(--amber); text-transform:uppercase; letter-spacing:.08em;}
+  header.top .sub{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:10px; color:var(--amber); text-transform:uppercase; letter-spacing:.08em;}
   header.top h1, header.top .sub{text-shadow:0 1px 3px rgba(0,0,0,.7);}
   .flammen-banner{height:120px; margin:-14px -16px 14px -16px; border-radius:10px 10px 0 0; background-color:#140f0c;
     background-image:linear-gradient(180deg, rgba(20,15,12,0) 55%, rgba(20,15,12,.55) 100%), var(--flammenBild);
@@ -173,7 +173,7 @@ try {
 
   /* Flammen-Foto als Hintergrund (dunkle Variante) */
   html body.bgFlammenDunkel::before{content:""; position:fixed; left:0; top:0; right:0; bottom:0; width:auto; height:auto; margin:0; opacity:1; z-index:-1; pointer-events:none; background-repeat:no-repeat; background-color:#1a1410;
-    background-image:linear-gradient(180deg, rgba(26,20,16,.55) 0%, rgba(26,20,16,.40) 100%), var(--flammenBildUnten);
+    background-image:linear-gradient(180deg, rgba(26,20,16,.72) 0%, rgba(26,20,16,.58) 100%), var(--flammenBildUnten);
     background-size:100% 100%, auto 42vh; background-position:center, 35% calc(100% - 70px);}
   html body.bgFlammenDunkel{background:#1a1410;}
   body.bgFlammenDunkel .btn.secondary{background:rgba(255,251,246,.93); color:var(--ink);}
@@ -508,10 +508,14 @@ try {
 <body class="bgFlammenDunkel">
 <div class="app">
   <header class="top">
-    <div>
-      <h1>Brandschutzverwaltung</h1>
-      <div class="sub" id="headerSub">Wolfgang Janiba Brandschutztechnik GmbH</div>
+    <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+      <img id="headerLogo" alt="" style="height:38px; width:auto; border-radius:4px; display:none; flex-shrink:0; box-shadow:0 1px 4px rgba(0,0,0,.5);">
+      <div style="min-width:0;">
+        <h1>Brandschutzverwaltung</h1>
+        <div class="sub" id="headerSub">Wolfgang Janiba Brandschutztechnik GmbH</div>
+      </div>
     </div>
+    <div id="headerDatum" style="color:#fff; font-size:13px; font-weight:700; text-shadow:0 1px 3px rgba(0,0,0,.8); white-space:nowrap; align-self:center;"></div>
   </header>
 
   <main id="main"></main>
@@ -2069,7 +2073,16 @@ function schnellRundeLaden(){
     state.schnellKundeId = d.kid || null;
   }catch(e){}
 }
+function kopfAuffrischen(){
+  try{
+    var lg = document.getElementById('headerLogo');
+    if(lg && !lg.getAttribute('src') && typeof LOGO_DATA !== 'undefined'){ lg.src = LOGO_DATA; lg.style.display = 'block'; }
+    var hd = document.getElementById('headerDatum');
+    if(hd){ var d = new Date(); var wt = ['So','Mo','Di','Mi','Do','Fr','Sa']; hd.textContent = wt[d.getDay()] + ' ' + ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.'; }
+  }catch(e){}
+}
 function render(){
+  kopfAuffrischen();
   try{ if(state.rolle && state.geraete && state.geraete.length) schnellRundeLaden(); schnellRundeSichern(); }catch(eSR){}
   try { treueUmstellungAuto(); } catch(eU){}
   try { pruefungenAufraeumenAuto(); } catch(eA){}
@@ -2830,7 +2843,13 @@ function renderDashboard(){
   html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800;">' + geraeteSichtbar.length + '</span> <span style="font-size:12px; opacity:.8;">Geräte</span></div>';
   html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800; color:' + (ueberfaelligGeraete.length ? '#ff8a65' : '#9ccc65') + ';">' + ueberfaelligGeraete.length + '</span> <span style="font-size:12px; opacity:.8;">überfällig</span></div>';
   html += '</div>';
-  html += '<div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin:-4px 0 6px; font-size:12px; color:#e8dccb;"><span>' + (state.rolle === 'chef' ? 'Chef' : escapeHtml(state.mitarbeiterName || 'Mitarbeiter')) + '</span><button class="btn small secondary" id="logoutBtn" style="padding:3px 10px; font-size:12px;">Abmelden</button></div>';
+  var stdB = new Date().getHours();
+  var gruss = stdB < 11 ? 'Guten Morgen' : (stdB < 18 ? 'Hallo' : 'Guten Abend');
+  var werB = state.rolle === 'chef' ? 'Chef' : String(state.mitarbeiterName || '').split(' ').slice(-1)[0];
+  var heuteErlB = state.pruefungen.filter(function(p){ return p.erledigt && p.erledigtAm && zeitTagKey(p.erledigtAm) === zeitTagKey(new Date().toISOString()) && (istVollsicht() || p.erledigtVon === state.mitarbeiterName); }).length;
+  var heuteKeyB = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
+  var termB = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) === heuteKeyB; }).length;
+  html += '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin:-4px 0 8px;"><div style="color:#fff; font-size:15px; font-weight:700; text-shadow:0 1px 3px rgba(0,0,0,.8); min-width:0;">' + gruss + ', ' + escapeHtml(werB) + '<div style="font-size:12px; font-weight:500; color:#e8dccb;">heute ' + heuteErlB + ' erledigt' + (termB ? ' &middot; ' + termB + ' Termin' + (termB === 1 ? '' : 'e') : '') + '</div></div><button class="btn small secondary" id="logoutBtn" style="padding:3px 10px; font-size:12px; flex-shrink:0;">Abmelden</button></div>';
   // 2) Suche direkt in der Uebersicht
   html += '<div style="position:relative; margin-bottom:8px;"><input id="dashSuche" type="search" autocomplete="off" placeholder="&#128269; Kunde, Objekt oder Kundennummer suchen" style="margin:0;"><div id="dashSucheTreffer" style="position:absolute; left:0; right:0; top:100%; z-index:30;"></div></div>';
   // 1) Mein Tag
@@ -3368,7 +3387,12 @@ function renderDashboard(){
 
   // ---- Reiter oben: es wird immer nur EIN Bereich gezeigt ----
   var reiter = [];
+  var rtSym = { heute: '&#10003;', ueber: '&#9888;', monat: '&#128197;', naechst: '&#128198;', termine: '&#128467;', maengel: '&#128295;' };
   var rt = function(id, titel, anz, farbe, sek, einheit){ reiter.push({ id: id, t: titel, n: anz, f: farbe, sek: sek, e: einheit || '' }); };
+  // Fortschritt des Monats: diesen Monat erledigt vs. noch offen (inkl. ueberfaellig)
+  var monErl = state.pruefungen.filter(function(p){ if(!p.erledigt || !p.erledigtAm) return false; var d = new Date(p.erledigtAm); return d.getMonth() === jetzt.getMonth() && d.getFullYear() === jetzt.getFullYear() && pruefungFuerMich(p); }).length;
+  var monOffen = diesenMonat.length + ueberfaelligPruefungen.length;
+  var monProz = (monErl + monOffen) ? Math.round(monErl * 100 / (monErl + monOffen)) : 100;
   var mz = function(n, eins, mehr){ return n === 1 ? eins : mehr; };
   if(istVollsicht()) rt('heute', (tagOffset === 0 ? 'Heute' : tagTitel) + (ohneBerichtAnz ? ' ⚠' : ''), erledigtTag.length, ohneBerichtAnz ? '#c23f12' : '#2f7a4f', ['heute', 'geplant'], 'erledigt');
   rt('ueber', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12', ['ueber'], mz(ueberfaelligPruefungen.length, 'Gerät', 'Geräte'));
@@ -3387,9 +3411,11 @@ function renderDashboard(){
   reiter.forEach(function(r){
     if(haupt.indexOf(r.id) < 0) return;
     var an = r.id === aktR;
-    leiste += '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:block; text-align:left; border:none; border-left:5px solid ' + r.f + '; border-radius:8px; padding:7px 9px; cursor:pointer; ' + (an ? 'background:' + r.f + '; color:#fff;' : 'background:#fbf8f3; color:#3b2f26;') + '">';
-    leiste += '<div style="font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.85;">' + escapeHtml(r.t) + '</div>';
+    var tint = r.f + '1f';
+    leiste += '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:block; text-align:left; border:none; border-left:5px solid ' + r.f + '; border-radius:8px; padding:7px 9px; cursor:pointer; ' + (an ? 'background:' + r.f + '; color:#fff;' : 'background:linear-gradient(135deg, ' + r.f + '26 0%, rgba(251,248,243,0) 75%), #fbf8f3; color:#3b2f26;') + '">';
+    leiste += '<div style="font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.9;">' + (rtSym[r.id] ? '<span style="margin-right:3px;">' + rtSym[r.id] + '</span>' : '') + escapeHtml(r.t) + '</div>';
     leiste += '<div style="white-space:nowrap;"><span style="font-size:19px; font-weight:800; ' + (an ? '' : 'color:' + r.f + ';') + '">' + (r.n === '' ? '' : r.n) + '</span> <span style="font-size:11.5px; font-weight:600; opacity:.85;">' + escapeHtml(r.e) + '</span></div>';
+    if(r.id === 'monat') leiste += '<div style="margin-top:3px; height:5px; border-radius:3px; background:' + (an ? 'rgba(255,255,255,.35)' : '#e6dccd') + '; overflow:hidden;"><div style="height:100%; width:' + monProz + '%; background:' + (an ? '#fff' : '#2f7a4f') + ';"></div></div><div style="font-size:10.5px; opacity:.85; margin-top:1px;">' + monErl + ' erledigt &middot; ' + monProz + '%</div>';
     leiste += '</button>';
   });
   leiste += '</div>';
