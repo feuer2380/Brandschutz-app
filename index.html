@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 21:30';
-var APP_VERSION_TEXT = '11.12. 21:30';
+var APP_VERSION = '2026-12-11 22:30';
+var APP_VERSION_TEXT = '11.12. 22:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -96,11 +96,11 @@ try {
     background-color:var(--ink); color:var(--paper);
     background-image:linear-gradient(90deg, rgba(20,15,12,.96) 0%, rgba(20,15,12,.82) 42%, rgba(20,15,12,.25) 100%), var(--flammenBild);
     background-size:cover; background-position:right center; background-repeat:no-repeat;
-    padding:calc(16px + env(safe-area-inset-top)) 18px 14px 18px;
+    padding:calc(8px + env(safe-area-inset-top)) 16px 7px 16px;
     display:flex; align-items:baseline; justify-content:space-between;
     border-bottom:3px solid var(--ember);
   }
-  header.top h1{font-size:19px; color:#fff; font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif; font-weight:700;}
+  header.top h1{font-size:17px; color:#fff; font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif; font-weight:700;}
   header.top .sub{font-size:11px; color:var(--amber); text-transform:uppercase; letter-spacing:.08em;}
   header.top h1, header.top .sub{text-shadow:0 1px 3px rgba(0,0,0,.7);}
   .flammen-banner{height:120px; margin:-14px -16px 14px -16px; border-radius:10px 10px 0 0; background-color:#140f0c;
@@ -2733,6 +2733,10 @@ function kundeIstAktiv(kundeId){
   return !!(k && !k.geloescht && !k.stillgelegt);
 }
 
+function dashOrtUmschalter(){
+  var o = !!state.dashNachOrt;
+  return '<div style="display:flex; gap:6px; margin:8px 0;"><button type="button" class="dashOrtBtn" data-ort="0" style="flex:1; border:none; border-radius:8px; padding:7px; font-size:13px; font-weight:700; ' + (!o ? 'background:#f5efe6; color:#3b2f26;' : 'background:rgba(255,255,255,.12); color:#e8dccb;') + '">nach Datum</button><button type="button" class="dashOrtBtn" data-ort="1" style="flex:1; border:none; border-radius:8px; padding:7px; font-size:13px; font-weight:700; ' + (o ? 'background:#f5efe6; color:#3b2f26;' : 'background:rgba(255,255,255,.12); color:#e8dccb;') + '">&#128205; nach Ort</button></div>';
+}
 function renderDashboard(){
   var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p); });
   var jetztFuerMonatslaenge = new Date();
@@ -2745,6 +2749,25 @@ function renderDashboard(){
     return d.getMonth() === naechsterMonatIndex && d.getFullYear() === naechsterMonatJahr;
   });
 
+  // Mitarbeiter-Leiste: Zaehlung vor dem Filtern, dann optional nach Person filtern
+  var personZahl = {}, personOhne = 0;
+  if(istVollsicht()){
+    offen.forEach(function(p){
+      if(daysUntil(p.datum) > 62) return;
+      var g = geraetFuerPruefung(p);
+      if(!g || !geraetHatZuteilung(g)){ personOhne++; return; }
+      var namen = [g.zustaendig].concat(g.zustaendigMit || []).filter(function(n, i, a){ return n && a.indexOf(n) === i; });
+      namen.forEach(function(n){ personZahl[n] = (personZahl[n] || 0) + 1; });
+    });
+    if(state.dashPerson){
+      offen = offen.filter(function(p){
+        var g = geraetFuerPruefung(p);
+        if(state.dashPerson === '__ohne') return !g || !geraetHatZuteilung(g);
+        return geraetBeteiligt(g, state.dashPerson);
+      });
+      bald = bald.filter(function(p){ return offen.indexOf(p) > -1; });
+    }
+  }
   var geraeteAktiv = state.geraete.filter(function(g){ return !g.ausgeschieden && kundeIstAktiv(g.kundeId); });
   var ueberfaelligGeraete = offen.filter(function(p){ return statusForDate(p.datum).cls === 'warn'; });
 
@@ -2777,7 +2800,42 @@ function renderDashboard(){
   html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800;">' + geraeteSichtbar.length + '</span> <span style="font-size:12px; opacity:.8;">Geräte</span></div>';
   html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800; color:' + (ueberfaelligGeraete.length ? '#ff8a65' : '#9ccc65') + ';">' + ueberfaelligGeraete.length + '</span> <span style="font-size:12px; opacity:.8;">überfällig</span></div>';
   html += '</div>';
-  html += '<div class="row" style="margin-bottom:8px;"><span class="meta">Angemeldet als: ' + (state.rolle === 'chef' ? 'Chef' : escapeHtml(state.mitarbeiterName || 'Mitarbeiter')) + '</span><button class="btn small secondary" id="logoutBtn">Abmelden</button></div>';
+  html += '<div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin:-4px 0 6px; font-size:12px; color:#e8dccb;"><span>' + (state.rolle === 'chef' ? 'Chef' : escapeHtml(state.mitarbeiterName || 'Mitarbeiter')) + '</span><button class="btn small secondary" id="logoutBtn" style="padding:3px 10px; font-size:12px;">Abmelden</button></div>';
+  // 2) Suche direkt in der Uebersicht
+  html += '<div style="position:relative; margin-bottom:8px;"><input id="dashSuche" type="search" autocomplete="off" placeholder="&#128269; Kunde, Objekt oder Kundennummer suchen" style="margin:0;"><div id="dashSucheTreffer" style="position:absolute; left:0; right:0; top:100%; z-index:30;"></div></div>';
+  // 1) Mein Tag
+  try{
+    var heuteKeyMT = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
+    var mtListe = (state.termine || []).filter(function(t){
+      if(t.erledigt || String(t.datum || '').substring(0, 10) !== heuteKeyMT) return false;
+      var pl = t.personen || [];
+      if(istEingeschraenkt() && pl.indexOf('alle') < 0 && pl.indexOf(state.mitarbeiterName) < 0) return false;
+      return true;
+    }).sort(function(a, b){ return String(a.zeit || '99:99').localeCompare(String(b.zeit || '99:99')); });
+    if(mtListe.length){
+      var jetztZeit = ('0' + jetzt.getHours()).slice(-2) + ':' + ('0' + jetzt.getMinutes()).slice(-2);
+      var mtNext = mtListe.filter(function(t){ return !t.zeit || t.zeit >= jetztZeit; })[0] || mtListe[mtListe.length - 1];
+      var mtK = mtNext.kundeId ? kundeById(mtNext.kundeId) : null;
+      var mtAdr = mtK ? routeAdresse(mtK) : '';
+      html += '<div class="card" style="padding:9px 12px; margin-bottom:8px; border-left:5px solid #1565c0; display:flex; align-items:center; gap:10px;">';
+      html += '<div style="flex:1; min-width:0; cursor:pointer;" id="meinTagKunde" data-kid="' + (mtK ? mtK.id : '') + '"><div class="meta" style="font-size:12px;">&#128197; Heute ' + mtListe.length + ' Termin' + (mtListe.length === 1 ? '' : 'e') + ' &middot; als Nächstes</div>';
+      html += '<div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (mtNext.zeit ? escapeHtml(mtNext.zeit) + ' ' : '') + escapeHtml(mtK ? kundeAnzeigeName(mtK) : (mtNext.titel || 'Termin')) + (mtK && mtK.objekt ? ' &middot; ' + escapeHtml(objektKurz(mtK)) : '') + '</div></div>';
+      if(mtAdr) html += '<a href="' + routeNaviLink(mtAdr) + '" target="_blank" class="btn small" style="flex-shrink:0; text-decoration:none;">Navi &rsaquo;</a>';
+      html += '</div>';
+    }
+  }catch(eMT){}
+  // 4) Noch zu verrechnen (Berichte der letzten 45 Tage ohne erledigte Rechnung)
+  if(istVollsicht()){
+    try{
+      var grenzeRe = new Date(Date.now() - 45 * 86400000).toISOString().substring(0, 10);
+      var reOffen = 0;
+      (state.tagesberichte || []).concat(state.sammelberichte || []).forEach(function(b){
+        if(String(b.datum || '').substring(0, 10) < grenzeRe) return;
+        if(tbRechnungStatus(b).w !== 'erledigt') reOffen++;
+      });
+      if(reOffen) html += '<button type="button" id="dashRechnungOffen" style="width:100%; text-align:left; background:#fff8e1; color:#8a5a00; border:1px solid #f0c987; border-radius:10px; padding:9px 12px; margin-bottom:8px; font-weight:700; font-size:14px; cursor:pointer;">&#128176; ' + reOffen + ' Bericht' + (reOffen === 1 ? '' : 'e') + ' noch nicht verrechnet &rsaquo;</button>';
+    }catch(eRe){}
+  }
   var offeneAuf = aufgabenOffenFuerMich();
   if(offeneAuf > 0){
     html += '<button type="button" id="aufgabenBannerBtn" style="width:100%; text-align:left; background:#1d5fa8; color:#fff; border:none; border-radius:10px; padding:14px 16px; margin-bottom:12px; font-size:15px; font-weight:700;">&#9745; ' + offeneAuf + ' offene Aufgabe' + (offeneAuf === 1 ? '' : 'n') + ' &ndash; ansehen</button>';
@@ -3060,6 +3118,7 @@ function renderDashboard(){
   var htmlVorOkt = html;
   html = '';
   html += '<div id="dAnk_monat" class="dAnk"></div>';
+  html += dashOrtUmschalter();
   html += '<div class="monatBox okt"><div class="monatKopf">' + monatNamen[jetzt.getMonth()] + ' &ndash; noch offen <span class="monatAnz">' + diesenMonat.length + '</span></div>';
   if(diesenMonat.length === 0){
     html += '<div class="empty kompakt"><span class="ic">&#10003;</span>Diesen Monat stehen keine Prüfungen an</div>';
@@ -3087,8 +3146,17 @@ function renderDashboard(){
   var htmlOkt = html;
   html = htmlVorOkt;
 
+  function ortVonKunde(k){
+    if(!k) return 'ohne Adresse';
+    var a = String(k.objektAdresse || k.adresse || '');
+    var m = a.match(/\b(\d{4})\s+([^,]+)/);
+    if(m) return m[2].trim();
+    if(k.ort) return String(k.ort).trim();
+    return 'ohne Ort';
+  }
   function renderPruefungsGruppenHtml(list, maxKunden){
     var innerHtml = '';
+    var nachOrt = !!state.dashNachOrt;
     var gruppen = {};
     var reihenfolge = [];
     list.forEach(function(p){
@@ -3105,10 +3173,21 @@ function renderDashboard(){
       var minB = Math.min.apply(null, gruppen[b].eintraege.map(function(p){ return daysUntil(p.datum); }));
       return minA - minB;
     });
+    if(nachOrt){
+      reihenfolge.sort(function(a, b){ return ortVonKunde(gruppen[a].kunde).localeCompare(ortVonKunde(gruppen[b].kunde), 'de') || 0; });
+      maxKunden = 0;
+    }
     var ausgeblendet = 0;
     if(maxKunden && reihenfolge.length > maxKunden){ ausgeblendet = reihenfolge.length - maxKunden; reihenfolge = reihenfolge.slice(0, maxKunden); }
+    var ortVorher = null;
+    var ortAnz = {};
+    if(nachOrt) reihenfolge.forEach(function(key){ var o = ortVonKunde(gruppen[key].kunde); ortAnz[o] = (ortAnz[o] || 0) + 1; });
     reihenfolge.forEach(function(key){
       var gr = gruppen[key];
+      if(nachOrt){
+        var oo = ortVonKunde(gr.kunde);
+        if(oo !== ortVorher){ innerHtml += '<div style="margin:12px 0 6px; padding:4px 10px; background:rgba(255,255,255,.14); border-radius:6px; color:#fff; font-weight:800; font-size:14px;">&#128205; ' + escapeHtml(oo) + ' <span style="font-weight:600; opacity:.8;">(' + ortAnz[oo] + ' Kunde' + (ortAnz[oo] === 1 ? '' : 'n') + ')</span></div>'; ortVorher = oo; }
+      }
       var schlimmsteCls = 'blau';
       gr.eintraege.forEach(function(p){
         var c = statusFuerBaldFaellig(p.datum).cls;
@@ -3125,6 +3204,7 @@ function renderDashboard(){
   html += '<div class="section-title titelBalken" style="margin-top:20px; display:block; padding:11px 14px; border-radius:10px; font-size:15px; font-weight:800; letter-spacing:.3px; text-transform:none; text-shadow:none !important; -webkit-font-smoothing:antialiased; box-shadow:0 2px 8px rgba(0,0,0,.4); background:#e8541f; color:#fff;">&#128295; Pr\u00fcfungen aus den Ger\u00e4ten (automatisch)</div>';
   var ueberfaelligPruefungen = offen.filter(function(p){ return daysUntil(p.datum) < 0; });
   html += '<div id="dAnk_ueber" class="dAnk"></div>';
+  html += dashOrtUmschalter();
   if(ueberfaelligPruefungen.length > 0){
     html += '<div class="monatBox ueb"><div class="monatKopf ueberKopf">Überfällig <span class="monatAnz">' + ueberfaelligPruefungen.length + '</span></div>';
     // nur die dringendsten Kunden sofort zeigen (Seite bleibt schnell), Rest auf Knopfdruck
@@ -3134,6 +3214,7 @@ function renderDashboard(){
   html += htmlOkt;
 
   html += '<div id="dAnk_naechst" class="dAnk"></div>';
+  html += dashOrtUmschalter();
   html += '<div class="monatBox nov"><div class="monatKopf monatNext">' + monatNamen[naechsterMonatIndex] + ' &ndash; kommt als Nächstes <span class="monatAnz">' + bald.length + '</span></div>';
   if(bald.length === 0){
     html += '<div class="empty kompakt"><span class="ic">&#10003;</span>Keine anstehenden Prüfungen</div>';
@@ -3287,6 +3368,14 @@ function renderDashboard(){
     klein.push('<button type="button" class="dashReiterAkt" data-aktion="erinnern" style="background:none; border:none; padding:4px 2px; font-size:13px; color:#e8dccb; cursor:pointer;">&#9993; Erinnern</button>');
   }
   leiste += '<div style="display:flex; flex-wrap:wrap; gap:2px 12px; margin:0 2px 8px;">' + klein.join('') + '</div>';
+  if(istVollsicht() && (Object.keys(personZahl).length || personOhne)){
+    var pchip = function(id, txt, n){ var an = state.dashPerson === id; return '<button type="button" class="dashPersonBtn" data-person="' + escapeHtml(id) + '" style="flex:0 0 auto; border:none; border-radius:16px; padding:5px 10px; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; ' + (an ? 'background:#1565c0; color:#fff;' : 'background:rgba(255,255,255,.12); color:#f5efe6;') + '">' + escapeHtml(txt) + ' <span style="opacity:.8;">' + n + '</span></button>'; };
+    leiste += '<div style="display:flex; gap:6px; overflow-x:auto; -webkit-overflow-scrolling:touch; margin:0 0 8px; padding-bottom:2px;"><span style="font-size:11.5px; color:#e8dccb; align-self:center; white-space:nowrap;">Offen pro Person (2 Monate):</span>';
+    if(state.dashPerson) leiste += '<button type="button" class="dashPersonBtn" data-person="" style="flex:0 0 auto; border:none; border-radius:16px; padding:5px 10px; font-size:12.5px; font-weight:700; background:#c23f12; color:#fff;">&times; Alle</button>';
+    Object.keys(personZahl).sort(function(a, b){ return personZahl[b] - personZahl[a]; }).forEach(function(n){ leiste += pchip(n, zustaendigKurz(n), personZahl[n]); });
+    if(personOhne) leiste += pchip('__ohne', 'nicht zugeteilt', personOhne);
+    leiste += '</div>';
+  }
   // Abschnitte bilden: jede Marke beginnt einen neuen Abschnitt
   html = html.replace('%%DASHKACHELN%%', leiste + '<div class="dSek" data-sek="kopf">');
   html = html.replace(/<div id="dAnk_([a-z]+)" class="dAnk"><\/div>/g, function(m, id){ return '</div><div class="dSek" data-sek="' + id + '">'; });
@@ -10103,6 +10192,52 @@ function offeneMaengelVonKunde(kundeId){
   return l;
 }
 // Vor dem Erstellen: eigenen Text und die Mangel-Texte bearbeiten
+// Kontrolle fuer einen Tag: jedes Geraet des Objekts mit Pruefung, Ergebnis, Bericht und Plakette
+function geraeteKontrolleModal(kundenIds, datum){
+  datum = String(datum || '').substring(0, 10);
+  var zeilen = [], sum = { geraete: 0, geprueft: 0, plak: 0, ohneBericht: 0, nicht: 0 };
+  kundenIds.forEach(function(kid){
+    var k = kundeById(kid);
+    state.geraete.filter(function(g){ return g.kundeId === kid && !g.ausgeschieden; }).sort(geraeteSortierVergleich).forEach(function(g){
+      sum.geraete++;
+      var p = state.pruefungen.filter(function(x){ return x.geraetId === g.id && x.erledigt && String(x.erledigtAm || '').substring(0, 10) === datum; })
+        .sort(function(a, b){ return String(b.erledigtAm).localeCompare(String(a.erledigtAm)); })[0];
+      var anderesKunde = p && p.kundeId !== kid;
+      var imBericht = (state.sammelberichte || []).some(function(sb){
+        if(String(sb.datum || '').substring(0, 10) !== datum) return false;
+        if(sb.kundeId !== kid) return false;
+        return (sb.geraeteSnapshot || []).some(function(x){ return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); });
+      });
+      var istFl = String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher';
+      var plak = !!(p && istFl && p.ergebnis === 'In Ordnung');
+      if(p) sum.geprueft++; else sum.nicht++;
+      if(plak) sum.plak++;
+      if(p && !imBericht) sum.ohneBericht++;
+      zeilen.push({ k: k, g: g, p: p, imBericht: imBericht, plak: plak, istFl: istFl, anderesKunde: anderesKunde });
+    });
+  });
+  var h = '<div class="modal-head"><h3>&#128269; Kontrolle ' + fmtDate(datum) + '</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="card" style="padding:10px 12px; font-size:14px;"><b>' + sum.geraete + '</b> Geräte beim Objekt &middot; <b style="color:#2f7a4f;">' + sum.geprueft + '</b> an diesem Tag geprüft &middot; <b>' + sum.plak + '</b> Plaketten' + (sum.nicht ? ' &middot; <b style="color:#c23f12;">' + sum.nicht + ' NICHT geprüft</b>' : '') + (sum.ohneBericht ? ' &middot; <b style="color:#c23f12;">' + sum.ohneBericht + ' ohne Bericht</b>' : '') + '</div>';
+  h += '<div class="meta" style="margin:4px 0 8px;">Plakette = Feuerlöscher mit &bdquo;In Ordnung&ldquo;. Rot markiert = auffällig.</div>';
+  zeilen.forEach(function(z){
+    var rot = !z.p || !z.imBericht;
+    h += '<div style="padding:6px 8px; border-bottom:1px solid var(--line);' + (rot ? ' background:#fdecea;' : '') + '">';
+    h += '<div style="font-weight:700; font-size:13px;">Nr. ' + geraeteNummerWert(z.g) + ' &middot; ' + escapeHtml(z.g.typ || '') + (z.istFl ? '' : ' <span class="badge blau">' + escapeHtml(z.g.kategorie || '') + '</span>') + '</div>';
+    h += '<div style="font-size:12px;">';
+    if(z.p) h += '&#10003; geprüft ' + fmtZeit(z.p.erledigtAm) + ' &middot; ' + escapeHtml(z.p.ergebnis || '') + ' &middot; ' + (z.imBericht ? 'im Bericht' : '<b style="color:#c23f12;">NICHT im Bericht</b>') + ' &middot; ' + (z.plak ? 'Plakette &#10003;' : 'keine Plakette');
+    else { var lp = letztePruefungFuerGeraet(z.g.id); h += '<b style="color:#c23f12;">an diesem Tag nicht geprüft</b>' + (lp && lp.erledigtAm ? ' (zuletzt ' + fmtDate(lp.erledigtAm) + ')' : ''); }
+    h += '</div></div>';
+  });
+  // eigenes Fenster ueber dem Formular (das Formular bleibt offen)
+  var ov = document.createElement('div');
+  ov.id = 'kontrolleOverlay';
+  ov.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; justify-content:center;';
+  ov.innerHTML = '<div style="background:var(--bg, #faf6f0); width:100%; max-width:640px; max-height:88vh; overflow:auto; border-radius:16px 16px 0 0; padding:16px;">' + h.replace('id="mClose"', 'id="kontrolleZu"') + '</div>';
+  document.body.appendChild(ov);
+  var zu = function(){ if(ov.parentNode) ov.parentNode.removeChild(ov); };
+  document.getElementById('kontrolleZu').onclick = zu;
+  ov.onclick = function(ev){ if(ev.target === ov) zu(); };
+}
 function maengelberichtVorbereiten(kundeId){
   var k = kundeById(kundeId);
   var liste = offeneMaengelVonKunde(kundeId);
@@ -20665,6 +20800,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
 
   html += '<label>3. Verwendetes Material / Ersatzteile</label>';
   html += '<textarea id="tbMaterial" rows="3" placeholder="Je Zeile z.B.: 2x Löscherplombe, Art.Nr. 123, ..."></textarea>';
+  html += '<button type="button" class="btn small secondary" id="tbKontrolleBtn" style="margin-top:4px;">&#128269; Kontrolle: welche Geräte, welche Plaketten?</button>';
 
   html += '<label>4. Feststellungen / Hinweise / offene Punkte</label>';
   html += '<textarea id="tbFeststellungen" rows="3" placeholder="z.B. Zelt in Gang, BS-Türen verkeilt..."></textarea>';
@@ -20690,6 +20826,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
     return v ? 1 : 0;
   };
   tbMatFuellen(true);
+  document.getElementById('tbKontrolleBtn').onclick = function(){ geraeteKontrolleModal(tbObjIds || [kundeId], document.getElementById('tbDatum').value); };
   var tbDatEl = document.getElementById('tbDatum');
   var tbFb = document.getElementById('tbObjFuellen');
   var tbDatumPruefen = function(){
@@ -23440,6 +23577,32 @@ function bindDynamic(){
   var logoutBtn = document.getElementById('logoutBtn');
   var agBox = document.getElementById('alleGeraeteBox');
   if(agBox) agBox.addEventListener('toggle', function(){ state.alleGeraeteBoxOffen = agBox.open; });
+  document.querySelectorAll('.dashOrtBtn').forEach(function(b){ b.onclick = function(){ state.dashNachOrt = b.getAttribute('data-ort') === '1'; render(); }; });
+  document.querySelectorAll('.dashPersonBtn').forEach(function(b){ b.onclick = function(){ state.dashPerson = b.getAttribute('data-person') || null; render(); }; });
+  if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ modalTagesberichtUebersicht(); };
+  var mtk = document.getElementById('meinTagKunde');
+  if(mtk) mtk.onclick = function(){ var kid = mtk.getAttribute('data-kid'); if(kid){ state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); } };
+  var dsu = document.getElementById('dashSuche');
+  if(dsu){
+    var dsn = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss'); };
+    dsu.oninput = function(){
+      var box = document.getElementById('dashSucheTreffer');
+      var q = dsn(dsu.value).split(/\s+/).filter(function(x){ return x; });
+      if(!q.length){ box.innerHTML = ''; return; }
+      var tr = state.kunden.filter(function(k){
+        if(k.geloescht) return false;
+        if(istEingeschraenkt() && !kundeSichtbarFuerRolle(k)) return false;
+        var f = dsn((k.name || '') + ' ' + (k.objekt || '') + ' ' + (k.kundennummer || '') + ' ' + (k.adresse || '') + ' ' + (k.objektAdresse || ''));
+        return q.every(function(x){ return f.indexOf(x) > -1; });
+      }).slice(0, 8);
+      var hh = '<div style="background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,.35); overflow:hidden;">';
+      if(!tr.length) hh += '<div class="meta" style="padding:10px 12px;">Kein Kunde gefunden</div>';
+      tr.forEach(function(k){ hh += '<div class="dashSucheKunde" data-kid="' + k.id + '" style="padding:9px 12px; border-bottom:1px solid var(--line); cursor:pointer; color:#3b2f26;"><b>' + escapeHtml(kundeAnzeigeName(k)) + '</b>' + (k.objekt ? ' <span style="color:#b26a00;">&middot; ' + escapeHtml(objektKurz(k)) + '</span>' : '') + '<div class="meta" style="font-size:12px;">' + (k.kundennummer ? 'Nr. ' + escapeHtml(k.kundennummer) + ' &middot; ' : '') + escapeHtml(k.objektAdresse || k.adresse || '') + '</div></div>'; });
+      hh += '</div>';
+      box.innerHTML = hh;
+      box.querySelectorAll('.dashSucheKunde').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
+    };
+  }
   document.querySelectorAll('.dashReiterBtn').forEach(function(b){
     b.onclick = function(){ state.dashReiter = b.getAttribute('data-reiter'); render(); };
   });
