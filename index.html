@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 18:15';
-var APP_VERSION_TEXT = '11.12. 18:15';
+var APP_VERSION = '2026-12-11 19:00';
+var APP_VERSION_TEXT = '11.12. 19:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -19298,7 +19298,24 @@ function modalSammelbericht(kundeId, nurIds){
   var k = kundeById(kundeId);
   if(!k) return;
   var geraeteAlle = state.geraete.filter(function(g){ return g.kundeId === kundeId && !g.ausgeschieden; });
-  if(nurIds && nurIds.length){ geraeteAlle = geraeteAlle.filter(function(g){ return nurIds.indexOf(g.id) > -1; }); }
+  var sbDazu = [];
+  if(nurIds && nurIds.length){
+    // Auch Geraete dazunehmen, die heute geprueft wurden, aber nicht in der Scan-Liste stehen
+    // (z.B. mit "In Ordnung" beim Kunden abgehakt, oder Scan-Liste nach einem Neustart verloren) und noch in keinem Bericht von heute sind
+    var heuteKey = new Date().toISOString().substring(0, 10);
+    var imBerichtHeute = function(g){
+      return (state.sammelberichte || []).some(function(sb){
+        if(sb.kundeId !== kundeId || String(sb.datum || '').substring(0, 10) !== heuteKey) return false;
+        return (sb.geraeteSnapshot || []).some(function(x){ return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); });
+      });
+    };
+    geraeteAlle.forEach(function(g){
+      if(nurIds.indexOf(g.id) > -1) return;
+      var lp = letztePruefungFuerGeraet(g.id);
+      if(lp && lp.erledigtAm && zeitTagKey(lp.erledigtAm) === zeitTagKey(new Date().toISOString()) && !imBerichtHeute(g)) sbDazu.push(g.id);
+    });
+    geraeteAlle = geraeteAlle.filter(function(g){ return nurIds.indexOf(g.id) > -1 || sbDazu.indexOf(g.id) > -1; });
+  }
   var geraeteSortiert = geraeteAlle.slice().sort(function(a,b){
     return geraeteSortierVergleich(a, b);
   });
@@ -19322,6 +19339,7 @@ function modalSammelbericht(kundeId, nurIds){
   var html = '';
   html += '<div class="modal-head"><h3>Sammelbericht</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div class="meta" style="margin-bottom:10px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.kundennummer ? ' &middot; Nr. ' + escapeHtml(k.kundennummer) : '') + '</div>';
+  if(sbDazu.length) html += '<div class="card" style="padding:8px 10px; background:#fff4e5; font-size:13px; margin-bottom:8px;">&#9432; ' + sbDazu.length + ' weitere' + (sbDazu.length === 1 ? 's Gerät wurde' : ' Geräte wurden') + ' heute geprüft (nicht gescannt) und ist hier automatisch dabei: ' + sbDazu.map(function(id){ var gg = geraetById(id); return 'Nr. ' + (gg ? gg.nr : '?'); }).join(', ') + '</div>';
   html += '<label>Prüfbericht-Nr.</label><input id="sbBerichtNr" type="text" value="SB-' + fmtDate(new Date().toISOString()).split('.').reverse().join('') + '">';
   html += '<label style="margin-top:10px;">Prüfdatum für alle Geräte setzen</label>';
   html += '<div class="row" style="gap:8px;"><input type="date" id="sbPruefdatumAlle" style="flex:1; min-width:0;" value="' + new Date().toISOString().substring(0,10) + '"><button type="button" class="btn small secondary" id="sbPruefdatumAlleBtn" style="flex:0 0 auto;">Für alle übernehmen</button></div>';
@@ -20121,13 +20139,16 @@ function tbLieferscheinMaterial(kundeId, datum){
     (state.pruefungen || []).forEach(function(p){
       if(p.kundeId !== kundeId || !p.erledigt || String(p.erledigtAm || p.datum || '').substring(0, 10) !== datum) return;
       var g = geraetById(p.geraetId);
-      if(!g || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return;
+      if(!g || String(g.kategorie || 'Feuerlöscher').trim() === 'Brandschutzbegehung') return;
       var c = {}; for(var kk in g) c[kk] = g[kk]; c.ergebnis = p.ergebnis;
       gl.push(c);
     });
-    var plak = gl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung'; }).length;
-    var vs = lsVerschleissZaehlen(gl);
+    var glFl = gl.filter(function(g){ return String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; });
+    var plak = glFl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung'; }).length;
+    var klein = gl.filter(function(g){ return String(g.ergebnis || '') !== 'Ausgeschieden'; }).length;
+    var vs = lsVerschleissZaehlen(glFl);
     if(plak) m.push(plak + '\u00d7 Prüfplakette');
+    if(klein) m.push(klein + '\u00d7 Kleinmaterial');
     if(vs.ventilkappen) m.push(vs.ventilkappen + '\u00d7 Ventilkappe');
     if(vs.co2dichtung) m.push(vs.co2dichtung + '\u00d7 CO2-Dichtung');
     if(vs.manometer) m.push(vs.manometer + '\u00d7 Manometer-Dichtung');
@@ -21271,7 +21292,7 @@ function lsVerschleissZaehlen(geraeteListe){
 function lieferscheinDaten(berichte, k){
   var gruppen = [];
   var index = {};
-  var plaketten = 0;
+  var plaketten = 0, geraeteAnz = 0, neuAnz = 0, fehlend = [];
   var feuerloescher = false;
   var nummern = [];
   var datum = null;
@@ -21286,12 +21307,30 @@ function lieferscheinDaten(berichte, k){
     if(!sigKunde && sb.unterschriftKunde) sigKunde = sb.unterschriftKunde;
     if(!sigTechniker && sb.unterschriftTechniker) sigTechniker = sb.unterschriftTechniker;
     var liste = sb.geraeteSnapshot || [];
+    // Kontrolle: am Pruefungstag gepruefte Geraete dieses Kunden, die NICHT im Bericht stehen
+    try{
+      var sbTag = String(sb.datum || '').substring(0, 10);
+      state.pruefungen.forEach(function(pp){
+        if(!pp.erledigt || pp.kundeId !== sb.kundeId || String(pp.erledigtAm || '').substring(0, 10) !== sbTag) return;
+        var gp = geraetById(pp.geraetId);
+        if(!gp || gp.ausgeschieden) return;
+        var drin = liste.some(function(x){ return String(x.nr) === String(gp.nr) && String(x.typ || '') === String(gp.typ || ''); });
+        var t = 'Nr. ' + (gp.nr || '?') + ' ' + (gp.typ || '');
+        if(!drin && fehlend.indexOf(t) < 0) fehlend.push(t);
+      });
+    }catch(eFe){}
     for(var i = 0; i < liste.length; i++){
       var g = liste[i];
       var kat = (g.kategorie || 'Feuerlöscher').trim();
-      if(kat === 'Feuerlöscher'){
-        feuerloescher = true;
-        if(g.ergebnis === 'In Ordnung') plaketten++;
+      if(kat === 'Feuerlöscher') feuerloescher = true;
+      // Pruefplakette: nur Feuerloescher mit "In Ordnung"; Kleinmaterial: jedes gepruefte Geraet (nicht Begehung / ausgeschieden)
+      if(kat === 'Feuerlöscher' && g.ergebnis === 'In Ordnung') plaketten++;
+      if(kat !== 'Brandschutzbegehung' && g.ergebnis !== 'Ausgeschieden'){
+        geraeteAnz++;
+        // Auslieferungspaket nur bei neu gekauften Geraeten (Neukauf am Pruefungstag)
+        var gEcht = state.geraete.filter(function(x){ return x.kundeId === sb.kundeId && String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); })[0];
+        var nkTag = String((gEcht && gEcht.neukaufAm) || g.neukaufAm || '').substring(0, 10);
+        if(g.neukauf || (nkTag && nkTag === String(sb.datum || '').substring(0, 10))) neuAnz++;
       }
       var z = lsTypZerlegen(g.typ);
       var befund = g.ergebnis || '';
@@ -21353,6 +21392,9 @@ function lieferscheinDaten(berichte, k){
     feuerloescher: feuerloescher,
     gruppen: gruppen,
     plaketten: plaketten,
+    geraeteAnz: geraeteAnz,
+    neuAnz: neuAnz,
+    fehlend: fehlend,
     verschleiss: lsVerschleissZaehlen([].concat.apply([], berichte.map(function(b){ return b.geraeteSnapshot || []; }))),
     berichtNummern: nummern,
     begehung: begehung,
@@ -21725,7 +21767,8 @@ function modalLieferschein(berichte, k){
 
   var html = '';
   html += '<div class="modal-head"><h3>Lieferschein / Rechnung</h3><button class="close" id="mClose">&times;</button></div>';
-  html += '<div class="meta" style="margin-bottom:10px;">' + escapeHtml(k ? k.name : '') + ' &middot; ' + daten.datum + '</div>';
+  html += '<div class="meta" style="margin-bottom:10px;">' + escapeHtml(k ? k.name : '') + ' &middot; ' + daten.datum + ' &middot; <b>' + daten.geraeteAnz + ' Geräte</b> im Bericht</div>';
+  if(daten.fehlend && daten.fehlend.length) html += '<div class="card" style="padding:10px 12px; background:#fdecea; color:#b71c1c; font-size:13px; margin-bottom:10px;"><b>&#9888; Achtung: ' + daten.fehlend.length + ' Gerät' + (daten.fehlend.length === 1 ? '' : 'e') + ' an diesem Tag geprüft, aber NICHT im Prüfbericht:</b><br>' + daten.fehlend.map(escapeHtml).join('<br>') + '<div style="margin-top:4px; color:#555;">Diese Geräte fehlen auch am Lieferschein (Plakette, Kleinmaterial). Bitte einen Bericht für sie erstellen.</div></div>';
   html += '<div style="display:flex; gap:16px; margin-bottom:12px;">';
   html += '<label style="display:flex; align-items:center; gap:6px; font-weight:400;"><input type="radio" name="lsModus" value="lieferschein" checked> Lieferschein</label>';
   html += '<label style="display:flex; align-items:center; gap:6px; font-weight:400;"><input type="radio" name="lsModus" value="rechnung"> Rechnung</label>';
@@ -21884,6 +21927,8 @@ function modalLieferschein(berichte, k){
     posZeileHinzu('Ventilkappen');
     if(vsl.ventilkappen) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.ventilkappen;
     posZeileHinzu('Kleinmaterial');
+    if(daten.geraeteAnz) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = daten.geraeteAnz;
+    if(daten.neuAnz){ posZeileHinzu('Auslieferungspaket'); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = daten.neuAnz; }
     posZeileHinzu('CO2-Dichtung');
     if(vsl.co2dichtung) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.co2dichtung;
     if(vsl.manometer){ posZeileHinzu('Manometer-Dichtung'); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.manometer; }
