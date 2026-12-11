@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 19:00';
-var APP_VERSION_TEXT = '11.12. 19:00';
+var APP_VERSION = '2026-12-11 19:30';
+var APP_VERSION_TEXT = '11.12. 19:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2785,6 +2785,15 @@ function renderDashboard(){
     dashZ.maengel = maengelOffen.length;
     html += '<div id="dAnk_maengel" class="dAnk"></div>';
     html += '<div class="section-title" style="margin-top:16px; color:#8a5a00;">&#9888; Offene Mängel (' + maengelOffen.length + ')</div>';
+    // Maengelbericht je Objekt
+    var mObj = {}, mObjR = [];
+    maengelOffen.forEach(function(e){ if(!mObj[e.g.kundeId]){ mObj[e.g.kundeId] = 0; mObjR.push(e.g.kundeId); } mObj[e.g.kundeId]++; });
+    html += '<div class="card" style="padding:10px 12px;"><div style="font-weight:700; margin-bottom:6px;">&#128196; Mängelbericht pro Objekt (für den Kunden)</div>';
+    mObjR.forEach(function(kid){
+      var kO = kundeById(kid);
+      html += '<button type="button" class="btn block secondary mbBtn" data-kid="' + kid + '" style="text-align:left; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; gap:8px;"><span>' + escapeHtml(kO ? kundeAnzeigeName(kO) : '?') + (kO && kO.objekt ? ' <b style="color:#b26a00;">&middot; ' + escapeHtml(objektKurz(kO)) + '</b>' : '') + '</span><span class="badge soon" style="flex-shrink:0;">' + mObj[kid] + ' Mängel &rsaquo;</span></button>';
+    });
+    html += '</div>';
     html += '<div class="card" style="border-left:4px solid #c98a1c;">';
     mZeig.forEach(function(e, idx){
       var kM = kundeById(e.g.kundeId);
@@ -8686,6 +8695,8 @@ function renderKundeDetail(kundeId){
   html += '<button class="btn block secondary" style="margin-top:14px;" id="geraeteListeBtn">Geräteliste einfügen (aus altem Programm)</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="rwaSetBtn">RWA-Anlage anlegen (Bauteile je Stiege)</button>';
   html += '<button class="btn block" style="margin-top:10px;" id="sammelberichtBtn">Sammelbericht (alle Geräte auf einer Seite)</button>';
+  var kdMaengel = offeneMaengelVonKunde(k.id).length;
+  if(kdMaengel) html += '<button class="btn block" style="margin-top:10px; background:#c98a1c;" id="kdMaengelberichtBtn">&#128196; Mängelbericht für den Kunden (' + kdMaengel + ' Mängel)</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="begehungsberichtBtn">Begehungsbericht (Mängel, Fotos, Tätigkeiten)</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="dokumenteBtn">Dokumente ablegen (fertige PDF-Berichte)</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="brandschutzplanBtn">Brandschutzplan (Melder-Nummer suchen)</button>';
@@ -9997,6 +10008,146 @@ function tagesberichtPdfTeilen(tagDatum, dateiname){
     }catch(eS){ console.error(eS); }
   }
   if(!geteilt){ var url = URL.createObjectURL(blob); window.open(url, '_blank'); }
+}
+// ---------- Maengelbericht pro Kunde/Objekt (PDF mit Text + Fotos, zum Schicken an den Kunden) ----------
+function offeneMaengelVonKunde(kundeId){
+  var l = [];
+  state.geraete.forEach(function(g){
+    if(g.kundeId !== kundeId || g.ausgeschieden) return;
+    var lp = letztePruefungFuerGeraet(g.id);
+    if(lp && lp.ergebnis === 'Reparatur nötig') l.push({ g: g, p: lp });
+  });
+  l.sort(function(a, b){ return geraeteSortierVergleich(a.g, b.g); });
+  return l;
+}
+function maengelberichtErstellen(kundeId){
+  var k = kundeById(kundeId);
+  var liste = offeneMaengelVonKunde(kundeId);
+  if(!k || !liste.length){ toast('Keine offenen Mängel bei diesem Objekt'); return; }
+  if(!window.jspdf || !window.jspdf.jsPDF){ toast('PDF-Bibliothek nicht geladen (Internet?) – bitte kurz warten und nochmal'); return; }
+  toast('Mängelbericht wird erstellt …');
+  // Fotos laden
+  var fotos = {};
+  var alle = [];
+  liste.forEach(function(e){ mangelFotosZurPruefung(e.g, e.p.erledigtAm || e.p.datum).forEach(function(f){ alle.push(f.dateiId); }); fotos[e.g.id] = mangelFotosZurPruefung(e.g, e.p.erledigtAm || e.p.datum); });
+  var daten = {};
+  var offen = alle.length;
+  var weiter = function(){
+    try{ maengelberichtPdf(k, liste, fotos, daten); }
+    catch(eM){ console.error(eM); toast('Mängelbericht-Fehler: ' + (eM && eM.message ? eM.message : eM)); }
+  };
+  if(!offen){ weiter(); return; }
+  var fertig = false;
+  var ende = function(){ if(fertig) return; fertig = true; weiter(); };
+  setTimeout(ende, 20000);
+  alle.forEach(function(did){
+    if(dateiSpeicher[did]){ daten[did] = dateiSpeicher[did]; offen--; if(!offen) ende(); return; }
+    dateiLaden({ dateiId: did }, function(src){ if(src) daten[did] = src; offen--; if(!offen) ende(); });
+  });
+}
+function maengelberichtPdf(k, liste, fotos, daten){
+  var pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4', compress: true });
+  var B = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
+  var R = 40, UNTEN = H - 50, BR = B - 2 * R;
+  var T = function(t){ return pdfTextSauber(t); };
+  var schrift = function(stil, gr, f){ pdf.setFont('helvetica', stil || 'normal'); pdf.setFontSize(gr || 10); f = f || [26, 20, 16]; pdf.setTextColor(f[0], f[1], f[2]); };
+  var y = R;
+  var platz = function(h){ if(y + h > UNTEN){ pdf.addPage(); y = R; } };
+  // Kopf
+  var logoUnten = y;
+  try{
+    var ip = pdf.getImageProperties(LOGO_DATA);
+    var lh = 44, lb = lh * ip.width / ip.height;
+    if(lb > 150){ lb = 150; lh = lb * ip.height / ip.width; }
+    pdf.addImage(LOGO_DATA, String(LOGO_DATA).indexOf('image/png') > -1 ? 'PNG' : 'JPEG', B - R - lb, y - 6, lb, lh);
+    logoUnten = y - 6 + lh;
+  }catch(eL){}
+  schrift('bold', 22, [194, 63, 18]); pdf.text('Mängelbericht', R, y + 18);
+  schrift('normal', 10, [90, 80, 70]); pdf.text(T('Erstellt am ' + fmtDate(new Date().toISOString())), R, y + 34);
+  y = Math.max(y + 48, logoUnten + 14);
+  // Kunde / Objekt
+  var objName = k.objekt ? objektKurz(k) : '';
+  var boxH = 50 + (objName ? 14 : 0) + (k.objektAdresse ? 12 : 0);
+  pdf.setFillColor(245, 239, 230); pdf.rect(R, y, BR, boxH, 'F');
+  schrift('bold', 8, [120, 110, 100]); pdf.text(T('KUNDE' + (k.kundennummer ? ' NR. ' + k.kundennummer : '')), R + 8, y + 13);
+  schrift('bold', 12); pdf.text(T(kundeAnzeigeName(k)).substring(0, 85), R + 8, y + 28);
+  schrift('normal', 10); pdf.text(T(k.adresse || '').substring(0, 100), R + 8, y + 42);
+  var yy = y + 42;
+  if(objName){ yy += 14; schrift('bold', 11, [178, 106, 0]); pdf.text(T('Objekt: ' + objName), R + 8, yy); }
+  if(k.objektAdresse){ yy += 12; schrift('normal', 9.5); pdf.text(T(k.objektAdresse), R + 8, yy); }
+  y += boxH + 14;
+  schrift('normal', 10);
+  var einl = pdf.splitTextToSize(T('Bei der Überprüfung wurden folgende Mängel festgestellt. Wir ersuchen Sie, diese beheben zu lassen bzw. uns mit der Behebung zu beauftragen. Nach der Behebung prüfen wir die betroffenen Geräte/Anlagen gerne erneut.'), BR);
+  pdf.text(einl, R, y); y += einl.length * 13 + 8;
+  schrift('bold', 10); pdf.text(T(liste.length + ' Mangel' + (liste.length === 1 ? '' : 'punkte')), R, y); y += 10;
+
+  liste.forEach(function(e, idx){
+    var g = e.g, p = e.p;
+    var kopf = T('Nr. ' + geraeteNummerWert(g) + ' · ' + (g.typ || '') + (g.kategorie && g.kategorie !== 'Feuerlöscher' ? ' (' + g.kategorie + ')' : ''));
+    var ort = T((g.standort ? 'Standort: ' + g.standort + '   ' : '') + 'festgestellt am ' + fmtDate(p.erledigtAm || p.datum));
+    schrift('normal', 10);
+    var txt = pdf.splitTextToSize(T(p.bemerkung || g.maengel || 'Reparatur nötig'), BR - 24);
+    var fl = (fotos[g.id] || []).filter(function(f){ return daten[f.dateiId]; });
+    var fotoH = 150, fotoB = 200;
+    var reihen = Math.ceil(fl.length / 2);
+    var h = 34 + txt.length * 13 + (reihen ? reihen * (fotoH + 8) + 4 : 0) + 10;
+    platz(Math.min(h, UNTEN - R));
+    y += 6;
+    pdf.setDrawColor(201, 138, 28); pdf.setLineWidth(2); pdf.line(R, y, R, y + 26 + txt.length * 13); pdf.setLineWidth(0.5);
+    schrift('bold', 11); pdf.text(((idx + 1) + '. ' + kopf).substring(0, 95), R + 10, y + 11);
+    schrift('normal', 9, [100, 90, 80]); pdf.text(ort.substring(0, 110), R + 10, y + 24);
+    schrift('normal', 10.5, [150, 40, 10]); pdf.text(txt, R + 10, y + 38);
+    y += 38 + txt.length * 13;
+    for(var fi = 0; fi < fl.length; fi++){
+      var col = fi % 2;
+      if(col === 0){ platz(fotoH + 8); }
+      try{
+        var src = daten[fl[fi].dateiId];
+        var pr = pdf.getImageProperties(src);
+        var w = fotoB, hh = fotoB * pr.height / pr.width;
+        if(hh > fotoH){ hh = fotoH; w = fotoH * pr.width / pr.height; }
+        pdf.addImage(src, String(src).indexOf('image/png') > -1 ? 'PNG' : 'JPEG', R + 10 + col * (fotoB + 14), y, w, hh);
+      }catch(eI){}
+      if(col === 1 || fi === fl.length - 1) y += fotoH + 8;
+    }
+    y += 8;
+    pdf.setDrawColor(230, 222, 210); pdf.line(R, y, B - R, y);
+    y += 4;
+  });
+  // Schluss
+  platz(90);
+  y += 16;
+  schrift('normal', 10);
+  var schluss = pdf.splitTextToSize(T('Für Rückfragen und ein Angebot zur Behebung stehen wir Ihnen gerne zur Verfügung.'), BR);
+  pdf.text(schluss, R, y); y += schluss.length * 13 + 30;
+  pdf.setDrawColor(120, 110, 100); pdf.line(R, y, R + 200, y);
+  schrift('normal', 9, [100, 90, 80]); pdf.text('Wolfgang Janiba Brandschutztechnik GmbH', R, y + 12);
+  // Fusszeile
+  var seiten = pdf.internal.getNumberOfPages();
+  for(var si = 1; si <= seiten; si++){
+    pdf.setPage(si);
+    schrift('normal', 7, [120, 110, 100]);
+    pdf.text(T('Wolfgang Janiba Brandschutztechnik GmbH · Ketzergasse 299, 2380 Perchtoldsdorf · Tel 0676/305 83 98 · info@loeschtechnik.at'), R, H - 24);
+    pdf.text('Seite ' + si + ' / ' + seiten, B - R, H - 24, { align: 'right' });
+  }
+  var blob = pdf.output('blob');
+  var name = 'Mängelbericht ' + kundeAnzeigeName(k) + (objName ? ' - ' + objName : '') + ' ' + fmtDate(new Date().toISOString());
+  var dateiname = String(name).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.pdf';
+  // Teilen braucht einen frischen Fingertipp -> kleines Fenster mit Knopf
+  var h2 = '<div class="modal-head"><h3>Mängelbericht fertig</h3><button class="close" id="mClose">&times;</button></div>';
+  h2 += '<div class="meta" style="margin-bottom:10px;">' + escapeHtml(kundeAnzeigeName(k)) + (objName ? ' &middot; ' + escapeHtml(objName) : '') + ' &middot; ' + liste.length + ' Mängel &middot; ' + seiten + ' Seite' + (seiten === 1 ? '' : 'n') + '</div>';
+  h2 += '<button class="btn block" id="mbTeilen" style="font-size:17px; padding:13px;">&#9993; Senden / Drucken / Teilen</button>';
+  h2 += '<button class="btn block secondary" id="mbAnsehen" style="margin-top:8px;">Ansehen</button>';
+  openModal(h2);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('mbAnsehen').onclick = function(){ window.open(URL.createObjectURL(blob), '_blank'); };
+  document.getElementById('mbTeilen').onclick = function(){
+    try{
+      var datei = new File([blob], dateiname, { type: 'application/pdf' });
+      if(navigator.canShare && navigator.canShare({ files: [datei] })){ navigator.share({ files: [datei], title: name }).catch(function(){}); return; }
+    }catch(eS){}
+    window.open(URL.createObjectURL(blob), '_blank');
+  };
 }
 function dashTagDatumFuerOffset(off){
   var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + (off || 0));
@@ -23111,6 +23262,7 @@ function bindDynamic(){
   document.querySelectorAll('.dashReiterAkt').forEach(function(b){
     b.onclick = function(){ var id = b.getAttribute('data-aktion') === 'baldDruck' ? 'baldFaelligDruckBtn' : 'pruefErinnernBtn'; var x = document.getElementById(id); if(x) x.click(); };
   });
+  document.querySelectorAll('.mbBtn').forEach(function(b){ b.onclick = function(){ maengelberichtErstellen(b.getAttribute('data-kid')); }; });
   document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
   var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
@@ -23467,6 +23619,7 @@ function bindDynamic(){
       rwaPaketPruefen(state.activeKundeId, b.getAttribute('data-rwapaket'), b.getAttribute('data-erg'));
     };
   });
+  if(document.getElementById('kdMaengelberichtBtn')) document.getElementById('kdMaengelberichtBtn').onclick = function(){ maengelberichtErstellen(state.activeKundeId); };
   document.querySelectorAll('.mangelBearbBtn').forEach(function(b){
     b.onclick = function(ev){ if(ev) ev.stopPropagation(); var gM = geraetById(b.getAttribute('data-gid')); if(gM) schnellMangelFenster(gM); };
   });
