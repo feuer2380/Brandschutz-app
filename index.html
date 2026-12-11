@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 20:20';
-var APP_VERSION_TEXT = '11.12. 20:20';
+var APP_VERSION = '2026-12-11 21:30';
+var APP_VERSION_TEXT = '11.12. 21:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2045,7 +2045,32 @@ function modalAltImportEinrichten(){
     catch(e){ t.select(); try{ document.execCommand('copy'); toast('Kopiert'); }catch(e2){} }
   };
 }
+// Schnell-Scan-Runde am Handy merken (ueberlebt Neustart / App aktualisieren), gilt nur fuer heute
+var schnellGeladen = false;
+function schnellRundeSichern(){
+  try{
+    if(!schnellGeladen) return;
+    var d = { tag: new Date().toISOString().substring(0, 10), liste: state.schnellListe || [], mangel: state.schnellMangel || {}, pid: state.schnellPruefId || {}, alt: state.schnellAlt || {}, kid: state.schnellKundeId || null };
+    var j = JSON.stringify(d);
+    if(j !== window.__schnellLetzt){ localStorage.setItem('bsvSchnellRunde', j); window.__schnellLetzt = j; }
+  }catch(e){}
+}
+function schnellRundeLaden(){
+  if(schnellGeladen) return;
+  schnellGeladen = true;
+  try{
+    var d = JSON.parse(localStorage.getItem('bsvSchnellRunde') || 'null');
+    if(!d || d.tag !== new Date().toISOString().substring(0, 10)) return;
+    if(state.schnellListe && state.schnellListe.length) return;
+    state.schnellListe = (d.liste || []).filter(function(id){ return !!geraetById(id); });
+    state.schnellMangel = d.mangel || {};
+    state.schnellPruefId = d.pid || {};
+    state.schnellAlt = d.alt || {};
+    state.schnellKundeId = d.kid || null;
+  }catch(e){}
+}
 function render(){
+  try{ if(state.rolle && state.geraete && state.geraete.length) schnellRundeLaden(); schnellRundeSichern(); }catch(eSR){}
   try { treueUmstellungAuto(); } catch(eU){}
   try { pruefungenAufraeumenAuto(); } catch(eA){}
   try {
@@ -2778,7 +2803,7 @@ function renderDashboard(){
 
   // ---- Offene Maengel: Geraete, deren letzte Pruefung "Reparatur noetig" ist ----
   var maengelOffen = [];
-  geraeteSichtbar.forEach(function(g){ var lp = letztePruefungFuerGeraet(g.id); if(lp && lp.ergebnis === 'Reparatur nötig') maengelOffen.push({ g: g, p: lp }); });
+  geraeteSichtbar.forEach(function(g){ var lp = letztePruefungFuerGeraet(g.id); if(mangelOffen(lp)) maengelOffen.push({ g: g, p: lp }); });
   if(maengelOffen.length){
     maengelOffen.sort(function(a, b){ return new Date(b.p.erledigtAm || b.p.datum) - new Date(a.p.erledigtAm || a.p.datum); });
     var mZeig = state.dashMaengelAlle ? maengelOffen : maengelOffen.slice(0, 8);
@@ -2802,6 +2827,7 @@ function renderDashboard(){
       html += '<div style="font-weight:700;">' + escapeHtml(kM ? kundeAnzeigeName(kM) : '?') + (kM && kM.objekt ? ' <span style="color:#b26a00;">&middot; &#127970; ' + escapeHtml(objektKurz(kM)) + '</span>' : '') + '</div>';
       html += '<div class="meta" style="color:var(--ink);">Nr. ' + geraeteNummerWert(e.g) + ' &middot; ' + escapeHtml(e.g.typ || '') + (e.g.standort ? ' &middot; ' + escapeHtml(e.g.standort) : '') + (nF ? ' &middot; &#128247; ' + nF : '') + ' &middot; ' + fmtDate(e.p.erledigtAm || e.p.datum) + '</div>';
       if(e.p.bemerkung) html += '<div style="font-size:13px; margin-top:2px;">' + escapeHtml(e.p.bemerkung) + '</div>';
+      html += '<button type="button" class="btn small dashMangelBehoben" data-gid="' + e.g.id + '" style="margin-top:6px; background:var(--ok);">&#10003; behoben</button>';
       html += '</div>';
     });
     if(maengelOffen.length > mZeig.length) html += '<button type="button" class="btn small secondary" id="dashMaengelAlle" style="margin-top:8px;">Alle ' + maengelOffen.length + ' anzeigen</button>';
@@ -2810,6 +2836,30 @@ function renderDashboard(){
 
   // ---- Tagesübersicht: was wurde an einem Tag erledigt (blättern mit Pfeilen), dazu heute/morgen geplant ----
   var htmlVorTagesuebersicht = html.length;
+  // Geraete, die heute geprueft wurden, aber in keinem Bericht stehen (nur fuer heute)
+  var ohneBericht = {};
+  var ohneBerichtAnz = 0;
+  try{
+    var hKey = zeitTagKey(new Date().toISOString());
+    var hKeyIso = new Date().toISOString().substring(0, 10);
+    state.pruefungen.forEach(function(p){
+      if(!p.erledigt || !p.erledigtAm || zeitTagKey(p.erledigtAm) !== hKey) return;
+      if(p.unterschriftTechniker || p.unterschriftKunde) return; // Einzel-Pruefbericht vorhanden
+      var g = geraetById(p.geraetId);
+      if(!g || g.ausgeschieden) return;
+      var kat = String(g.kategorie || 'Feuerlöscher').trim();
+      if(kat === 'Brandschutzbegehung') return;
+      var drin = (state.sammelberichte || []).some(function(sb){
+        if(sb.kundeId !== g.kundeId) return false;
+        var sd = String(sb.datum || '').substring(0, 10);
+        if(sd !== hKeyIso && zeitTagKey(sb.datum || '') !== hKey) return false;
+        return (sb.geraeteSnapshot || []).some(function(x){ return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); });
+      });
+      if(drin) return;
+      if(!ohneBericht[g.kundeId]) ohneBericht[g.kundeId] = [];
+      if(ohneBericht[g.kundeId].indexOf(g.id) < 0){ ohneBericht[g.kundeId].push(g.id); ohneBerichtAnz++; }
+    });
+  }catch(eOB){}
   html += '<div id="dAnk_heute" class="dAnk"></div>';
   var tagOffset = state.dashTagOffset || 0;
   var tagDatum = new Date(); tagDatum.setHours(12, 0, 0, 0); tagDatum.setDate(tagDatum.getDate() + tagOffset);
@@ -2819,6 +2869,15 @@ function renderDashboard(){
   var erledigtTag = state.pruefungen.filter(function(p){
     return p.erledigt && p.erledigtAm && zeitTagKey(p.erledigtAm) === tagKeyAnzeige;
   });
+  if(ohneBerichtAnz && tagOffset === 0){
+    html += '<div class="card" style="border-left:5px solid #c23f12; background:#fdecea;"><div style="font-weight:800; color:#b71c1c;">&#9888; ' + ohneBerichtAnz + ' Gerät' + (ohneBerichtAnz === 1 ? '' : 'e') + ' heute geprüft, aber in keinem Bericht</div>';
+    Object.keys(ohneBericht).forEach(function(kid){
+      var kO = kundeById(kid);
+      var nrn = ohneBericht[kid].map(function(id){ var gg = geraetById(id); return gg ? 'Nr. ' + geraeteNummerWert(gg) : ''; }).join(', ');
+      html += '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px;"><div style="font-size:13px; min-width:0;"><b>' + escapeHtml(kO ? kundeAnzeigeName(kO) : '?') + (kO && kO.objekt ? ' &middot; ' + escapeHtml(objektKurz(kO)) : '') + '</b><br><span class="meta">' + escapeHtml(nrn) + '</span></div><button type="button" class="btn small ohneBerichtBtn" data-kid="' + kid + '" data-ids="' + ohneBericht[kid].join(',') + '" style="flex-shrink:0;">Bericht erstellen</button></div>';
+    });
+    html += '</div>';
+  }
   html += '<div class="row" style="align-items:center; margin:6px 0 10px;"><button class="btn small secondary" id="dashTagZurueck">&lsaquo;</button><div style="font-weight:700; text-align:center;">' + tagTitel + ' erledigt &middot; ' + wtNamen[tagDatum.getDay()] + ' ' + fmtDate(tagDatum.toISOString()) + '</div><button class="btn small secondary" id="dashTagVor"' + (tagOffset >= 0 ? ' disabled style="opacity:.35;"' : '') + '>&rsaquo;</button></div>';
   if(erledigtTag.length === 0){
     html += '<div class="empty kompakt">An diesem Tag wurde noch nichts erledigt</div>';
@@ -3195,13 +3254,14 @@ function renderDashboard(){
 
   // ---- Reiter oben: es wird immer nur EIN Bereich gezeigt ----
   var reiter = [];
-  var rt = function(id, titel, anz, farbe, sek){ reiter.push({ id: id, t: titel, n: anz, f: farbe, sek: sek }); };
-  if(istVollsicht()) rt('heute', (tagOffset === 0 ? 'Heute erledigt' : tagTitel), erledigtTag.length, '#2f7a4f', ['heute', 'geplant']);
-  rt('ueber', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12', ['pruefkopf', 'ueber']);
-  rt('monat', monatNamen[jetzt.getMonth()], diesenMonat.length, '#b26a00', ['pruefkopf', 'monat']);
-  rt('naechst', monatNamen[naechsterMonatIndex], bald.length, '#1d5fa8', ['pruefkopf', 'naechst']);
-  if(dashZ.termine) rt('termine', 'Termine', dashZ.termine, '#1565c0', ['termine']);
-  if(dashZ.maengel) rt('maengel', 'Mängel', dashZ.maengel, '#8a5a00', ['maengel']);
+  var rt = function(id, titel, anz, farbe, sek, einheit){ reiter.push({ id: id, t: titel, n: anz, f: farbe, sek: sek, e: einheit || '' }); };
+  var mz = function(n, eins, mehr){ return n === 1 ? eins : mehr; };
+  if(istVollsicht()) rt('heute', (tagOffset === 0 ? 'Heute' : tagTitel) + (ohneBerichtAnz ? ' ⚠' : ''), erledigtTag.length, ohneBerichtAnz ? '#c23f12' : '#2f7a4f', ['heute', 'geplant'], 'erledigt');
+  rt('ueber', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12', ['ueber'], mz(ueberfaelligPruefungen.length, 'Gerät', 'Geräte'));
+  rt('monat', 'Rest ' + monatNamen[jetzt.getMonth()], diesenMonat.length, '#b26a00', ['monat'], 'noch offen');
+  rt('naechst', monatNamen[naechsterMonatIndex] + ' ' + naechsterMonatJahr, bald.length, '#1d5fa8', ['naechst'], 'fällig');
+  if(dashZ.termine) rt('termine', 'Termine', dashZ.termine, '#1565c0', ['termine'], 'in 7 Tagen');
+  if(dashZ.maengel) rt('maengel', 'Mängel', dashZ.maengel, '#8a5a00', ['maengel'], 'offen');
   if(dashZ.lager) rt('lager', 'Lager', dashZ.lager, '#c23f12', ['lager']);
   rt('innen', 'Innenrevision', '', '#555', ['innen']);
   rt('alles', 'Alles anzeigen', '', '#555', null);
@@ -3213,9 +3273,9 @@ function renderDashboard(){
   reiter.forEach(function(r){
     if(haupt.indexOf(r.id) < 0) return;
     var an = r.id === aktR;
-    leiste += '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:flex; align-items:center; justify-content:space-between; gap:4px; border:none; border-left:5px solid ' + r.f + '; border-radius:8px; padding:9px 10px; cursor:pointer; ' + (an ? 'background:' + r.f + '; color:#fff;' : 'background:#fbf8f3; color:#3b2f26;') + '">';
-    leiste += '<span style="font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(r.t) + '</span>';
-    leiste += '<span style="font-size:18px; font-weight:800; ' + (an ? '' : 'color:' + r.f + ';') + '">' + (r.n === '' ? '' : r.n) + '</span>';
+    leiste += '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:block; text-align:left; border:none; border-left:5px solid ' + r.f + '; border-radius:8px; padding:7px 9px; cursor:pointer; ' + (an ? 'background:' + r.f + '; color:#fff;' : 'background:#fbf8f3; color:#3b2f26;') + '">';
+    leiste += '<div style="font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.85;">' + escapeHtml(r.t) + '</div>';
+    leiste += '<div style="white-space:nowrap;"><span style="font-size:19px; font-weight:800; ' + (an ? '' : 'color:' + r.f + ';') + '">' + (r.n === '' ? '' : r.n) + '</span> <span style="font-size:11.5px; font-weight:600; opacity:.85;">' + escapeHtml(r.e) + '</span></div>';
     leiste += '</button>';
   });
   leiste += '</div>';
@@ -6285,6 +6345,25 @@ function schnellSofortSpeichern(g, mangel){
   });
 }
 // Mangel beim Schnell-Scan: Text eintragen + Foto (Text kommt als Bemerkung in die Pruefung und in den Gesamtbericht)
+function mangelOffen(p){ return !!p && p.ergebnis === 'Reparatur nötig' && !p.behobenAm; }
+function mangelBehobenModal(geraetId, nachher){
+  var g = geraetById(geraetId);
+  var p = g ? letztePruefungFuerGeraet(g.id) : null;
+  if(!g || !p){ toast('Kein offener Mangel'); return; }
+  var h = '<div class="modal-head"><h3>&#10003; Mangel behoben</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:6px;">Nr. ' + geraeteNummerWert(g) + ' &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
+  if(p.bemerkung) h += '<div style="font-size:13px; margin-bottom:8px; color:#8a5a00;">Mangel: ' + escapeHtml(p.bemerkung) + '</div>';
+  h += '<label>Behoben am</label><input type="date" id="mbhDatum" value="' + new Date().toISOString().substring(0, 10) + '">';
+  h += '<label>Was wurde gemacht? (optional)</label><textarea id="mbhText" rows="2" placeholder="z.B. Türschließer getauscht"></textarea>';
+  h += '<button class="btn block" id="mbhOk" style="margin-top:12px; background:var(--ok);">Als behoben speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('mbhOk').onclick = function(){
+    p.behobenAm = document.getElementById('mbhDatum').value || new Date().toISOString().substring(0, 10);
+    p.behobenText = String(document.getElementById('mbhText').value || '').trim();
+    dbPut('pruefungen', p, function(){ closeModal(); toast('Mangel als behoben eingetragen'); if(nachher) nachher(); else render(); });
+  };
+}
 function mangelPruefungFuer(g){
   var pid = state.schnellPruefId && state.schnellPruefId[g.id];
   var p = pid ? state.pruefungen.filter(function(x){ return x.id === pid; })[0] : null;
@@ -8641,12 +8720,15 @@ function renderKundeDetail(kundeId){
             html += '<div class="meta" style="margin-top:2px;">War das eigentlich eine Abfüllung, kein Anschluss? <span class="korrAbfuellBtn" data-gid="' + g.id + '" data-pid="' + bereitsHeute.id + '" style="color:#1d5fa8; text-decoration:underline; cursor:pointer;">Zu Abfüllung korrigieren</span></div>';
           }
         }
-        if(aktLetzte && aktLetzte.ergebnis === 'Reparatur nötig'){
+        if(aktLetzte && aktLetzte.ergebnis === 'Reparatur nötig' && aktLetzte.behobenAm){
+          html += '<div style="margin-top:6px; padding:6px 10px; background:#eaf5ee; border-radius:8px; font-size:13px; color:#1e7b34;">&#10003; Mangel behoben am ' + fmtDate(aktLetzte.behobenAm) + (aktLetzte.behobenText ? ' &ndash; ' + escapeHtml(aktLetzte.behobenText) : '') + '</div>';
+        }
+        if(mangelOffen(aktLetzte)){
           html += '<div style="margin-top:6px; padding:8px 10px; background:#fff4e5; border:1px solid #f0c987; border-radius:8px;">';
           html += '<div style="font-weight:700; color:#8a5a00;">&#9888; Mangel' + (aktLetzte.erledigtAm ? ' <span class="meta" style="font-weight:400;">(' + fmtDate(aktLetzte.erledigtAm) + ')</span>' : '') + '</div>';
           html += '<div style="font-size:13px; margin-top:2px;">' + (aktLetzte.bemerkung ? escapeHtml(aktLetzte.bemerkung) : '<span class="meta">noch keine Beschreibung</span>') + '</div>';
           html += fotoThumbsHtml(g);
-          html += '<button type="button" class="btn small secondary mangelBearbBtn" data-gid="' + g.id + '" style="margin-top:6px;">&#9998; Mangel beschreiben / &#128247; Foto</button>';
+          html += '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"><button type="button" class="btn small secondary mangelBearbBtn" data-gid="' + g.id + '">&#9998; Mangel beschreiben / &#128247; Foto</button><button type="button" class="btn small mangelBehobenBtn" data-gid="' + g.id + '" style="background:var(--ok);">&#10003; behoben</button></div>';
           html += '</div>';
         }
         if(g.letztePruefung || g.naechstePruefung){
@@ -10015,7 +10097,7 @@ function offeneMaengelVonKunde(kundeId){
   state.geraete.forEach(function(g){
     if(g.kundeId !== kundeId || g.ausgeschieden) return;
     var lp = letztePruefungFuerGeraet(g.id);
-    if(lp && lp.ergebnis === 'Reparatur nötig') l.push({ g: g, p: lp });
+    if(mangelOffen(lp)) l.push({ g: g, p: lp });
   });
   l.sort(function(a, b){ return geraeteSortierVergleich(a.g, b.g); });
   return l;
@@ -19545,7 +19627,7 @@ function modalSammelbericht(kundeId, nurIds){
   geraeteSortiert.forEach(function(g){
     if(state.schnellMangel && state.schnellMangel[g.id]){ auswahl[g.id] = 'reparatur'; return; }
     var letzte = letztePruefungFuerGeraet(g.id);
-    if(letzte && letzte.ergebnis === 'Reparatur nötig') auswahl[g.id] = 'reparatur';
+    if(letzte && letzte.ergebnis === 'Reparatur nötig' && !letzte.behobenAm) auswahl[g.id] = 'reparatur';
     else if(letzte && letzte.ergebnis === 'Ausgeschieden') auswahl[g.id] = 'ausscheiden';
     else auswahl[g.id] = 'in_ordnung';
   });
@@ -21103,6 +21185,12 @@ function modalTagesberichtAnsicht(tbId){
   if(k && k.email) html += '<div class="meta" style="text-align:center; margin-top:4px;">E-Mail des Kunden: ' + escapeHtml(k.email) + '</div>';
   html += '<button class="btn block secondary" id="druckBtnTb" style="margin-top:10px;">Drucken / Als PDF teilen</button>';
   html += berRechnungKnoepfeHtml(tb);
+  try{
+    var tbIdsChk = objektIdsVon(tb) || [tb.kundeId];
+    var mNeu = tbMaterialVorschlag(tbIdsChk, String(tb.datum || '').substring(0, 10));
+    var norm = function(t){ return String(t || '').replace(/\s+/g, ' ').trim(); };
+    if(mNeu && norm(mNeu) !== norm(tb.material)) html += '<div class="card" style="margin-top:10px; background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b>&#9888; Material hat sich geändert</b><div class="meta" style="margin:4px 0 6px; white-space:pre-line;">Neu berechnet wäre:\n' + escapeHtml(mNeu) + '</div><button type="button" class="btn small" id="tbNeuHinweisBtn">Jetzt übernehmen</button></div>';
+  }catch(eTbC){}
   html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
   html += '</div>';
   openModal(html);
@@ -21113,6 +21201,7 @@ function modalTagesberichtAnsicht(tbId){
   tbQrEinfuegen(qrIdAnsicht, k);
   berRechnungKnoepfeBinden('tb', tb, k);
   // gespeicherten Bericht nachtraeglich aus den Pruefungen / Lieferscheinen des Tages neu fuellen (Unterschriften bleiben)
+  if(document.getElementById('tbNeuHinweisBtn')) document.getElementById('tbNeuHinweisBtn').onclick = function(){ document.getElementById('tbNeuRechnen').click(); };
   document.getElementById('tbNeuRechnen').onclick = function(){
     var d = String(tb.datum || '').substring(0, 10);
     var ids = objektIdsVon(tb) || [tb.kundeId];
@@ -23357,7 +23446,9 @@ function bindDynamic(){
   document.querySelectorAll('.dashReiterAkt').forEach(function(b){
     b.onclick = function(){ var id = b.getAttribute('data-aktion') === 'baldDruck' ? 'baldFaelligDruckBtn' : 'pruefErinnernBtn'; var x = document.getElementById(id); if(x) x.click(); };
   });
+  document.querySelectorAll('.ohneBerichtBtn').forEach(function(b){ b.onclick = function(){ modalSammelbericht(b.getAttribute('data-kid'), b.getAttribute('data-ids').split(',')); }; });
   document.querySelectorAll('.mbBtn').forEach(function(b){ b.onclick = function(){ maengelberichtVorbereiten(b.getAttribute('data-kid')); }; });
+  document.querySelectorAll('.dashMangelBehoben').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelBehobenModal(b.getAttribute('data-gid')); }; });
   document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
   var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
@@ -23715,6 +23806,9 @@ function bindDynamic(){
     };
   });
   if(document.getElementById('kdMaengelberichtBtn')) document.getElementById('kdMaengelberichtBtn').onclick = function(){ maengelberichtVorbereiten(state.activeKundeId); };
+  document.querySelectorAll('.mangelBehobenBtn').forEach(function(b){
+    b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelBehobenModal(b.getAttribute('data-gid')); };
+  });
   document.querySelectorAll('.mangelBearbBtn').forEach(function(b){
     b.onclick = function(ev){ if(ev) ev.stopPropagation(); var gM = geraetById(b.getAttribute('data-gid')); if(gM) schnellMangelFenster(gM); };
   });
