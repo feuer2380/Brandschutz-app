@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 00:30';
-var APP_VERSION_TEXT = '12.12. 00:30';
+var APP_VERSION = '2026-12-12 00:45';
+var APP_VERSION_TEXT = '12.12. 00:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22140,6 +22140,8 @@ function ventilArtAuto(g){
   if(/kohlendioxid|\bco2\b|\bk\s?s\s?\d|\bk\s?\d+\s?s\s?t\b/i.test(t)) return 'co2';
   // Dauerdruck: SD6/SD9, PD.., WKL, Schaumloescher S6/S9 (z.B. Bavaria, IFUS)
   if(/dauerdruck|\b(p|s|w|f)d\s?-?\d|\bsdpf|\bsdb|\bwkl\s?\d|\bs\s?\d{1,2}(?![\d,.]*\s?(l|kg)\b)|\bcpd\s?\d|tyco/i.test(t)) return 'dauerdruck';
+  // P2G / B2G (Autoloescher 2 kg) hat eine Ventilkappe
+  if(/(^|[^a-z0-9])(p|b|pb)\s?-?\s?2\s?-?\s?g\b/i.test(t)) return 'dauerdruck';
   if(/auflade|\bp\s?\d+\s?g\b/i.test(t)) return 'auflade';
   return '';
 }
