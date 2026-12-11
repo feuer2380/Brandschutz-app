@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 00:45';
-var APP_VERSION_TEXT = '12.12. 00:45';
+var APP_VERSION = '2026-12-12 01:40';
+var APP_VERSION_TEXT = '12.12. 01:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -581,7 +581,7 @@ var FIREBASE_CONFIG = {
   appId: "1:466445019724:web:7ed71b28e85b39cf5d62e9"
 };
 var db = null;
-var SYNC_STORES = ['kunden', 'geraete', 'pruefungen', 'sammelberichte', 'begehungsberichte', 'dokumente', 'portal_zugriffe', 'lagerartikel', 'brandschutzplaene', 'tagesberichte', 'zeiten', 'aufgaben', 'zeit_unterschriften', 'fahrzeuge', 'fahrten', 'termine', 'schnellfuellungen', 'infodokumente', 'einstellungen'];
+var SYNC_STORES = ['objektbesuche', 'kunden', 'geraete', 'pruefungen', 'sammelberichte', 'begehungsberichte', 'dokumente', 'portal_zugriffe', 'lagerartikel', 'brandschutzplaene', 'tagesberichte', 'zeiten', 'aufgaben', 'zeit_unterschriften', 'fahrzeuge', 'fahrten', 'termine', 'schnellfuellungen', 'infodokumente', 'einstellungen'];
 var ALLE_KATEGORIEN = ['Feuerlöscher','RWA-Anlage','Notbeleuchtung','Rauchmelder','Brandschutzbegehung','Brandschutzklappen','Brandschutztüren','Perchtl Zisch','CO2-Flaschen','Sonstiges'];
 var realtimeUnsubscribers = [];
 var syncStatus = 'verbinde';
@@ -1242,6 +1242,7 @@ var state = {
   fahrzeuge: [],
   fahrten: [],
   schnellfuellungen: [],
+  objektbesuche: [],
   infodokumente: [],
   einstellungen: [],
   termine: [],
@@ -1257,7 +1258,7 @@ var state = {
   statFilter: 'tag'
 };
 
-var LADE_STORES = ['kunden','geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','portal_zugriffe','lagerartikel','brandschutzplaene','tagesberichte','zeiten','aufgaben','zeit_unterschriften','fahrzeuge','fahrten','termine','schnellfuellungen','infodokumente','einstellungen'];
+var LADE_STORES = ['objektbesuche','kunden','geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','portal_zugriffe','lagerartikel','brandschutzplaene','tagesberichte','zeiten','aufgaben','zeit_unterschriften','fahrzeuge','fahrten','termine','schnellfuellungen','infodokumente','einstellungen'];
 // Alle Bereiche GLEICHZEITIG laden (frueher nacheinander = sehr langsam).
 // Laeuft die Live-Verbindung schon, kommen die Daten aus dem Handy-Speicher (sofort, enthaelt auch eigene Aenderungen).
 // Beim Start: zuerst Handy-Speicher (schnell), nur beim allerersten Mal vom Server.
@@ -2899,6 +2900,13 @@ function renderDashboard(){
   html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800; color:' + (ueberfaelligGeraete.length ? '#ff8a65' : '#9ccc65') + ';">' + ueberfaelligGeraete.length + '</span> <span style="font-size:12px; opacity:.8;">überfällig</span></div>';
   html += '</div>';
   if(istVollsicht()){ try{ html += monatsVergleichZeile(); }catch(eMV){} }
+  try{
+    var bLauf = besuchLaufend();
+    if(bLauf){
+      var bK = kundeById(bLauf.kundeId);
+      html += '<div class="card" style="display:flex; align-items:center; gap:10px; padding:9px 12px; margin-bottom:8px; border-left:5px solid #2f7a4f; background:#e8f3ec;"><div style="flex:1; min-width:0;"><div class="meta" style="font-size:12px;">&#128205; Vor Ort seit ' + fmtZeit(bLauf.start) + ' &middot; ' + besuchDauerText(besuchDauerMin(bLauf)) + '</div><div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(bK ? kundeAnzeigeName(bK) : '?') + (bK && bK.objekt ? ' &middot; ' + escapeHtml(objektKurz(bK)) : '') + '</div></div><button type="button" class="btn small" id="dashBesuchGehen" style="flex-shrink:0; background:#c23f12;">&#128682; Gehen</button></div>';
+    }
+  }catch(eBL){}
   var stdB = new Date().getHours();
   var gruss = stdB < 11 ? 'Guten Morgen' : (stdB < 18 ? 'Hallo' : 'Guten Abend');
   var werB = state.rolle === 'chef' ? 'Chef' : String(state.mitarbeiterName || '').split(' ').slice(-1)[0];
@@ -6729,7 +6737,33 @@ function schnellBestaetigen(g, vonHand){
   document.getElementById('mClose').onclick = abbr;
 }
 
+// Begehung / RWA: beim Scan Ankommen/Gehen anbieten, danach normal weiter
 function verarbeiteScan(text){
+  try{
+    var id0 = String(text || '').trim();
+    var pm = id0.match(/kunde\.html\?id=([^&\s]+)/i);
+    if(pm) id0 = decodeURIComponent(pm[1]);
+    var kid0 = '', was = '';
+    if(id0.indexOf('BSV-RWA:') === 0){
+      var r0 = id0.substring('BSV-RWA:'.length); var ri = r0.indexOf('|');
+      kid0 = ri > -1 ? r0.substring(0, ri) : r0; was = 'RWA-Anlage';
+    } else if(id0.indexOf('BSV-') !== 0 || id0.indexOf('BSV-GERAET:') === 0){
+      var gid0 = id0.indexOf('BSV-GERAET:') === 0 ? id0.substring('BSV-GERAET:'.length) : id0;
+      var tr = (state.geraete || []).filter(function(x){ return !x.ausgeschieden && (x.id === gid0 || (x.externeId && x.externeId === gid0)); });
+      if(tr.length === 1){
+        var kat0 = String(tr[0].kategorie || '').trim();
+        if(kat0 === 'Brandschutzbegehung' || kat0 === 'RWA-Anlage'){ kid0 = tr[0].kundeId; was = kat0 === 'RWA-Anlage' ? 'RWA-Anlage' : 'Begehung'; }
+      }
+    }
+    if(kid0 && kundeById(kid0)){
+      stopScanner();
+      besuchScanFenster(kid0, function(){ closeModal(); verarbeiteScanIntern(text); }, was);
+      return;
+    }
+  }catch(eVS){}
+  verarbeiteScanIntern(text);
+}
+function verarbeiteScanIntern(text){
   stopScanner();
   var id = text.trim();
   var treueMatch = id.match(/kunde\.html\?karte=([A-Za-z0-9]+)/i);
@@ -6773,9 +6807,7 @@ function verarbeiteScan(text){
     var kid = id.substring('BSV-KUNDE:'.length);
     var kExists = kundeById(kid);
     if(kExists){
-      state.activeKundeId = kid;
-      state.tab = 'kundeDetail';
-      render();
+      besuchScanFenster(kid);
       return;
     }
   } else {
@@ -8777,7 +8809,7 @@ function modalDoppelteKundenVorschau(){
 }
 function kundenDoppelteBereinigen(nurGruppen){
   var gruppen = nurGruppen || [];
-  var stores = ['geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','brandschutzplaene','tagesberichte','termine'];
+  var stores = ['geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','brandschutzplaene','tagesberichte','termine','objektbesuche'];
   var anzahl = 0;
   gruppen.forEach(function(liste){
     var zaehle = function(k){ return geraeteVonKunde(k.id).length; };
@@ -9064,6 +9096,11 @@ function renderKundeDetail(kundeId){
   html += '<button class="btn block secondary" style="margin-top:10px;" id="rwaSetBtn">RWA-Anlage anlegen (Bauteile je Stiege)</button>';
   html += '<button class="btn block" style="margin-top:10px;" id="sammelberichtBtn">Sammelbericht (alle Geräte auf einer Seite)</button>';
   var kdMaengel = offeneMaengelVonKunde(k.id).length;
+  try{
+    var kdLauf = besuchLaufend();
+    if(kdLauf && kdLauf.kundeId === k.id) html += '<button class="btn block" id="kdBesuchBtn" style="margin-top:10px; background:#c23f12;">&#128682; Gehen &ndash; hier seit ' + fmtZeit(kdLauf.start) + ' (' + besuchDauerText(besuchDauerMin(kdLauf)) + ')</button>';
+    else html += '<button class="btn block secondary" id="kdBesuchBtn" style="margin-top:10px; color:#2f7a4f; border-color:#2f7a4f;">&#128205; Ankommen (Besuchszeit starten)</button>';
+  }catch(eKB){}
   if(kdMaengel) html += '<button class="btn block" style="margin-top:10px; background:#c98a1c;" id="kdMaengelberichtBtn">&#128196; Mängelbericht für den Kunden (' + kdMaengel + ' Mängel)</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="begehungsberichtBtn">Begehungsbericht (Mängel, Fotos, Tätigkeiten)</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="dokumenteBtn">Dokumente ablegen (fertige PDF-Berichte)</button>';
@@ -11327,6 +11364,7 @@ function renderStatistik(){
     {key:'lager', label:'Lager'}
   ];
   if(istVollsicht()) subTabs.splice(1, 0, {key:'kunden', label:'Beste Kunden'});
+  if(istVollsicht()) subTabs.splice(1, 0, {key:'auswertung', label:'Auswertung'});
   html += '<div class="filter-bar segmented" style="margin-bottom:14px;">';
   subTabs.forEach(function(t){
     html += '<button class="filter-btn' + (subTab === t.key ? ' active' : '') + '" data-statsubtab="' + t.key + '">' + t.label + '</button>';
@@ -11640,6 +11678,9 @@ function renderStatistik(){
     }
   }
 
+  if(subTab === 'auswertung' && istVollsicht()){
+    try{ html += auswertungHtml(); }catch(eAw){ html += '<div class="empty">Fehler: ' + escapeHtml(eAw.message) + '</div>'; }
+  }
   if(subTab === 'kunden' && istVollsicht()){
     html += statistikKundenHtml();
   }
@@ -12578,7 +12619,7 @@ function modalKundenZusammenfuehren(quelleId){
         var ziel = kundeById(b.getAttribute('data-kid'));
         if(!ziel) return;
         customConfirm('Alle Geräte, Prüfungen, Berichte und Dokumente von "' + q.name + (q.adresse ? ' (' + q.adresse + ')' : '') + '" in "' + ziel.name + (ziel.adresse ? ' (' + ziel.adresse + ')' : '') + '" übernehmen und den ersten Eintrag in den Papierkorb verschieben?', function(){
-          ['geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','brandschutzplaene','tagesberichte','termine'].forEach(function(store){
+          ['geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','brandschutzplaene','tagesberichte','termine','objektbesuche'].forEach(function(store){
             (state[store] || []).forEach(function(o){
               if(o.kundeId === quelleId){ o.kundeId = ziel.id; try{ dbPut(store, o, function(){}); }catch(e){} }
             });
@@ -18283,7 +18324,7 @@ function tkzNorm(s){ return String(s || '').toLowerCase().replace(/\s+/g, ''); }
 function tkzPlatzhalterLeer(kAlt, t){
   if(!kAlt || !dashKundeUnvollstaendig(kAlt)) return false;
   if((kAlt.rechnungen && kAlt.rechnungen.length) || (kAlt.vermerke && kAlt.vermerke.length)) return false;
-  var stores = ['geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','brandschutzplaene','tagesberichte','termine'];
+  var stores = ['geraete','pruefungen','sammelberichte','begehungsberichte','dokumente','brandschutzplaene','tagesberichte','termine','objektbesuche'];
   for(var i = 0; i < stores.length; i++){
     var liste = state[stores[i]] || [];
     for(var j = 0; j < liste.length; j++){
@@ -23250,6 +23291,256 @@ function statZahlungslisteHtml(jahr){
 }
 
 // Statistik: beste Kunden nach Umsatz
+// ===== Statistik: Auswertung (Material-Reichweite, Zeit pro Kunde, Mitarbeiter, Maengel) =====
+function awMin(t){ var m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null; }
+function awStd(min){ var h = Math.floor(min / 60), m = Math.round(min % 60); return h + ':' + ('0' + m).slice(-2) + ' Std.'; }
+function awBalken(proz, farbe){ return '<div style="height:8px; border-radius:4px; background:#eee2d3; overflow:hidden; margin-top:3px;"><div style="height:100%; width:' + Math.max(0, Math.min(100, proz)) + '%; background:' + farbe + ';"></div></div>'; }
+// ===== Objekt-Besuche: Ankommen / Gehen per Objekt-QR-Code (fuer die Zeit-Statistik) =====
+function besuchIch(){ return state.rolle === 'chef' ? CHEF_NAME : (state.mitarbeiterName || 'Mitarbeiter'); }
+function besuchLaufend(person){
+  var ich = person || besuchIch();
+  return (state.objektbesuche || []).filter(function(b){ return b.person === ich && !b.ende; }).sort(function(a, b){ return String(b.start).localeCompare(String(a.start)); })[0] || null;
+}
+function besuchDauerMin(b){ var e = b.ende ? new Date(b.ende) : new Date(); return Math.max(0, Math.round((e - new Date(b.start)) / 60000)); }
+function besuchDauerText(min){ var h = Math.floor(min / 60), m = min % 60; return h ? h + ':' + ('0' + m).slice(-2) + ' Std.' : m + ' Min.'; }
+function besuchSpeichern(b, cb){
+  state.objektbesuche = (state.objektbesuche || []).filter(function(x){ return x.id !== b.id; }).concat([b]);
+  dbPut('objektbesuche', b, function(){ if(cb) cb(); });
+}
+function besuchStarten(kundeId, cb){
+  var lauf = besuchLaufend();
+  var neu = function(){
+    var b = { id: uid(), kundeId: kundeId, person: besuchIch(), start: new Date().toISOString(), ende: null };
+    besuchSpeichern(b, function(){ var k = kundeById(kundeId); toast('📍 Angekommen: ' + (k ? kundeAnzeigeName(k) : '') + ' ' + fmtZeit(b.start)); if(cb) cb(b); });
+  };
+  if(lauf){ lauf.ende = new Date().toISOString(); lauf.autoBeendet = true; besuchSpeichern(lauf, neu); }
+  else neu();
+}
+function besuchBeenden(b, cb){
+  b.ende = new Date().toISOString();
+  besuchSpeichern(b, function(){ toast('🚪 Besuch beendet: ' + besuchDauerText(besuchDauerMin(b))); if(cb) cb(b); });
+}
+function besuchScanFenster(kundeId, weiter, was){
+  var k = kundeById(kundeId);
+  var lauf = besuchLaufend();
+  var hier = lauf && lauf.kundeId === kundeId;
+  var oeffnen = weiter || function(){ closeModal(); state.activeKundeId = kundeId; state.tab = 'kundeDetail'; render(); };
+  var h = '<div class="modal-head"><h3>&#128205; ' + escapeHtml(k ? kundeAnzeigeName(k) : 'Objekt') + '</h3><button class="close" id="mClose">&times;</button></div>';
+  if(k && k.objekt) h += '<div class="meta" style="margin-bottom:8px;">&#127970; ' + escapeHtml(objektKurz(k)) + '</div>';
+  if(hier){
+    h += '<div class="card" style="background:#e8f3ec; border-left:5px solid #2f7a4f;">Du bist hier seit <b>' + fmtZeit(lauf.start) + '</b> &middot; ' + besuchDauerText(besuchDauerMin(lauf)) + '</div>';
+    h += '<button class="btn block" id="bsGehen" style="margin-top:10px; background:#c23f12; font-size:18px; padding:14px;">&#128682; Gehen &ndash; Besuch beenden</button>';
+  } else {
+    if(lauf){ var kl = kundeById(lauf.kundeId); h += '<div class="meta" style="margin-bottom:8px; color:#b36b00;">Besuch bei ' + escapeHtml(kl ? kundeAnzeigeName(kl) : '?') + ' läuft noch (seit ' + fmtZeit(lauf.start) + ') &ndash; wird beim Ankommen hier beendet.</div>'; }
+    h += '<button class="btn block" id="bsKommen" style="background:#2f7a4f; font-size:18px; padding:14px;">&#128205; Ankommen &ndash; Besuch starten</button>';
+  }
+  if(was) h += '<div class="meta" style="margin-top:8px;">Danach geht es zur ' + escapeHtml(was) + '.</div>';
+  h += '<button class="btn block secondary" id="bsOeffnen" style="margin-top:10px;">' + (was ? (hier ? 'Bleibe noch &ndash; weiter zur ' + escapeHtml(was) : 'Ohne Zeit &ndash; nur ' + escapeHtml(was) + ' öffnen') : 'Nur Kunde öffnen') + '</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('bsOeffnen').onclick = oeffnen;
+  if(document.getElementById('bsKommen')) document.getElementById('bsKommen').onclick = function(){ besuchStarten(kundeId, oeffnen); };
+  if(document.getElementById('bsGehen')) document.getElementById('bsGehen').onclick = function(){ besuchBeenden(lauf, oeffnen); };
+}
+// Was wurde waehrend des Besuchs gemacht?
+function besuchInhalt(b){
+  var s0 = new Date(b.start).getTime() - 5 * 60000, e0 = (b.ende ? new Date(b.ende).getTime() : Date.now()) + 5 * 60000;
+  var ger = 0, beg = false;
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || !p.erledigtAm || p.kundeId !== b.kundeId) return;
+    var t = new Date(p.erledigtAm).getTime();
+    if(t < s0 || t > e0) return;
+    var g = geraetById(p.geraetId);
+    if(g && String(g.kategorie || '') === 'Brandschutzbegehung') beg = true; else ger++;
+  });
+  var tagB = zeitTagKey(b.start);
+  if((state.begehungsberichte || []).some(function(x){ return x.kundeId === b.kundeId && x.datum && zeitTagKey(new Date(x.datum).toISOString ? new Date(x.datum).toISOString() : x.datum) === tagB; })) beg = true;
+  return { ger: ger, beg: beg };
+}
+
+function auswertungHtml(){
+  var html = '';
+  var jetzt = new Date();
+  var tag = 86400000;
+  html += '<div class="meta" style="margin-bottom:10px;">Unabhängig vom Zeitfilter oben.</div>';
+
+  // 1) Material-Reichweite: Verbrauch der letzten 90 Tage aus dem Lagerbuch
+  html += '<div class="section-title">&#128230; Material-Reichweite</div><div class="card">';
+  var seit = jetzt.getTime() - 90 * tag;
+  var mr = [];
+  (state.lagerartikel || []).forEach(function(a){
+    var verbr = 0, erste = null;
+    (a.bewegungen || []).forEach(function(b){
+      var t = new Date(b.datum).getTime();
+      if(b.art === 'abgang' && t >= seit){ verbr += -(b.delta || 0); if(erste === null || t < erste) erste = t; }
+      if(b.art === 'zugang' && b.tagesberichtId && t >= seit) verbr -= (b.delta || 0);
+    });
+    if(verbr <= 0) return;
+    var tage = Math.max(14, Math.round((jetzt.getTime() - erste) / tag));
+    var proTag = verbr / tage;
+    var reicht = proTag > 0 ? Math.round((a.bestand || 0) / proTag) : 9999;
+    mr.push({ a: a, verbr: verbr, monat: Math.round(proTag * 30), reicht: reicht });
+  });
+  if(!mr.length) html += '<div class="meta">Noch kein Verbrauch im Lagerbuch. Sobald Tagesberichte abgebucht werden, steht hier, wie lange das Material noch reicht.</div>';
+  mr.sort(function(x, y){ return x.reicht - y.reicht; });
+  mr.forEach(function(e, i){
+    var w = e.reicht < 30 ? '#c23f12' : (e.reicht < 60 ? '#b36b00' : '#2f7a4f');
+    var txt = e.reicht >= 365 ? 'über 1 Jahr' : (e.reicht < 60 ? 'ca. ' + e.reicht + ' Tage' : 'ca. ' + Math.round(e.reicht / 30) + ' Monate');
+    var bisDat = new Date(jetzt.getTime() + e.reicht * tag);
+    html += '<div style="' + (i ? 'border-top:1px solid #eee2d3; padding-top:8px; margin-top:8px;' : '') + '">';
+    html += '<div style="display:flex; justify-content:space-between; gap:8px;"><b>' + escapeHtml(e.a.name) + '</b><b style="color:' + w + '; white-space:nowrap;">' + txt + '</b></div>';
+    html += '<div class="meta">Bestand ' + (e.a.bestand || 0) + ' ' + escapeHtml(e.a.einheit || 'Stk') + ' &middot; Verbrauch ca. ' + e.monat + ' / Monat' + (e.reicht < 365 ? ' &middot; leer ca. ' + fmtDate(bisDat.toISOString()) : '') + '</div>';
+    html += awBalken(Math.round(Math.min(e.reicht, 180) * 100 / 180), w);
+    html += '</div>';
+  });
+  html += '</div>';
+
+  // 2a) Besuchszeiten pro Objekt (Ankommen/Gehen per QR)
+  html += '<div class="section-title" style="margin-top:16px;">&#128205; Besuchszeiten pro Objekt (eingestempelt)</div><div class="card">';
+  var bz = {};
+  (state.objektbesuche || []).forEach(function(b){
+    if(!b.ende || b.autoBeendet) return;
+    var min = besuchDauerMin(b);
+    if(min < 2 || min > 600) return; // vergessen auszustempeln
+    var inh = besuchInhalt(b);
+    if(!bz[b.kundeId]) bz[b.kundeId] = { n: 0, min: 0, ger: 0, minG: 0, beg: 0, minB: 0, letzt: '' };
+    var z = bz[b.kundeId];
+    z.n++; z.min += min;
+    if(inh.beg){ z.beg++; z.minB += min; } else if(inh.ger){ z.ger += inh.ger; z.minG += min; }
+    if(String(b.start) > z.letzt) z.letzt = b.start;
+  });
+  var bl = Object.keys(bz).map(function(id){ return { k: kundeById(id), z: bz[id] }; }).filter(function(x){ return x.k; }).sort(function(a, b){ return b.z.min - a.z.min; });
+  if(!bl.length) html += '<div class="meta">Noch keine Besuche. Beim Objekt den <b>QR-Code des Kunden</b> scannen &rarr; <b>Ankommen</b>, beim Gehen nochmal scannen &rarr; <b>Gehen</b>. Daraus lernt das Programm, wie lange ihr wo braucht &ndash; auch bei nur einem Löscher und bei Begehungen.</div>';
+  bl.forEach(function(x, i){
+    var z = x.z;
+    html += '<div class="awKunde" data-kid="' + escapeHtml(x.k.id) + '" style="cursor:pointer; ' + (i ? 'border-top:1px solid #eee2d3; padding-top:7px; margin-top:7px;' : '') + '">';
+    html += '<div style="display:flex; justify-content:space-between; gap:8px;"><span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><b>' + escapeHtml(kundeAnzeigeName(x.k)) + '</b>' + (x.k.objekt ? ' &middot; ' + escapeHtml(objektKurz(x.k)) : '') + '</span><b style="white-space:nowrap;">&Oslash; ' + besuchDauerText(Math.round(z.min / z.n)) + '</b></div>';
+    var teile = [z.n + ' Besuch' + (z.n === 1 ? '' : 'e') + ', gesamt ' + besuchDauerText(z.min)];
+    if(z.beg) teile.push('Begehung &Oslash; ' + besuchDauerText(Math.round(z.minB / z.beg)));
+    if(z.ger) teile.push(Math.round(z.minG / z.ger) + ' Min./Gerät');
+    html += '<div class="meta">' + teile.join(' &middot; ') + '</div></div>';
+  });
+  var vergessen = (state.objektbesuche || []).filter(function(b){ return !b.ende && besuchDauerMin(b) > 600; }).length;
+  if(vergessen) html += '<div class="meta" style="margin-top:8px; color:#b36b00;">' + vergessen + ' Besuch(e) nicht ausgestempelt (über 10 Std.) &ndash; zählen nicht.</div>';
+  html += '</div>';
+
+  // 2) Zeit pro Kunde: aus den Pruef-Zeitpunkten der Geraete (erstes bis letztes Geraet am Tag, je Objekt)
+  html += '<div class="section-title" style="margin-top:16px;">&#9201; Geschätzt aus den Prüf-Uhrzeiten (12 Monate)</div><div class="card">';
+  html += '<div class="meta" style="margin-bottom:8px;">Gerechnet aus den Uhrzeiten der Prüfungen: erstes bis letztes Gerät am Tag. Tage, die nachgetragen wurden (alles in wenigen Minuten), zählen nicht.</div>';
+  var seitJ = jetzt.getTime() - 365 * tag;
+  var tg = {};
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || !p.erledigtAm || !p.kundeId) return;
+    var t = new Date(p.erledigtAm).getTime();
+    if(isNaN(t) || t < seitJ) return;
+    var g = geraetById(p.geraetId);
+    if(g && String(g.kategorie || '') === 'Brandschutzbegehung') return;
+    var key = p.kundeId + '|' + zeitTagKey(p.erledigtAm);
+    if(!tg[key]) tg[key] = { k: p.kundeId, ts: [] };
+    tg[key].ts.push(t);
+  });
+  var zk = {};
+  Object.keys(tg).forEach(function(key){
+    var e = tg[key];
+    if(e.ts.length < 3) return;
+    e.ts.sort(function(x, y){ return x - y; });
+    // Pausen ueber 45 Min. herausrechnen (Mittag, anderes Objekt dazwischen)
+    var min = 0;
+    for(var i = 1; i < e.ts.length; i++){ var d = (e.ts[i] - e.ts[i - 1]) / 60000; if(d <= 45) min += d; }
+    if(min < e.ts.length * 0.5) return; // nachgetragen
+    min = min * e.ts.length / (e.ts.length - 1); // letztes Geraet dazurechnen
+    if(!zk[e.k]) zk[e.k] = { min: 0, ger: 0, n: 0 };
+    zk[e.k].min += min; zk[e.k].ger += e.ts.length; zk[e.k].n++;
+  });
+  var zl = Object.keys(zk).map(function(id){ var z = zk[id]; return { k: kundeById(id), min: z.min, ger: z.ger, n: z.n, proG: z.ger ? z.min / z.ger : null }; }).filter(function(z){ return z.k; });
+  if(!zl.length) html += '<div class="meta">Noch keine passenden Prüftage (mind. 3 Geräte, vor Ort geprüft).</div>';
+  else {
+    var mitG = zl.filter(function(z){ return z.proG !== null; });
+    var schnitt = mitG.length ? mitG.reduce(function(s0, z){ return s0 + z.min; }, 0) / mitG.reduce(function(s0, z){ return s0 + z.ger; }, 0) : null;
+    if(schnitt) html += '<div style="margin-bottom:8px;">Durchschnitt: <b>' + Math.round(schnitt) + ' Min. pro Gerät</b></div>';
+    zl.sort(function(x, y){ return (y.proG || 0) - (x.proG || 0); });
+    var maxPG = zl.reduce(function(m, z){ return Math.max(m, z.proG || 0); }, 1);
+    zl.slice(0, state.awZeitAlle ? 999 : 12).forEach(function(z, i){
+      var lang = schnitt && z.proG && z.proG > schnitt * 1.5;
+      html += '<div style="' + (i ? 'border-top:1px solid #eee2d3; padding-top:7px; margin-top:7px;' : '') + '">';
+      html += '<div style="display:flex; justify-content:space-between; gap:8px;"><span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><b>' + escapeHtml(kundeAnzeigeName(z.k)) + '</b>' + (z.k.objekt ? ' &middot; ' + escapeHtml(objektKurz(z.k)) : '') + '</span><b style="white-space:nowrap; color:' + (lang ? '#c23f12' : 'var(--ink)') + ';">' + (z.proG ? Math.round(z.proG) + ' Min./Gerät' : '&ndash;') + '</b></div>';
+      html += '<div class="meta">' + awStd(z.min) + ' bei ' + z.n + ' Besuch' + (z.n === 1 ? '' : 'en') + ' &middot; ' + z.ger + ' Geräte' + (lang ? ' &middot; <b style="color:#c23f12;">deutlich über Schnitt</b>' : '') + '</div>';
+      if(z.proG) html += awBalken(Math.round(z.proG * 100 / maxPG), lang ? '#c23f12' : '#1d5fa8');
+      html += '</div>';
+    });
+    if(zl.length > 12 && !state.awZeitAlle) html += '<button type="button" class="btn small secondary" id="awZeitAlle" style="margin-top:8px;">Alle ' + zl.length + ' zeigen</button>';
+  }
+  html += '</div>';
+
+  // 3) Arbeit pro Mitarbeiter: dieser Monat vs. Vormonat
+  html += '<div class="section-title" style="margin-top:16px;">&#128119; Arbeit pro Mitarbeiter</div><div class="card">';
+  var mk = function(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); };
+  var kJ = mk(jetzt), kV = mk(new Date(jetzt.getFullYear(), jetzt.getMonth() - 1, 1));
+  var ma = {};
+  var maDazu = function(n, k, feld){ n = String(n || '').trim() || 'unbekannt'; if(!ma[n]) ma[n] = { g: {}, t: {} }; ma[n][feld][k] = (ma[n][feld][k] || 0) + 1; };
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || !p.erledigtAm) return;
+    var k = String(p.erledigtAm).substring(0, 7);
+    if(k !== kJ && k !== kV) return;
+    maDazu(p.erledigtVon || (p.techniker) || '', k, 'g');
+  });
+  (state.tagesberichte || []).forEach(function(tb){
+    var k = String(tb.datum || '').substring(0, 7);
+    if(k !== kJ && k !== kV) return;
+    maDazu(tb.techniker || '', k, 't');
+  });
+  var mn = Object.keys(ma).sort(function(a, b){ return (ma[b].g[kJ] || 0) - (ma[a].g[kJ] || 0); });
+  if(!mn.length) html += '<div class="meta">Noch keine Daten für diesen und letzten Monat.</div>';
+  else {
+    html += '<div style="display:flex; font-size:12px; color:var(--muted); margin-bottom:4px;"><span style="flex:1;"></span><span style="width:92px; text-align:right;">' + MON_KURZ[jetzt.getMonth()] + '</span><span style="width:70px; text-align:right;">' + MON_KURZ[new Date(jetzt.getFullYear(), jetzt.getMonth() - 1, 1).getMonth()] + '</span></div>';
+    mn.forEach(function(n, i){
+      var a = ma[n].g[kJ] || 0, b = ma[n].g[kV] || 0, ta = ma[n].t[kJ] || 0, tv = ma[n].t[kV] || 0;
+      var pf = a > b ? ' <span style="color:#2f7a4f;">&#9650;</span>' : (a < b ? ' <span style="color:#c23f12;">&#9660;</span>' : '');
+      html += '<div style="display:flex; align-items:baseline; ' + (i ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : '') + '"><span style="flex:1; font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(n === 'unbekannt' ? 'ohne Namen' : zustaendigKurz(n)) + '</span>';
+      html += '<span style="width:92px; text-align:right;"><b>' + a + '</b> Ger.' + pf + '<br><span class="meta">' + ta + ' Tagesber.</span></span>';
+      html += '<span style="width:70px; text-align:right; color:var(--muted);">' + b + ' Ger.<br><span class="meta">' + tv + ' Tagesber.</span></span></div>';
+    });
+  }
+  html += '</div>';
+
+  // 4) Maengel-Statistik (12 Monate)
+  html += '<div class="section-title" style="margin-top:16px;">&#128295; Mängel (12 Monate)</div><div class="card">';
+  var seitM = jetzt.getTime() - 365 * tag;
+  var mOffen = 0, mBeh = 0, mAbg = 0, proObj = {}, proKat = {}, proText = {};
+  var letzteProGeraet = {};
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || p.ergebnis !== 'Reparatur nötig') return;
+    if(new Date(p.erledigtAm || p.datum).getTime() < seitM) return;
+    if(p.behobenAm) mBeh++; else if(p.abgelegtAm) mAbg++; else mOffen++;
+    var g = geraetById(p.geraetId);
+    if(g){
+      proObj[g.kundeId] = (proObj[g.kundeId] || 0) + 1;
+      var kt = String(g.kategorie || 'Feuerlöscher');
+      proKat[kt] = (proKat[kt] || 0) + 1;
+    }
+    var t = String(p.bemerkung || '').trim().replace(/\s+/g, ' ');
+    if(t){ var key = t.toLowerCase().replace(/[.,;!]+$/, ''); if(!proText[key]) proText[key] = { t: t, n: 0 }; proText[key].n++; }
+  });
+  var mGes = mOffen + mBeh + mAbg;
+  if(!mGes) html += '<div class="meta">In den letzten 12 Monaten keine Mängel eingetragen.</div>';
+  else {
+    html += '<div class="statrow" style="margin-bottom:6px;"><div class="stat"><div class="n">' + mGes + '</div><div class="l">Mängel</div></div><div class="stat"><div class="n" style="color:var(--ok);">' + mBeh + '</div><div class="l">behoben</div></div><div class="stat"><div class="n" style="color:#b36b00;">' + mOffen + '</div><div class="l">offen</div></div><div class="stat"><div class="n" style="color:#6b6258;">' + mAbg + '</div><div class="l">abgelegt</div></div></div>';
+    if(mOffen + mAbg) html += '<div style="padding:8px 10px; border-radius:8px; background:#fff4e5; font-size:13.5px; margin-bottom:8px;">&#128161; <b>' + (mOffen + mAbg) + ' Mängel</b> sind noch nicht behoben &ndash; mögliche <b>Reparaturaufträge</b>. Angebot anbieten?</div>';
+    var top = function(obj, max){ return Object.keys(obj).sort(function(a, b){ return obj[b] - obj[a]; }).slice(0, max); };
+    html += '<div style="font-weight:700; margin-top:6px;">Nach Geräteart</div>';
+    var kMax = 0; Object.keys(proKat).forEach(function(k){ if(proKat[k] > kMax) kMax = proKat[k]; });
+    top(proKat, 6).forEach(function(k){ html += '<div style="margin-top:5px;"><div style="display:flex; justify-content:space-between;"><span>' + escapeHtml(k) + '</span><b>' + proKat[k] + '</b></div>' + awBalken(Math.round(proKat[k] * 100 / kMax), '#c98a1c') + '</div>'; });
+    html += '<div style="font-weight:700; margin-top:12px;">Objekte mit den meisten Mängeln</div>';
+    top(proObj, 5).forEach(function(id){ var k = kundeById(id); html += '<div class="awKunde" data-kid="' + escapeHtml(id) + '" style="display:flex; justify-content:space-between; gap:8px; margin-top:5px; cursor:pointer;"><span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-decoration:underline;">' + escapeHtml(k ? kundeAnzeigeName(k) + (k.objekt ? ' · ' + objektKurz(k) : '') : '?') + '</span><b>' + proObj[id] + '</b></div>'; });
+    var tops = Object.keys(proText).map(function(k){ return proText[k]; }).filter(function(x){ return x.n > 1; }).sort(function(a, b){ return b.n - a.n; }).slice(0, 6);
+    if(tops.length){
+      html += '<div style="font-weight:700; margin-top:12px;">Häufigste Mängel</div>';
+      tops.forEach(function(x){ html += '<div style="display:flex; justify-content:space-between; gap:8px; margin-top:5px;"><span style="min-width:0;">' + escapeHtml(x.t) + '</span><b>' + x.n + '&times;</b></div>'; });
+    }
+  }
+  html += '</div>';
+  return html;
+}
 function statistikKundenHtml(){
   var zeit = state.statKundenZeit || 'jahr';
   var jahr = new Date().getFullYear();
@@ -24019,6 +24310,7 @@ function bindDynamic(){
   document.querySelectorAll('.dashMangelAblegen').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelAblegenModal(b.getAttribute('data-gid')); }; });
   var dAbg = document.getElementById('dashAbgelegtBtn'); if(dAbg) dAbg.onclick = abgelegteMaengelModal;
   var mvB = document.getElementById('monatsVergleichBtn'); if(mvB) mvB.onclick = monatsVergleichModal;
+  var dbG = document.getElementById('dashBesuchGehen'); if(dbG) dbG.onclick = function(){ var bl0 = besuchLaufend(); if(bl0) besuchBeenden(bl0, function(){ render(); }); };
   document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
   var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
@@ -24112,7 +24404,7 @@ function bindDynamic(){
         state.statKundenZeit = b.getAttribute('data-statkundenzeit');
         state.statMonatJahr = null; state.statMonatAuf = -1;
       } else if(b.hasAttribute('data-statsubtab')){
-        state.statSubTab = b.getAttribute('data-statsubtab');
+        state.statSubTab = b.getAttribute('data-statsubtab'); state.awZeitAlle = false;
       } else {
         state.pruefungFilter = b.getAttribute('data-filter');
       }
@@ -24120,6 +24412,8 @@ function bindDynamic(){
     };
   });
 
+  var awZA = document.getElementById('awZeitAlle'); if(awZA) awZA.onclick = function(){ state.awZeitAlle = true; render(); };
+  document.querySelectorAll('.awKunde').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   var statVonInput = document.getElementById('statVonInput');
   if(statVonInput) statVonInput.onchange = function(){ state.statVon = statVonInput.value; render(); };
   var statBisInput = document.getElementById('statBisInput');
@@ -24376,6 +24670,7 @@ function bindDynamic(){
     };
   });
   if(document.getElementById('kdMaengelberichtBtn')) document.getElementById('kdMaengelberichtBtn').onclick = function(){ maengelberichtVorbereiten(state.activeKundeId); };
+  if(document.getElementById('kdBesuchBtn')) document.getElementById('kdBesuchBtn').onclick = function(){ var l0 = besuchLaufend(); if(l0 && l0.kundeId === state.activeKundeId) besuchBeenden(l0, function(){ render(); }); else besuchStarten(state.activeKundeId, function(){ render(); }); };
   document.querySelectorAll('.mangelBehobenBtn').forEach(function(b){
     b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelBehobenModal(b.getAttribute('data-gid')); };
   });
