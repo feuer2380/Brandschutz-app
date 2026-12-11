@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 00:20';
-var APP_VERSION_TEXT = '12.12. 00:20';
+var APP_VERSION = '2026-12-12 00:30';
+var APP_VERSION_TEXT = '12.12. 00:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2781,6 +2781,60 @@ function dashOrtUmschalter(){
   var o = !!state.dashNachOrt;
   return '<div style="display:flex; gap:6px; margin:8px 0;"><button type="button" class="dashOrtBtn" data-ort="0" style="flex:1; border:none; border-radius:8px; padding:7px; font-size:13px; font-weight:700; ' + (!o ? 'background:#f5efe6; color:#3b2f26;' : 'background:rgba(255,255,255,.12); color:#e8dccb;') + '">nach Datum</button><button type="button" class="dashOrtBtn" data-ort="1" style="flex:1; border:none; border-radius:8px; padding:7px; font-size:13px; font-weight:700; ' + (o ? 'background:#f5efe6; color:#3b2f26;' : 'background:rgba(255,255,255,.12); color:#e8dccb;') + '">&#128205; nach Ort</button></div>';
 }
+// Monatsvergleich: gepruefte Geraete je Monat (ohne ausgeschieden)
+function pruefZahlenJeMonat(){
+  var z = {};
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || !p.erledigtAm) return;
+    if(/aussch|ausgesch/i.test(String(p.ergebnis || ''))) return;
+    var d = new Date(p.erledigtAm); if(isNaN(d)) return;
+    var k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+    z[k] = (z[k] || 0) + 1;
+  });
+  return z;
+}
+function monatKey(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+var MON_KURZ = ['Jän.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'];
+var MON_LANG = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+function monatsVergleichZeile(){
+  var z = pruefZahlenJeMonat();
+  var j = new Date();
+  var vm = new Date(j.getFullYear(), j.getMonth() - 1, 1);
+  var vj = new Date(j.getFullYear() - 1, j.getMonth(), 1);
+  var nJ = z[monatKey(j)] || 0, nVm = z[monatKey(vm)] || 0, nVj = z[monatKey(vj)];
+  var pfeil = function(a, b){ return a > b ? '<span style="color:#9ccc65;">&#9650;</span>' : (a < b ? '<span style="color:#ff8a65;">&#9660;</span>' : ''); };
+  var h = '<div id="monatsVergleichBtn" style="cursor:pointer; background:rgba(255,255,255,.08); border-radius:10px; padding:6px 10px; margin:-4px 0 10px; color:#f5efe6; font-size:12.5px; display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline;">';
+  h += '<span>&#128200; <b style="font-size:15px;">' + MON_LANG[j.getMonth()] + ': ' + nJ + '</b> geprüft</span>';
+  h += '<span style="opacity:.85;">' + MON_KURZ[vm.getMonth()] + ' ' + nVm + ' ' + pfeil(nJ, nVm) + '</span>';
+  h += '<span style="opacity:.85;">Vorjahr ' + (nVj ? nVj + ' ' + pfeil(nJ, nVj) : '<i>noch keine Daten</i>') + '</span>';
+  h += '<span style="margin-left:auto; opacity:.7;">&rsaquo;</span></div>';
+  return h;
+}
+function monatsVergleichModal(){
+  var z = pruefZahlenJeMonat();
+  var j = new Date(), zeilen = [], max = 1;
+  for(var i = 0; i < 12; i++){
+    var d = new Date(j.getFullYear(), j.getMonth() - i, 1);
+    var n = z[monatKey(d)] || 0;
+    var vj = z[monatKey(new Date(d.getFullYear() - 1, d.getMonth(), 1))];
+    zeilen.push({ d: d, n: n, vj: vj });
+    if(n > max) max = n; if(vj > max) max = vj;
+  }
+  var h = '<div class="modal-head"><h3>&#128200; Geprüfte Geräte pro Monat</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Grün = dieses Jahr, grau = gleicher Monat im Vorjahr. Ausgeschiedene Geräte zählen nicht.</div>';
+  zeilen.forEach(function(r){
+    h += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:7px;">';
+    h += '<div style="width:62px; font-size:13px; font-weight:700;">' + MON_KURZ[r.d.getMonth()] + ' ' + String(r.d.getFullYear()).slice(-2) + '</div>';
+    h += '<div style="flex:1;">';
+    h += '<div style="display:flex; align-items:center; gap:6px;"><div style="height:12px; border-radius:3px; background:#2f7a4f; width:' + Math.max(r.n ? 2 : 0, Math.round(r.n * 100 / max)) + '%;"></div><span style="font-size:13px; font-weight:700;">' + r.n + '</span></div>';
+    if(r.vj) h += '<div style="display:flex; align-items:center; gap:6px; margin-top:2px;"><div style="height:7px; border-radius:3px; background:#b8afa4; width:' + Math.round(r.vj * 100 / max) + '%;"></div><span class="meta" style="font-size:11px;">' + r.vj + '</span></div>';
+    h += '</div></div>';
+  });
+  var hatVj = zeilen.some(function(r){ return r.vj; });
+  if(!hatVj) h += '<div class="meta" style="margin-top:8px;">Vorjahreszahlen gibt es erst, wenn das Programm ein Jahr lang verwendet wird.</div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+}
 function renderDashboard(){
   var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p); });
   var jetztFuerMonatslaenge = new Date();
@@ -2844,6 +2898,7 @@ function renderDashboard(){
   html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800;">' + geraeteSichtbar.length + '</span> <span style="font-size:12px; opacity:.8;">Geräte</span></div>';
   html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800; color:' + (ueberfaelligGeraete.length ? '#ff8a65' : '#9ccc65') + ';">' + ueberfaelligGeraete.length + '</span> <span style="font-size:12px; opacity:.8;">überfällig</span></div>';
   html += '</div>';
+  if(istVollsicht()){ try{ html += monatsVergleichZeile(); }catch(eMV){} }
   var stdB = new Date().getHours();
   var gruss = stdB < 11 ? 'Guten Morgen' : (stdB < 18 ? 'Hallo' : 'Guten Abend');
   var werB = state.rolle === 'chef' ? 'Chef' : String(state.mitarbeiterName || '').split(' ').slice(-1)[0];
@@ -23961,6 +24016,7 @@ function bindDynamic(){
   document.querySelectorAll('.dashMangelBehoben').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelBehobenModal(b.getAttribute('data-gid')); }; });
   document.querySelectorAll('.dashMangelAblegen').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelAblegenModal(b.getAttribute('data-gid')); }; });
   var dAbg = document.getElementById('dashAbgelegtBtn'); if(dAbg) dAbg.onclick = abgelegteMaengelModal;
+  var mvB = document.getElementById('monatsVergleichBtn'); if(mvB) mvB.onclick = monatsVergleichModal;
   document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
   var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
