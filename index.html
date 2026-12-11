@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 17:15';
-var APP_VERSION_TEXT = '11.12. 17:15';
+var APP_VERSION = '2026-12-11 17:45';
+var APP_VERSION_TEXT = '11.12. 17:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3058,6 +3058,7 @@ function renderDashboard(){
     return innerHtml;
   }
 
+  html += '<div id="dAnk_pruefkopf" class="dAnk"></div>';
   html += '<div class="section-title titelBalken" style="margin-top:20px; display:block; padding:11px 14px; border-radius:10px; font-size:15px; font-weight:800; letter-spacing:.3px; text-transform:none; text-shadow:none !important; -webkit-font-smoothing:antialiased; box-shadow:0 2px 8px rgba(0,0,0,.4); background:#e8541f; color:#fff;">&#128295; Pr\u00fcfungen aus den Ger\u00e4ten (automatisch)</div>';
   var ueberfaelligPruefungen = offen.filter(function(p){ return daysUntil(p.datum) < 0; });
   html += '<div id="dAnk_ueber" class="dAnk"></div>';
@@ -3188,32 +3189,41 @@ function renderDashboard(){
   }
   html += '</details>';
 
-  // ---- Schnellzugriff-Kacheln oben: ein Tipp springt zum Bereich ----
-  var kach = [];
-  var kachel = function(ziel, symbol, titel, anz, farbe, aktion){ kach.push({ z: ziel, s: symbol, t: titel, n: anz, f: farbe, a: aktion || '' }); };
-  if(offeneAuf > 0) kachel('', '&#9745;', 'Aufgaben', offeneAuf, '#1d5fa8', 'aufgaben');
-  if(istVollsicht()) kachel('heute', '&#10003;', (tagOffset === 0 ? 'Heute' : tagTitel) + ' erledigt', erledigtTag.length, '#2f7a4f');
-  if(istVollsicht() && erledigtTag.length) kachel('', '&#128196;', 'Tagesbericht drucken', '', '#2f7a4f', 'tbdruck');
-  kachel('ueber', '&#9888;', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12');
-  kachel('monat', '&#128197;', monatNamen[jetzt.getMonth()], diesenMonat.length, '#b26a00');
-  kachel('naechst', '&#128198;', monatNamen[naechsterMonatIndex], bald.length, '#1d5fa8');
-  if(dashZ.termine) kachel('termine', '&#128467;', 'Termine 7 Tage', dashZ.termine, '#1565c0');
-  if(dashZ.geplant) kachel('geplant', '&#128337;', 'Heute/morgen geplant', dashZ.geplant, '#5d4037');
-  if(dashZ.maengel) kachel('maengel', '&#128295;', 'Offene Mängel', dashZ.maengel, '#8a5a00');
-  if(dashZ.lager) kachel('lager', '&#128230;', 'Lager niedrig', dashZ.lager, '#c23f12');
-  kachel('innen', '&#128260;', 'Innenrevisionen', '', '#555');
-  if(istVollsicht()){ kachel('', '&#128424;', 'Bald fällig drucken', '', '#555', 'baldDruck'); kachel('', '&#9993;', 'Kunden erinnern', '', '#555', 'erinnern'); }
-  var kh = '<div class="dashKacheln" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:12px 0 4px;">';
-  kach.forEach(function(x){
-    kh += '<button type="button" class="dashKachel" data-ziel="' + x.z + '" data-aktion="' + x.a + '" style="background:#fff; border:1px solid #e6dccd; border-top:4px solid ' + x.f + '; border-radius:10px; padding:9px 6px; text-align:center; min-height:74px; cursor:pointer;">';
-    kh += '<div style="font-size:18px; line-height:1;">' + x.s + '</div>';
-    if(x.n !== '') kh += '<div style="font-size:20px; font-weight:800; color:' + x.f + '; line-height:1.15; margin-top:3px;">' + x.n + '</div>';
-    kh += '<div style="font-size:12px; font-weight:600; color:#3b2f26; line-height:1.2; margin-top:2px;">' + x.t + '</div>';
-    kh += '</button>';
+  // ---- Reiter oben: es wird immer nur EIN Bereich gezeigt ----
+  var reiter = [];
+  var rt = function(id, titel, anz, farbe, sek){ reiter.push({ id: id, t: titel, n: anz, f: farbe, sek: sek }); };
+  if(istVollsicht()) rt('heute', (tagOffset === 0 ? 'Heute' : tagTitel), erledigtTag.length, '#2f7a4f', ['heute', 'geplant']);
+  rt('ueber', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12', ['pruefkopf', 'ueber']);
+  rt('monat', monatNamen[jetzt.getMonth()].substring(0, 3), diesenMonat.length, '#b26a00', ['pruefkopf', 'monat']);
+  rt('naechst', monatNamen[naechsterMonatIndex].substring(0, 3), bald.length, '#1d5fa8', ['pruefkopf', 'naechst']);
+  if(dashZ.termine) rt('termine', 'Termine', dashZ.termine, '#1565c0', ['termine']);
+  if(dashZ.maengel) rt('maengel', 'Mängel', dashZ.maengel, '#8a5a00', ['maengel']);
+  if(dashZ.lager) rt('lager', 'Lager', dashZ.lager, '#c23f12', ['lager']);
+  rt('innen', 'Innenrevision', '', '#555', ['innen']);
+  rt('alles', 'Alles', '', '#555', null);
+  var aktR = state.dashReiter;
+  if(!reiter.some(function(r){ return r.id === aktR; })) aktR = reiter[0].id;
+  var aktObj = reiter.filter(function(r){ return r.id === aktR; })[0];
+  var leiste = '<div class="dashReiter" style="position:sticky; top:0; z-index:20; display:flex; gap:6px; overflow-x:auto; -webkit-overflow-scrolling:touch; padding:8px 2px; margin:10px -2px 6px; background:rgba(26,20,16,.92); border-radius:12px;">';
+  reiter.forEach(function(r){
+    var an = r.id === aktR;
+    leiste += '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="flex:0 0 auto; border:none; border-radius:20px; padding:8px 13px; font-weight:700; font-size:14px; white-space:nowrap; cursor:pointer; ' + (an ? 'background:' + r.f + '; color:#fff;' : 'background:#f5efe6; color:#3b2f26;') + '">' + escapeHtml(r.t) + (r.n !== '' ? ' <span style="display:inline-block; min-width:20px; padding:1px 6px; border-radius:10px; font-size:12px; ' + (an ? 'background:rgba(255,255,255,.25);' : 'background:' + r.f + '; color:#fff;') + '">' + r.n + '</span>' : '') + '</button>';
   });
-  kh += '</div>';
-  html = html.replace('%%DASHKACHELN%%', kh);
-  html += '<button type="button" id="dashNachOben" style="position:fixed; left:14px; bottom:96px; z-index:50; background:#1a1410; color:#fff; border:none; border-radius:22px; padding:10px 14px; font-weight:700; font-size:14px; box-shadow:0 2px 8px rgba(0,0,0,.35); display:none;">&#9650; Übersicht</button>';
+  if(istVollsicht()){
+    leiste += '<button type="button" class="dashReiterAkt" data-aktion="baldDruck" style="flex:0 0 auto; border:1px dashed #bbb; border-radius:20px; padding:8px 12px; font-size:13px; background:transparent; color:#f5efe6; white-space:nowrap;">&#128424; Bald fällig</button>';
+    leiste += '<button type="button" class="dashReiterAkt" data-aktion="erinnern" style="flex:0 0 auto; border:1px dashed #bbb; border-radius:20px; padding:8px 12px; font-size:13px; background:transparent; color:#f5efe6; white-space:nowrap;">&#9993; Erinnern</button>';
+  }
+  leiste += '</div>';
+  // Abschnitte bilden: jede Marke beginnt einen neuen Abschnitt
+  html = html.replace('%%DASHKACHELN%%', leiste + '<div class="dSek" data-sek="kopf">');
+  html = html.replace(/<div id="dAnk_([a-z]+)" class="dAnk"><\/div>/g, function(m, id){ return '</div><div class="dSek" data-sek="' + id + '">'; });
+  html += '</div>';
+  // nicht passende Abschnitte ausblenden
+  if(aktObj.sek){
+    var zeigen = { kopf: false };
+    aktObj.sek.forEach(function(x){ zeigen[x] = true; });
+    html = html.replace(/<div class="dSek" data-sek="([a-z]+)">/g, function(m, id){ return zeigen[id] ? m : '<div class="dSek" data-sek="' + id + '" style="display:none;">'; });
+  }
 
   return html;
 }
@@ -23046,27 +23056,13 @@ function bindDynamic(){
   var logoutBtn = document.getElementById('logoutBtn');
   var agBox = document.getElementById('alleGeraeteBox');
   if(agBox) agBox.addEventListener('toggle', function(){ state.alleGeraeteBoxOffen = agBox.open; });
-  document.querySelectorAll('.dashKachel').forEach(function(b){
-    b.onclick = function(){
-      var akt = b.getAttribute('data-aktion');
-      if(akt === 'aufgaben'){ var ab = document.getElementById('aufgabenBannerBtn'); if(ab) ab.click(); return; }
-      if(akt === 'baldDruck'){ var bd = document.getElementById('baldFaelligDruckBtn'); if(bd) bd.click(); return; }
-      if(akt === 'erinnern'){ var er = document.getElementById('pruefErinnernBtn'); if(er) er.click(); return; }
-      if(akt === 'tbdruck'){ var tb = document.getElementById('dashTagDruckBtn'); if(tb) tb.click(); return; }
-      var el = document.getElementById('dAnk_' + b.getAttribute('data-ziel'));
-      if(!el){ toast('Dieser Bereich ist gerade leer'); return; }
-      try{ el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(e){ el.scrollIntoView(); }
-      var no = document.getElementById('dashNachOben'); if(no) no.style.display = 'block';
-    };
+  document.querySelectorAll('.dashReiterBtn').forEach(function(b){
+    b.onclick = function(){ state.dashReiter = b.getAttribute('data-reiter'); render(); try{ var lr = document.querySelector('.dashReiter'); if(lr) lr.scrollIntoView({ block: 'start' }); }catch(e){} };
   });
-  var dno = document.getElementById('dashNachOben');
-  if(dno){
-    dno.onclick = function(){ var kk = document.querySelector('.dashKacheln'); if(kk){ try{ kk.scrollIntoView({ behavior: 'smooth', block: 'center' }); }catch(e){ kk.scrollIntoView(); } } dno.style.display = 'none'; };
-    var dnoPruef = function(){ var kk = document.querySelector('.dashKacheln'); if(!kk || !document.getElementById('dashNachOben')) return; var r = kk.getBoundingClientRect(); dno.style.display = (r.bottom < 0) ? 'block' : 'none'; };
-    try{ window.removeEventListener('scroll', window.__dnoScroll, true); }catch(eR){}
-    window.__dnoScroll = dnoPruef;
-    window.addEventListener('scroll', dnoPruef, true);
-  }
+  document.querySelectorAll('.dashReiterAkt').forEach(function(b){
+    b.onclick = function(){ var id = b.getAttribute('data-aktion') === 'baldDruck' ? 'baldFaelligDruckBtn' : 'pruefErinnernBtn'; var x = document.getElementById(id); if(x) x.click(); };
+  });
+  try{ var akB = document.querySelector('.dashReiterBtn[style*="color:#fff"]'); if(akB && akB.scrollIntoView) akB.parentNode.scrollLeft = akB.offsetLeft - 40; }catch(eSL){}
   document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
   var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
