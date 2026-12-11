@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 17:45';
-var APP_VERSION_TEXT = '11.12. 17:45';
+var APP_VERSION = '2026-12-11 18:15';
+var APP_VERSION_TEXT = '11.12. 18:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2747,22 +2747,17 @@ function renderDashboard(){
   }
 
   var html = '';
+  html += '<div style="display:flex; justify-content:space-around; align-items:baseline; background:rgba(255,255,255,.08); border-radius:10px; padding:8px 6px; margin-bottom:10px; color:#f5efe6;">';
+  html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800;">' + kundenSichtbar.length + '</span> <span style="font-size:12px; opacity:.8;">Kunden</span></div>';
+  html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800;">' + geraeteSichtbar.length + '</span> <span style="font-size:12px; opacity:.8;">Geräte</span></div>';
+  html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800; color:' + (ueberfaelligGeraete.length ? '#ff8a65' : '#9ccc65') + ';">' + ueberfaelligGeraete.length + '</span> <span style="font-size:12px; opacity:.8;">überfällig</span></div>';
+  html += '</div>';
   html += '<div class="row" style="margin-bottom:8px;"><span class="meta">Angemeldet als: ' + (state.rolle === 'chef' ? 'Chef' : escapeHtml(state.mitarbeiterName || 'Mitarbeiter')) + '</span><button class="btn small secondary" id="logoutBtn">Abmelden</button></div>';
   var offeneAuf = aufgabenOffenFuerMich();
   if(offeneAuf > 0){
     html += '<button type="button" id="aufgabenBannerBtn" style="width:100%; text-align:left; background:#1d5fa8; color:#fff; border:none; border-radius:10px; padding:14px 16px; margin-bottom:12px; font-size:15px; font-weight:700;">&#9745; ' + offeneAuf + ' offene Aufgabe' + (offeneAuf === 1 ? '' : 'n') + ' &ndash; ansehen</button>';
   }
-  if(ueberfaelligGeraete.length > 0){
-    html += '<button type="button" id="ueberfaelligBannerBtn" style="width:100%; text-align:left; background:#c23f12; color:#fff; border:none; border-radius:10px; padding:14px 16px; margin-bottom:12px; font-size:15px; font-weight:700; display:flex; align-items:center; gap:10px;">';
-    html += '<span style="font-size:22px;">&#9888;</span>';
-    html += '<span>' + ueberfaelligGeraete.length + ' Gerät' + (ueberfaelligGeraete.length === 1 ? '' : 'e') + ' überfällig &ndash; jetzt prüfen</span>';
-    html += '</button>';
-  }
-  html += '<div class="statrow">';
-  html += '<div class="stat"><div class="n">' + kundenSichtbar.length + '</div><div class="l">Kunden</div></div>';
-  html += '<div class="stat"><div class="n">' + geraeteSichtbar.length + '</div><div class="l">Geräte</div></div>';
-  html += '<div class="stat"><div class="n" style="color:' + (ueberfaelligGeraete.length ? '#c23f12' : '#2f7a4f') + '">' + ueberfaelligGeraete.length + '</div><div class="l">Überfällig</div></div>';
-  html += '</div>';
+  // (Ueberfaellig steht jetzt als Kachel oben)
   html += '%%DASHKACHELN%%';
   var dashZ = {};
   if(istVollsicht()) html += '<button class="btn block secondary" id="baldFaelligDruckBtn" style="margin-top:12px; display:none;">Bald fällig drucken (für unterwegs)</button>';
@@ -3192,28 +3187,37 @@ function renderDashboard(){
   // ---- Reiter oben: es wird immer nur EIN Bereich gezeigt ----
   var reiter = [];
   var rt = function(id, titel, anz, farbe, sek){ reiter.push({ id: id, t: titel, n: anz, f: farbe, sek: sek }); };
-  if(istVollsicht()) rt('heute', (tagOffset === 0 ? 'Heute' : tagTitel), erledigtTag.length, '#2f7a4f', ['heute', 'geplant']);
+  if(istVollsicht()) rt('heute', (tagOffset === 0 ? 'Heute erledigt' : tagTitel), erledigtTag.length, '#2f7a4f', ['heute', 'geplant']);
   rt('ueber', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12', ['pruefkopf', 'ueber']);
-  rt('monat', monatNamen[jetzt.getMonth()].substring(0, 3), diesenMonat.length, '#b26a00', ['pruefkopf', 'monat']);
-  rt('naechst', monatNamen[naechsterMonatIndex].substring(0, 3), bald.length, '#1d5fa8', ['pruefkopf', 'naechst']);
+  rt('monat', monatNamen[jetzt.getMonth()], diesenMonat.length, '#b26a00', ['pruefkopf', 'monat']);
+  rt('naechst', monatNamen[naechsterMonatIndex], bald.length, '#1d5fa8', ['pruefkopf', 'naechst']);
   if(dashZ.termine) rt('termine', 'Termine', dashZ.termine, '#1565c0', ['termine']);
   if(dashZ.maengel) rt('maengel', 'Mängel', dashZ.maengel, '#8a5a00', ['maengel']);
   if(dashZ.lager) rt('lager', 'Lager', dashZ.lager, '#c23f12', ['lager']);
   rt('innen', 'Innenrevision', '', '#555', ['innen']);
-  rt('alles', 'Alles', '', '#555', null);
+  rt('alles', 'Alles anzeigen', '', '#555', null);
   var aktR = state.dashReiter;
   if(!reiter.some(function(r){ return r.id === aktR; })) aktR = reiter[0].id;
   var aktObj = reiter.filter(function(r){ return r.id === aktR; })[0];
-  var leiste = '<div class="dashReiter" style="position:sticky; top:0; z-index:20; display:flex; gap:6px; overflow-x:auto; -webkit-overflow-scrolling:touch; padding:8px 2px; margin:10px -2px 6px; background:rgba(26,20,16,.92); border-radius:12px;">';
+  var haupt = ['heute', 'ueber', 'monat', 'naechst', 'termine', 'maengel'];
+  var leiste = '<div class="dashReiter" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin:4px 0 6px;">';
   reiter.forEach(function(r){
+    if(haupt.indexOf(r.id) < 0) return;
     var an = r.id === aktR;
-    leiste += '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="flex:0 0 auto; border:none; border-radius:20px; padding:8px 13px; font-weight:700; font-size:14px; white-space:nowrap; cursor:pointer; ' + (an ? 'background:' + r.f + '; color:#fff;' : 'background:#f5efe6; color:#3b2f26;') + '">' + escapeHtml(r.t) + (r.n !== '' ? ' <span style="display:inline-block; min-width:20px; padding:1px 6px; border-radius:10px; font-size:12px; ' + (an ? 'background:rgba(255,255,255,.25);' : 'background:' + r.f + '; color:#fff;') + '">' + r.n + '</span>' : '') + '</button>';
+    leiste += '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:flex; align-items:center; justify-content:space-between; gap:4px; border:none; border-left:5px solid ' + r.f + '; border-radius:8px; padding:9px 10px; cursor:pointer; ' + (an ? 'background:' + r.f + '; color:#fff;' : 'background:#fbf8f3; color:#3b2f26;') + '">';
+    leiste += '<span style="font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(r.t) + '</span>';
+    leiste += '<span style="font-size:18px; font-weight:800; ' + (an ? '' : 'color:' + r.f + ';') + '">' + (r.n === '' ? '' : r.n) + '</span>';
+    leiste += '</button>';
   });
-  if(istVollsicht()){
-    leiste += '<button type="button" class="dashReiterAkt" data-aktion="baldDruck" style="flex:0 0 auto; border:1px dashed #bbb; border-radius:20px; padding:8px 12px; font-size:13px; background:transparent; color:#f5efe6; white-space:nowrap;">&#128424; Bald fällig</button>';
-    leiste += '<button type="button" class="dashReiterAkt" data-aktion="erinnern" style="flex:0 0 auto; border:1px dashed #bbb; border-radius:20px; padding:8px 12px; font-size:13px; background:transparent; color:#f5efe6; white-space:nowrap;">&#9993; Erinnern</button>';
-  }
   leiste += '</div>';
+  // kleine Zeile fuer den Rest
+  var klein = [];
+  reiter.forEach(function(r){ if(haupt.indexOf(r.id) < 0) klein.push('<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="background:none; border:none; padding:4px 2px; font-size:13px; cursor:pointer; color:' + (r.id === aktR ? '#ffb74d; font-weight:800; text-decoration:underline' : '#e8dccb') + ';">' + escapeHtml(r.t) + (r.n !== '' ? ' (' + r.n + ')' : '') + '</button>'); });
+  if(istVollsicht()){
+    klein.push('<button type="button" class="dashReiterAkt" data-aktion="baldDruck" style="background:none; border:none; padding:4px 2px; font-size:13px; color:#e8dccb; cursor:pointer;">&#128424; Bald fällig</button>');
+    klein.push('<button type="button" class="dashReiterAkt" data-aktion="erinnern" style="background:none; border:none; padding:4px 2px; font-size:13px; color:#e8dccb; cursor:pointer;">&#9993; Erinnern</button>');
+  }
+  leiste += '<div style="display:flex; flex-wrap:wrap; gap:2px 12px; margin:0 2px 8px;">' + klein.join('') + '</div>';
   // Abschnitte bilden: jede Marke beginnt einen neuen Abschnitt
   html = html.replace('%%DASHKACHELN%%', leiste + '<div class="dSek" data-sek="kopf">');
   html = html.replace(/<div id="dAnk_([a-z]+)" class="dAnk"><\/div>/g, function(m, id){ return '</div><div class="dSek" data-sek="' + id + '">'; });
@@ -23057,12 +23061,11 @@ function bindDynamic(){
   var agBox = document.getElementById('alleGeraeteBox');
   if(agBox) agBox.addEventListener('toggle', function(){ state.alleGeraeteBoxOffen = agBox.open; });
   document.querySelectorAll('.dashReiterBtn').forEach(function(b){
-    b.onclick = function(){ state.dashReiter = b.getAttribute('data-reiter'); render(); try{ var lr = document.querySelector('.dashReiter'); if(lr) lr.scrollIntoView({ block: 'start' }); }catch(e){} };
+    b.onclick = function(){ state.dashReiter = b.getAttribute('data-reiter'); render(); };
   });
   document.querySelectorAll('.dashReiterAkt').forEach(function(b){
     b.onclick = function(){ var id = b.getAttribute('data-aktion') === 'baldDruck' ? 'baldFaelligDruckBtn' : 'pruefErinnernBtn'; var x = document.getElementById(id); if(x) x.click(); };
   });
-  try{ var akB = document.querySelector('.dashReiterBtn[style*="color:#fff"]'); if(akB && akB.scrollIntoView) akB.parentNode.scrollLeft = akB.offsetLeft - 40; }catch(eSL){}
   document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
   var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
