@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 00:10';
-var APP_VERSION_TEXT = '12.12. 00:10';
+var APP_VERSION = '2026-12-12 00:20';
+var APP_VERSION_TEXT = '12.12. 00:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -20756,6 +20756,7 @@ function tagesberichtVorgabe(kundeId){
 
 // Tagesbericht mit mehreren Objekten: je Objekt eine Zeile (besucht / was gemacht / Befund), vorbefuellt aus den Pruefungen des Tages
 // Material aus dem gespeicherten Lieferschein (Pruefbericht) dieses Objekts an diesem Tag
+var TB_ANLAGEN_PLAKETTE_KAT = ['Brandschutztüren', 'Notbeleuchtung', 'RWA-Anlage'];
 function tbLieferscheinMaterial(kundeId, datum){
   var summe = {}, reihe = [];
   var m = { push: function(t){ var mm = String(t).match(/^([\d,.]+)\u00d7 (.*)$/); if(!mm){ if(reihe.indexOf(t) < 0){ reihe.push(t); summe[t] = null; } return; } var a = parseFloat(mm[1].replace(',', '.')), b = mm[2]; if(summe[b] === undefined){ summe[b] = 0; reihe.push(b); } summe[b] += a; } };
@@ -20815,6 +20816,17 @@ function tbLieferscheinMaterial(kundeId, datum){
     if(vs.co2dichtung) m.push(vs.co2dichtung + '\u00d7 CO2-Dichtung');
     if(vs.manometer) m.push(vs.manometer + '\u00d7 Manometer-Dichtung');
   }
+  // eigene Pruefplaketten fuer Brandschutztueren, Notbeleuchtung, RWA (nicht die Loescher-Plaketten)
+  var anlGes = {};
+  (state.pruefungen || []).forEach(function(p){
+    if(p.kundeId !== kundeId || !p.erledigt || String(p.erledigtAm || p.datum || '').substring(0, 10) !== datum) return;
+    var g = geraetById(p.geraetId);
+    if(!g || g.ausgeschieden || TB_ANLAGEN_PLAKETTE_KAT.indexOf(String(g.kategorie || '').trim()) < 0) return;
+    if(!/^(In Ordnung|OK)$/i.test(String(p.ergebnis || 'In Ordnung'))) return;
+    anlGes[g.id] = 1;
+  });
+  var anlN = Object.keys(anlGes).length;
+  if(anlN) m.push(anlN + '\u00d7 Prüfplakette Anlagen');
   return reihe.map(function(b){ return summe[b] === null ? b : (summe[b] % 1 ? String(summe[b]).replace('.', ',') : summe[b]) + '\u00d7 ' + b; });
 }
 // Neukauf / ausgeschieden an diesem Tag
@@ -20880,7 +20892,7 @@ function tbMaterialVorschlag(ids, datum){
   });
   var rang = function(b){
     if(/^Neukauf /.test(b)) return 0;
-    var r = ['Prüfplakette', 'Ventilkappe', 'Ventilkappen', 'CO2-Dichtung', 'Manometer-Dichtung'].indexOf(b);
+    var r = ['Prüfplakette', 'Prüfplakette Anlagen', 'Ventilkappe', 'Ventilkappen', 'CO2-Dichtung', 'Manometer-Dichtung'].indexOf(b);
     return r < 0 ? 9 : 1 + r;
   };
   reihe.sort(function(x, y){ return (rang(x) - rang(y)) || x.localeCompare(y); });
@@ -20999,13 +21011,16 @@ function tbLagerArtikelFuer(bez){
     if(map[key] === '-') return { id: '-', fix: true };
     if((state.lagerartikel || []).some(function(a){ return a.id === map[key]; })) return { id: map[key], fix: true };
   }
-  var kern = key.replace(/^neukauf/, '');
-  var basis = kern.replace(/(en|n|s)$/, '');
+  var stamm = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'a').replace(/ö/g,'o').replace(/ü/g,'u').replace(/ß/g,'ss').split(/[^a-z0-9]+/).filter(function(w){ return w && w !== 'neukauf'; }).map(function(w){ return w.length > 4 ? w.replace(/(en|n|s|e)$/, '') : w; }).join(''); };
+  var basis = stamm(bez);
   var liste = state.lagerartikel || [];
-  var exakt = liste.filter(function(a){ var n = tbLagerNorm(a.name); return n === kern || n.replace(/(en|n|s)$/, '') === basis; });
+  var exakt = liste.filter(function(a){ return stamm(a.name) === basis; });
   if(exakt.length === 1) return { id: exakt[0].id, fix: false };
   if(basis.length >= 4){
-    var enth = liste.filter(function(a){ var n = tbLagerNorm(a.name); return n.indexOf(basis) > -1 || (n.length >= 4 && basis.indexOf(n) > -1); });
+    var enth = liste.filter(function(a){ var n = stamm(a.name); return n.indexOf(basis) > -1 || (n.length >= 4 && basis.indexOf(n) > -1); });
+    // Loescher-Plakette nie auf die Anlagen-Plakette legen (und umgekehrt)
+    var mitAnl = key.indexOf('anlage') > -1;
+    enth = enth.filter(function(a){ return (tbLagerNorm(a.name).indexOf('anlage') > -1) === mitAnl; });
     if(enth.length >= 1) return { id: enth[0].id, fix: false };
   }
   return { id: '', fix: false };
