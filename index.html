@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 01:55';
-var APP_VERSION_TEXT = '12.12. 01:55';
+var APP_VERSION = '2026-12-12 02:05';
+var APP_VERSION_TEXT = '12.12. 02:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -23358,6 +23358,24 @@ function besuchInhalt(b){
   return { ger: ger, beg: beg };
 }
 
+var awMaengelListe = {};
+function awKatModal(kat){
+  var l = (awMaengelListe[kat] || []).slice().sort(function(a, b){ var r = { offen: 0, abgelegt: 1, erledigt: 2 }; return (r[a.st] - r[b.st]) || String(b.p.erledigtAm).localeCompare(String(a.p.erledigtAm)); });
+  var farbe = { offen: '#b36b00', abgelegt: '#6b6258', erledigt: '#2f7a4f' };
+  var h = '<div class="modal-head"><h3>&#128295; Mängel: ' + escapeHtml(kat) + ' (' + l.length + ')</h3><button class="close" id="mClose">&times;</button></div>';
+  l.forEach(function(e){
+    var k = kundeById(e.g.kundeId);
+    h += '<div class="card awGer" data-gid="' + escapeHtml(e.g.id) + '" style="padding:9px 12px; margin-bottom:6px; cursor:pointer; border-left:5px solid ' + farbe[e.st] + ';">';
+    h += '<div style="display:flex; justify-content:space-between; gap:8px;"><b style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(k ? kundeAnzeigeName(k) : '?') + (k && k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + '</b><b style="color:' + farbe[e.st] + '; white-space:nowrap;">' + e.st + '</b></div>';
+    h += '<div class="meta">Nr. ' + geraeteNummerWert(e.g) + ' &middot; ' + escapeHtml(e.g.typ || '') + (e.g.standort ? ' &middot; ' + escapeHtml(e.g.standort) : '') + ' &middot; ' + fmtDate(e.p.erledigtAm || e.p.datum) + '</div>';
+    if(e.p.bemerkung) h += '<div style="font-size:13px;">' + escapeHtml(e.p.bemerkung) + '</div>';
+    if(e.grund) h += '<div class="meta" style="color:#2f7a4f;">&#10003; ' + escapeHtml(e.grund) + '</div>';
+    h += '</div>';
+  });
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.querySelectorAll('.awGer').forEach(function(c){ c.onclick = function(){ closeModal(); state.activeGeraetId = c.getAttribute('data-gid'); state.checkRueckkehrZuKunde = null; state.tab = 'geraetCheck'; render(); }; });
+}
 function auswertungHtml(){
   var html = '';
   var jetzt = new Date();
@@ -23509,6 +23527,7 @@ function auswertungHtml(){
   var mOffen = 0, mBeh = 0, mAbg = 0, proObj = {}, proKat = {}, proText = {};
   // je Geraet alle Pruefungen zeitlich sortiert, damit ein spaeteres "In Ordnung" den Mangel als erledigt zaehlt
   var proGer = {};
+  awMaengelListe = {};
   (state.pruefungen || []).forEach(function(p){
     if(!p.erledigt || !p.geraetId) return;
     (proGer[p.geraetId] = proGer[p.geraetId] || []).push(p);
@@ -23525,13 +23544,13 @@ function auswertungHtml(){
       for(var j = i + 1; j < l.length; j++){ if(l[j].ergebnis === 'Reparatur nötig') spaeterMangel = true; else spaeterOk = true; }
       if(spaeterMangel && !spaeterOk) continue;
       if(spaeterMangel && spaeterOk){ var nachOk = false; for(var j2 = i + 1; j2 < l.length; j2++){ if(l[j2].ergebnis !== 'Reparatur nötig'){ nachOk = true; break; } if(l[j2].ergebnis === 'Reparatur nötig') break; } if(!nachOk) continue; }
-      if(p.behobenAm || spaeterOk || (g && g.ausgeschieden)) mBeh++;
-      else if(p.abgelegtAm) mAbg++;
-      else mOffen++;
+      var st0 = (p.behobenAm || spaeterOk || (g && g.ausgeschieden)) ? 'erledigt' : (p.abgelegtAm ? 'abgelegt' : 'offen');
+      if(st0 === 'erledigt') mBeh++; else if(st0 === 'abgelegt') mAbg++; else mOffen++;
       if(g){
-        if(!p.behobenAm && !spaeterOk && !(g.ausgeschieden)) proObj[g.kundeId] = (proObj[g.kundeId] || 0) + 1;
+        if(st0 === 'offen') proObj[g.kundeId] = (proObj[g.kundeId] || 0) + 1;
         var kt = String(g.kategorie || 'Feuerlöscher');
         proKat[kt] = (proKat[kt] || 0) + 1;
+        (awMaengelListe[kt] = awMaengelListe[kt] || []).push({ g: g, p: p, st: st0, grund: p.behobenAm ? 'als behoben eingetragen' : (spaeterOk ? 'später in Ordnung geprüft' : (g.ausgeschieden ? 'Gerät ausgeschieden/getauscht' : '')) });
       }
       var t = String(p.bemerkung || '').trim().replace(/\s+/g, ' ');
       if(t){ var key = t.toLowerCase().replace(/[.,;!]+$/, ''); if(!proText[key]) proText[key] = { t: t, n: 0 }; proText[key].n++; }
@@ -23546,7 +23565,12 @@ function auswertungHtml(){
     var top = function(obj, max){ return Object.keys(obj).sort(function(a, b){ return obj[b] - obj[a]; }).slice(0, max); };
     html += '<div style="font-weight:700; margin-top:6px;">Nach Geräteart</div>';
     var kMax = 0; Object.keys(proKat).forEach(function(k){ if(proKat[k] > kMax) kMax = proKat[k]; });
-    top(proKat, 6).forEach(function(k){ html += '<div style="margin-top:5px;"><div style="display:flex; justify-content:space-between;"><span>' + escapeHtml(k) + '</span><b>' + proKat[k] + '</b></div>' + awBalken(Math.round(proKat[k] * 100 / kMax), '#c98a1c') + '</div>'; });
+    html += '<div class="meta">Antippen zeigt die einzelnen Geräte.</div>';
+    top(proKat, 6).forEach(function(k){
+      var lk = awMaengelListe[k] || [];
+      var nO = lk.filter(function(e){ return e.st === 'offen'; }).length;
+      html += '<div class="awKat" data-kat="' + escapeHtml(k) + '" style="margin-top:6px; cursor:pointer;"><div style="display:flex; justify-content:space-between; gap:8px;"><span style="text-decoration:underline;">' + escapeHtml(k) + '</span><span><b>' + proKat[k] + '</b> <span class="meta">(' + nO + ' offen)</span></span></div>' + awBalken(Math.round(proKat[k] * 100 / kMax), '#c98a1c') + '</div>';
+    });
     html += '<div style="font-weight:700; margin-top:12px;">Objekte mit den meisten offenen Mängeln</div>';
     top(proObj, 5).forEach(function(id){ var k = kundeById(id); html += '<div class="awKunde" data-kid="' + escapeHtml(id) + '" style="display:flex; justify-content:space-between; gap:8px; margin-top:5px; cursor:pointer;"><span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-decoration:underline;">' + escapeHtml(k ? kundeAnzeigeName(k) + (k.objekt ? ' · ' + objektKurz(k) : '') : '?') + '</span><b>' + proObj[id] + '</b></div>'; });
     var tops = Object.keys(proText).map(function(k){ return proText[k]; }).filter(function(x){ return x.n > 1; }).sort(function(a, b){ return b.n - a.n; }).slice(0, 6);
@@ -24430,6 +24454,7 @@ function bindDynamic(){
   });
 
   var awZA = document.getElementById('awZeitAlle'); if(awZA) awZA.onclick = function(){ state.awZeitAlle = true; render(); };
+  document.querySelectorAll('.awKat').forEach(function(z){ z.onclick = function(){ awKatModal(z.getAttribute('data-kat')); }; });
   document.querySelectorAll('.awKunde').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   var statVonInput = document.getElementById('statVonInput');
   if(statVonInput) statVonInput.onchange = function(){ state.statVon = statVonInput.value; render(); };
