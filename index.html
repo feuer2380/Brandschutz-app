@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 22:30';
-var APP_VERSION_TEXT = '11.12. 22:30';
+var APP_VERSION = '2026-12-11 22:50';
+var APP_VERSION_TEXT = '11.12. 22:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2733,6 +2733,36 @@ function kundeIstAktiv(kundeId){
   return !!(k && !k.geloescht && !k.stillgelegt);
 }
 
+function meinTagModal(){
+  var j = new Date();
+  var hk = j.getFullYear() + '-' + ('0' + (j.getMonth() + 1)).slice(-2) + '-' + ('0' + j.getDate()).slice(-2);
+  var jz = ('0' + j.getHours()).slice(-2) + ':' + ('0' + j.getMinutes()).slice(-2);
+  var l = (state.termine || []).filter(function(t){
+    if(String(t.datum || '').substring(0, 10) !== hk) return false;
+    var pl = t.personen || [];
+    if(istEingeschraenkt() && pl.indexOf('alle') < 0 && pl.indexOf(state.mitarbeiterName) < 0) return false;
+    return true;
+  }).sort(function(a, b){ return String(a.zeit || '99:99').localeCompare(String(b.zeit || '99:99')); });
+  var h = '<div class="modal-head"><h3>&#128197; Heute &ndash; ' + l.length + ' Termin' + (l.length === 1 ? '' : 'e') + '</h3><button class="close" id="mClose">&times;</button></div>';
+  if(!l.length) h += '<div class="empty">Heute keine Termine</div>';
+  l.forEach(function(t){
+    var k = t.kundeId ? kundeById(t.kundeId) : null;
+    var adr = k ? routeAdresse(k) : '';
+    var vorbei = t.zeit && t.zeit < jz;
+    h += '<div class="card" style="padding:10px 12px;' + (t.erledigt || vorbei ? ' opacity:.65;' : '') + '">';
+    h += '<div style="display:flex; justify-content:space-between; gap:8px;"><b>' + escapeHtml(t.zeit || 'ohne Uhrzeit') + '</b>' + (t.erledigt ? '<span class="badge ok">erledigt</span>' : (vorbei ? '<span class="badge">vorbei</span>' : '')) + '</div>';
+    h += '<div style="font-weight:700; margin-top:2px;">' + escapeHtml(k ? kundeAnzeigeName(k) : (t.titel || 'Termin')) + (k && k.objekt ? ' <span style="color:#b26a00;">&middot; ' + escapeHtml(objektKurz(k)) + '</span>' : '') + '</div>';
+    if(t.titel && k) h += '<div class="meta">' + escapeHtml(t.titel) + '</div>';
+    if(adr) h += '<div class="meta">&#128205; ' + escapeHtml(adr) + '</div>';
+    h += '<div style="display:flex; gap:6px; margin-top:6px;">';
+    if(k) h += '<button type="button" class="btn small secondary mtKundeBtn" data-kid="' + k.id + '">Kunde öffnen</button>';
+    if(adr) h += '<a class="btn small" href="' + routeNaviLink(adr) + '" target="_blank" style="text-decoration:none;">Navi &rsaquo;</a>';
+    h += '</div></div>';
+  });
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.querySelectorAll('.mtKundeBtn').forEach(function(b){ b.onclick = function(){ closeModal(); state.activeKundeId = b.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
+}
 function dashOrtUmschalter(){
   var o = !!state.dashNachOrt;
   return '<div style="display:flex; gap:6px; margin:8px 0;"><button type="button" class="dashOrtBtn" data-ort="0" style="flex:1; border:none; border-radius:8px; padding:7px; font-size:13px; font-weight:700; ' + (!o ? 'background:#f5efe6; color:#3b2f26;' : 'background:rgba(255,255,255,.12); color:#e8dccb;') + '">nach Datum</button><button type="button" class="dashOrtBtn" data-ort="1" style="flex:1; border:none; border-radius:8px; padding:7px; font-size:13px; font-weight:700; ' + (o ? 'background:#f5efe6; color:#3b2f26;' : 'background:rgba(255,255,255,.12); color:#e8dccb;') + '">&#128205; nach Ort</button></div>';
@@ -2814,12 +2844,15 @@ function renderDashboard(){
     }).sort(function(a, b){ return String(a.zeit || '99:99').localeCompare(String(b.zeit || '99:99')); });
     if(mtListe.length){
       var jetztZeit = ('0' + jetzt.getHours()).slice(-2) + ':' + ('0' + jetzt.getMinutes()).slice(-2);
-      var mtNext = mtListe.filter(function(t){ return !t.zeit || t.zeit >= jetztZeit; })[0] || mtListe[mtListe.length - 1];
-      var mtK = mtNext.kundeId ? kundeById(mtNext.kundeId) : null;
+      var mtKommend = mtListe.filter(function(t){ return !t.zeit || t.zeit >= jetztZeit; });
+      var mtNext = mtKommend[0] || null;
+      var mtK = mtNext && mtNext.kundeId ? kundeById(mtNext.kundeId) : null;
       var mtAdr = mtK ? routeAdresse(mtK) : '';
       html += '<div class="card" style="padding:9px 12px; margin-bottom:8px; border-left:5px solid #1565c0; display:flex; align-items:center; gap:10px;">';
-      html += '<div style="flex:1; min-width:0; cursor:pointer;" id="meinTagKunde" data-kid="' + (mtK ? mtK.id : '') + '"><div class="meta" style="font-size:12px;">&#128197; Heute ' + mtListe.length + ' Termin' + (mtListe.length === 1 ? '' : 'e') + ' &middot; als Nächstes</div>';
-      html += '<div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (mtNext.zeit ? escapeHtml(mtNext.zeit) + ' ' : '') + escapeHtml(mtK ? kundeAnzeigeName(mtK) : (mtNext.titel || 'Termin')) + (mtK && mtK.objekt ? ' &middot; ' + escapeHtml(objektKurz(mtK)) : '') + '</div></div>';
+      html += '<div style="flex:1; min-width:0; cursor:pointer;" id="meinTagKunde"><div class="meta" style="font-size:12px;">&#128197; Heute ' + mtListe.length + ' Termin' + (mtListe.length === 1 ? '' : 'e') + (mtNext ? ' &middot; als Nächstes' : ' &middot; alle vorbei') + ' &middot; <u>alle zeigen</u></div>';
+      if(mtNext) html += '<div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (mtNext.zeit ? escapeHtml(mtNext.zeit) + ' ' : '') + escapeHtml(mtK ? kundeAnzeigeName(mtK) : (mtNext.titel || 'Termin')) + (mtK && mtK.objekt ? ' &middot; ' + escapeHtml(objektKurz(mtK)) : '') + '</div>';
+      else html += '<div style="font-weight:700;">Heute keine weiteren Termine</div>';
+      html += '</div>';
       if(mtAdr) html += '<a href="' + routeNaviLink(mtAdr) + '" target="_blank" class="btn small" style="flex-shrink:0; text-decoration:none;">Navi &rsaquo;</a>';
       html += '</div>';
     }
@@ -2902,7 +2935,7 @@ function renderDashboard(){
     var hKeyIso = new Date().toISOString().substring(0, 10);
     state.pruefungen.forEach(function(p){
       if(!p.erledigt || !p.erledigtAm || zeitTagKey(p.erledigtAm) !== hKey) return;
-      if(p.unterschriftTechniker || p.unterschriftKunde) return; // Einzel-Pruefbericht vorhanden
+      if(p.unterschriftTechniker || p.unterschriftKunde || p.imSammelbericht) return; // Bericht vorhanden
       var g = geraetById(p.geraetId);
       if(!g || g.ausgeschieden) return;
       var kat = String(g.kategorie || 'Feuerlöscher').trim();
@@ -2911,7 +2944,7 @@ function renderDashboard(){
         if(sb.kundeId !== g.kundeId) return false;
         var sd = String(sb.datum || '').substring(0, 10);
         if(sd !== hKeyIso && zeitTagKey(sb.datum || '') !== hKey) return false;
-        return (sb.geraeteSnapshot || []).some(function(x){ return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); });
+        return (sb.geraeteSnapshot || []).some(function(x){ return x.geraetId ? x.geraetId === g.id : (String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || '')); });
       });
       if(drin) return;
       if(!ohneBericht[g.kundeId]) ohneBericht[g.kundeId] = [];
@@ -20084,6 +20117,7 @@ function modalSammelbericht(kundeId, nurIds){
         dbPut('geraete', g, function(){
           var bjSnapAbf = (istInnenrevisionspflichtig(g) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null);
           snapshot.push({
+            geraetId: g.id,
             nr: g.nr || (idx + 1),
             typ: g.typ,
             kategorie: (g.kategorie || 'Feuerlöscher').trim(),
@@ -20126,6 +20160,7 @@ function modalSammelbericht(kundeId, nurIds){
       offenePruefung.erledigtAm = (schnellP && !istRueckwirkendSb) ? schnellP.erledigtAm : erledigtAmWert;
       offenePruefung.erledigtVon = (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || 'Mitarbeiter'));
       offenePruefung.bericht = true;
+      offenePruefung.imSammelbericht = jetztIso;
       offenePruefung.ergebnis = ergebnisLabel;
       offenePruefung.bemerkung = notiz;
       offenePruefung.unterschriftKunde = sigBild(sigKunde);
@@ -20135,6 +20170,7 @@ function modalSammelbericht(kundeId, nurIds){
         var weiter = function(naechstePruefungWert){
           var bjSnap = (istInnenrevisionspflichtig(g) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null);
           snapshot.push({
+            geraetId: g.id,
             nr: g.nr || (idx + 1),
             typ: g.typ,
             kategorie: (g.kategorie || 'Feuerlöscher').trim(),
@@ -23581,7 +23617,7 @@ function bindDynamic(){
   document.querySelectorAll('.dashPersonBtn').forEach(function(b){ b.onclick = function(){ state.dashPerson = b.getAttribute('data-person') || null; render(); }; });
   if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ modalTagesberichtUebersicht(); };
   var mtk = document.getElementById('meinTagKunde');
-  if(mtk) mtk.onclick = function(){ var kid = mtk.getAttribute('data-kid'); if(kid){ state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); } };
+  if(mtk) mtk.onclick = function(){ meinTagModal(); };
   var dsu = document.getElementById('dashSuche');
   if(dsu){
     var dsn = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss'); };
