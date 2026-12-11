@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-10 23:15';
-var APP_VERSION_TEXT = '10.12. 23:15';
+var APP_VERSION = '2026-12-11 15:45';
+var APP_VERSION_TEXT = '11.12. 15:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -20754,7 +20754,7 @@ function tbPaketErstellen(liste, f, statusEl, fertig){
           var lsMachen = function(){
             var daten;
             try{ daten = lieferscheinDaten([o], k); }catch(eD){ berichtZeichnen(); return; }
-            lieferscheinPdfErzeugen(daten, vorlage.slice(0), o.lsOpt).then(function(lsBytes){ return anhaengen(ziel, lsBytes); })
+            lieferscheinPdfMehrseitig(daten, vorlage.slice(0), o.lsOpt).then(function(lsBytes){ return anhaengen(ziel, lsBytes); })
               .then(berichtZeichnen, function(){ berichtZeichnen(); });
           };
           if(vorlage) lsMachen();
@@ -21406,7 +21406,7 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
     var breitPreis = ['PREIS €Row11', 'PREIS €Row12', 'PREIS €Row13', 'PREIS €Row14'];
     var breitBetrag = ['Text21', 'Text22', 'Text23', 'Text24'];
     var preise = opt.gpreise || [];
-    var netto = 0;
+    var netto = lsNum(opt.nettoVorher) || 0;
     var g = daten.gruppen;
     var platz = 5 + 4;
     var anzeigen = g.length <= platz ? g.length : platz - 1;
@@ -21538,7 +21538,7 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
     leistung(opt.fuellung, 'Text31', 'PREIS €Füllung', 'Text17');
     leistung(opt.arbeitszeit, 'Text32', 'PREIS €Arbeitszeit', 'Text18');
     leistung(opt.fahrtkosten, 'Text33', 'PREIS €Fahrtkostenanteil', 'Text19');
-    if(netto > 0){
+    if(netto > 0 && !opt.ohneSumme){
       setze('Netto', lsEur(netto));
       setze(' 20  MwSt', lsEur(netto * 0.2));
       setze('Endbetrag', lsEur(netto * 1.2));
@@ -21548,7 +21548,13 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
       else if(opt.bezahlt === 'nein') haken('nicht bezahlt');
     }
     if(daten.berichtNummern.length){
-      setze('CO2DichtungRow1', 'Lt. Prüfbericht Nr. ' + daten.berichtNummern.join(', '), daten.berichtNummern.length > 2 ? 7 : 9);
+      setze('CO2DichtungRow1', 'Lt. Prüfbericht Nr. ' + daten.berichtNummern.join(', ') + (opt.blatt ? '  ·  ' + opt.blatt : ''), daten.berichtNummern.length > 2 ? 7 : 9);
+    } else if(opt.blatt){
+      setze('CO2DichtungRow1', opt.blatt, 9);
+    }
+    if(opt.ohneSumme){
+      // Blatt vor dem letzten: statt Summe Hinweis
+      setze('Netto', 'Summe siehe letztes Blatt', 7);
     }
 
     var bild = function(dataUrl, x, y, bMax, hMax){
@@ -21577,7 +21583,64 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
   }).then(function(){
     // Feld-Darstellung fest erzeugen -> wird am iPhone angezeigt und kann gedruckt werden
     try{ if(helv) form.updateFieldAppearances(helv); else form.updateFieldAppearances(); }catch(eF){ try{ form.updateFieldAppearances(); }catch(eF2){} }
+    if(opt.flach){ try{ form.flatten(); }catch(eFl){} }
     return doc.save();
+  });
+}
+// Lieferschein ueber mehrere Blaetter: jedes Geraet bekommt eine eigene Zeile (je Blatt 9 Zeilen),
+// Leistungen, Material, Maengel und Summe kommen auf das letzte Blatt, Unterschriften auf jedes Blatt
+function lieferscheinPdfMehrseitig(daten, vorlageBytes, opt){
+  opt = opt || {};
+  var g = daten.gruppen || [];
+  var PRO_BLATT = 9;
+  if(g.length <= PRO_BLATT) return lieferscheinPdfErzeugen(daten, vorlageBytes, opt);
+  var PL = window.PDFLib;
+  var nPos = (opt.positionen || []).filter(function(pos){ return pos && (lsNum(pos.anz) || lsNum(pos.preis)); }).length + (daten.objektZeile ? 1 : 0);
+  var kapLetzt = Math.max(0, PRO_BLATT - nPos);
+  var idx = [];
+  for(var i = 0; i < g.length; i++) idx.push(i);
+  var blaetter = [];
+  while(idx.length > kapLetzt){ blaetter.push(idx.splice(0, PRO_BLATT)); }
+  blaetter.push(idx);
+  var anz = blaetter.length;
+  var preise = opt.gpreise || [];
+  var nettoBisher = 0;
+  var teile = [];
+  var kette = Promise.resolve();
+  blaetter.forEach(function(blatt, bi){
+    kette = kette.then(function(){
+      var letzt = bi === anz - 1;
+      var d2 = {};
+      Object.keys(daten).forEach(function(key){ d2[key] = daten[key]; });
+      d2.gruppen = blatt.map(function(x){ return g[x]; });
+      var o2 = {};
+      Object.keys(opt).forEach(function(key){ o2[key] = opt[key]; });
+      o2.gpreise = blatt.map(function(x){ return preise[x]; });
+      o2.blatt = 'Blatt ' + (bi + 1) + ' von ' + anz;
+      o2.flach = true;
+      if(!letzt){
+        d2.plaketten = 0; d2.maengel = []; d2.zusatz = [];
+        if(bi > 0) d2.objektZeile = '';
+        o2.positionen = []; o2.plakette = null; o2.innen = null; o2.fuellung = null; o2.arbeitszeit = null; o2.fahrtkosten = null;
+        o2.ohneSumme = true;
+      } else {
+        if(bi > 0) d2.objektZeile = '';
+        o2.nettoVorher = nettoBisher;
+      }
+      if(!letzt) blatt.forEach(function(x){ var pr = lsNum(preise[x]); if(pr > 0) nettoBisher += pr * g[x].anz; });
+      return lieferscheinPdfErzeugen(d2, vorlageBytes.slice(0), o2).then(function(b){ teile.push(b); });
+    });
+  });
+  return kette.then(function(){
+    return PL.PDFDocument.create().then(function(ziel){
+      var k2 = Promise.resolve();
+      teile.forEach(function(b){
+        k2 = k2.then(function(){ return PL.PDFDocument.load(b); }).then(function(src){
+          return ziel.copyPages(src, src.getPageIndices()).then(function(seiten){ seiten.forEach(function(s2){ ziel.addPage(s2); }); });
+        });
+      });
+      return k2.then(function(){ return ziel.save(); });
+    });
   });
 }
 
@@ -21598,7 +21661,7 @@ function modalLieferschein(berichte, k){
   try{ daten = lieferscheinDaten(berichte, k); }catch(e){ toast('Lieferschein-Fehler: ' + (e && e.message ? e.message : e)); return; }
   var g = daten.gruppen;
   var platz = 5 + 4;
-  var anzeigen = g.length <= platz ? g.length : platz - 1;
+  var anzeigen = g.length; // alle Geraete (bei mehr als 9 Zeilen wird der Lieferschein mehrseitig)
   var nr = '';
   for(var ni = 0; ni < berichte.length; ni++){ if(berichte[ni].berichtNr){ nr = berichte[ni].berichtNr; break; } }
   var dateiname = 'Lieferschein' + (nr ? '-' + nr.replace(/[^A-Za-z0-9_-]/g, '') : '') + '.pdf';
@@ -21822,7 +21885,7 @@ function modalLieferschein(berichte, k){
       if(err){ st.innerHTML = '<span style="color:#c23f12;">Fehler: ' + escapeHtml(err.message || String(err)) + '</span>'; return; }
       lsVorlageLaden(function(err2, vorlage){
         if(err2){ st.innerHTML = '<span style="color:#c23f12;">Fehler: ' + escapeHtml(err2.message || String(err2)) + '</span>'; return; }
-        lieferscheinPdfErzeugen(daten, vorlage.slice(0), opt()).then(function(bytes){
+        lieferscheinPdfMehrseitig(daten, vorlage.slice(0), opt()).then(function(bytes){
           var blob = new Blob([bytes], { type: 'application/pdf' });
           st.innerHTML = '<span style="color:#1e8449;">Betreff kopiert: <b>' + escapeHtml(betreffLs) + '</b><br>Im Teilen-Fenster den Kurzbefehl „Mail mit Betreff“ wählen &ndash; oder in Mail: Betreff antippen &rarr; Einsetzen.</span>';
           var dnLs = lsDateinameAusBetreff(betreffLs);
@@ -21884,7 +21947,7 @@ function lsKombiErstellen(berichte, k, daten, optWerte, statusEl, fertig){
     if(err){ meld('Fehler: ' + (err.message || err), true); fertig(); return; }
     lsVorlageLaden(function(err2, vorlage){
       if(err2){ meld('Fehler: ' + (err2.message || err2), true); fertig(); return; }
-      lieferscheinPdfErzeugen(daten, vorlage.slice(0), optWerte).then(function(lsBytes){
+      lieferscheinPdfMehrseitig(daten, vorlage.slice(0), optWerte).then(function(lsBytes){
         meld('Prüfbericht wird erstellt (kann einige Sekunden dauern)...');
         // Im gemeinsamen PDF Hochformat (gleiche Seitenbreite wie der Lieferschein) - ausser RWA-Bericht: der ist im Querformat aufgebaut
         var mitRwa = berichte.some(function(b){ try{ return istNurRwaBericht(b); }catch(eR){ return false; } });
