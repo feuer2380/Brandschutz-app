@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 23:55';
-var APP_VERSION_TEXT = '11.12. 23:55';
+var APP_VERSION = '2026-12-12 00:10';
+var APP_VERSION_TEXT = '12.12. 00:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2939,12 +2939,14 @@ function renderDashboard(){
       html += '<div style="font-weight:700;">' + escapeHtml(kM ? kundeAnzeigeName(kM) : '?') + (kM && kM.objekt ? ' <span style="color:#b26a00;">&middot; &#127970; ' + escapeHtml(objektKurz(kM)) + '</span>' : '') + '</div>';
       html += '<div class="meta" style="color:var(--ink);">Nr. ' + geraeteNummerWert(e.g) + ' &middot; ' + escapeHtml(e.g.typ || '') + (e.g.standort ? ' &middot; ' + escapeHtml(e.g.standort) : '') + (nF ? ' &middot; &#128247; ' + nF : '') + ' &middot; ' + fmtDate(e.p.erledigtAm || e.p.datum) + '</div>';
       if(e.p.bemerkung) html += '<div style="font-size:13px; margin-top:2px;">' + escapeHtml(e.p.bemerkung) + '</div>';
-      html += '<button type="button" class="btn small dashMangelBehoben" data-gid="' + e.g.id + '" style="margin-top:6px; background:var(--ok);">&#10003; behoben</button>';
+      html += '<div style="display:flex; gap:6px; margin-top:6px;"><button type="button" class="btn small dashMangelBehoben" data-gid="' + e.g.id + '" style="background:var(--ok);">&#10003; behoben</button><button type="button" class="btn small secondary dashMangelAblegen" data-gid="' + e.g.id + '">&#128193; ablegen</button></div>';
       html += '</div>';
     });
     if(maengelOffen.length > mZeig.length) html += '<button type="button" class="btn small secondary" id="dashMaengelAlle" style="margin-top:8px;">Alle ' + maengelOffen.length + ' anzeigen</button>';
     html += '</div>';
   }
+  var nAbgelegt = 0; try{ nAbgelegt = abgelegteMaengel().filter(function(e){ return geraeteSichtbar.indexOf(e.g) > -1; }).length; }catch(eAb){}
+  if(nAbgelegt) html += '<button type="button" class="btn small secondary" id="dashAbgelegtBtn" style="margin-top:' + (maengelOffen.length ? '6' : '16') + 'px;">&#128193; Abgelegte Mängel (' + nAbgelegt + ')</button>';
 
   // ---- Tagesübersicht: was wurde an einem Tag erledigt (blättern mit Pfeilen), dazu heute/morgen geplant ----
   var htmlVorTagesuebersicht = html.length;
@@ -6495,7 +6497,83 @@ function schnellSofortSpeichern(g, mangel){
   });
 }
 // Mangel beim Schnell-Scan: Text eintragen + Foto (Text kommt als Bemerkung in die Pruefung und in den Gesamtbericht)
-function mangelOffen(p){ return !!p && p.ergebnis === 'Reparatur nötig' && !p.behobenAm; }
+function mangelOffen(p){ return !!p && p.ergebnis === 'Reparatur nötig' && !p.behobenAm && !p.abgelegtAm; }
+function mangelAbgelegt(p){ return !!p && p.ergebnis === 'Reparatur nötig' && !p.behobenAm && !!p.abgelegtAm; }
+var MANGEL_ABLAGE_GRUENDE = ['Kunde informiert (Mängelbericht geschickt)', 'Kunde lässt es selbst reparieren', 'Kunde will es nicht machen lassen'];
+// Mangel "ablegen": bleibt gespeichert, scheint aber nicht mehr bei den offenen Maengeln auf
+function mangelAblegenModal(geraetId, nachher){
+  var g = geraetById(geraetId);
+  var p = g ? letztePruefungFuerGeraet(g.id) : null;
+  if(!g || !mangelOffen(p)){ toast('Kein offener Mangel'); return; }
+  var andere = offeneMaengelVonKunde(g.kundeId).filter(function(e){ return e.g.id !== g.id; });
+  var h = '<div class="modal-head"><h3>&#128193; Mangel ablegen</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:6px;">Nr. ' + geraeteNummerWert(g) + ' &middot; ' + escapeHtml(g.typ || '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
+  if(p.bemerkung) h += '<div style="font-size:13px; margin-bottom:8px; color:#8a5a00;">Mangel: ' + escapeHtml(p.bemerkung) + '</div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Der Mangel bleibt beim Gerät gespeichert (mit Foto und Text), scheint aber nicht mehr bei den offenen Mängeln auf. Bei der nächsten Prüfung kann er wieder eingetragen werden.</div>';
+  h += '<label>Grund</label>';
+  MANGEL_ABLAGE_GRUENDE.forEach(function(gr, i){
+    h += '<label style="display:flex; align-items:center; gap:10px; font-weight:400; color:var(--ink); margin:6px 0;"><input type="radio" name="malGrund" value="' + escapeHtml(gr) + '"' + (i === 0 ? ' checked' : '') + ' style="width:20px; height:20px; margin:0;"> ' + escapeHtml(gr) + '</label>';
+  });
+  h += '<label>Notiz (optional)</label><input type="text" id="malNotiz" placeholder="z.B. Hausverwaltung kümmert sich">';
+  if(andere.length) h += '<label style="display:flex; align-items:center; gap:10px; margin-top:10px; font-weight:700; color:var(--ink);"><input type="checkbox" id="malAlle" style="width:22px; height:22px; margin:0;"> Auch die anderen ' + andere.length + ' offenen Mängel dieses Objekts ablegen</label>';
+  h += '<button class="btn block" id="malOk" style="margin-top:12px; background:#6b6258;">&#128193; Ablegen</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('malOk').onclick = function(){
+    var gr = document.querySelector('input[name="malGrund"]:checked');
+    var grund = gr ? gr.value : '';
+    var notiz = String(document.getElementById('malNotiz').value || '').trim();
+    var liste = [p];
+    if(document.getElementById('malAlle') && document.getElementById('malAlle').checked) andere.forEach(function(e){ liste.push(e.p); });
+    var jetzt = new Date().toISOString(), offen = liste.length;
+    liste.forEach(function(px){
+      px.abgelegtAm = jetzt; px.abgelegtGrund = grund; px.abgelegtNotiz = notiz; px.abgelegtVon = lagerAktuellerBenutzer();
+      dbPut('pruefungen', px, function(){ offen--; if(!offen){ closeModal(); toast(liste.length + ' Mangel' + (liste.length === 1 ? '' : '/Mängel') + ' abgelegt'); if(nachher) nachher(); else render(); } });
+    });
+  };
+}
+function mangelWiederOeffnen(geraetId, nachher){
+  var g = geraetById(geraetId);
+  var p = g ? letztePruefungFuerGeraet(g.id) : null;
+  if(!mangelAbgelegt(p)) return;
+  delete p.abgelegtAm; delete p.abgelegtGrund; delete p.abgelegtNotiz; delete p.abgelegtVon;
+  dbPut('pruefungen', p, function(){ toast('Mangel ist wieder offen'); if(nachher) nachher(); else render(); });
+}
+function abgelegteMaengel(){
+  var l = [];
+  (state.geraete || []).forEach(function(g){
+    if(g.ausgeschieden) return;
+    var lp = letztePruefungFuerGeraet(g.id);
+    if(mangelAbgelegt(lp)) l.push({ g: g, p: lp });
+  });
+  l.sort(function(a, b){ return new Date(b.p.abgelegtAm) - new Date(a.p.abgelegtAm); });
+  return l;
+}
+function abgelegteMaengelModal(){
+  var l = abgelegteMaengel();
+  var h = '<div class="modal-head"><h3>&#128193; Abgelegte Mängel (' + l.length + ')</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Diese Mängel sind beim Kunden gemeldet und scheinen nicht mehr bei den offenen Mängeln auf.</div>';
+  if(!l.length) h += '<div class="card">Keine abgelegten Mängel.</div>';
+  var lk = null;
+  l.slice().sort(function(a, b){ return String(a.g.kundeId).localeCompare(String(b.g.kundeId)) || geraeteSortierVergleich(a.g, b.g); }).forEach(function(e){
+    var k = kundeById(e.g.kundeId);
+    if(e.g.kundeId !== lk){ lk = e.g.kundeId; h += '<div class="section-title" style="margin-top:12px;">' + escapeHtml(k ? kundeAnzeigeName(k) : '?') + (k && k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + '</div>'; }
+    h += '<div class="card" style="padding:10px 12px; margin-bottom:6px;">';
+    h += '<div style="font-weight:700;">Nr. ' + geraeteNummerWert(e.g) + ' &middot; ' + escapeHtml(e.g.typ || '') + (e.g.standort ? ' &middot; ' + escapeHtml(e.g.standort) : '') + '</div>';
+    if(e.p.bemerkung) h += '<div style="font-size:13px;">' + escapeHtml(e.p.bemerkung) + '</div>';
+    h += '<div class="meta">Mangel vom ' + fmtDate(e.p.erledigtAm || e.p.datum) + ' &middot; abgelegt ' + fmtDate(e.p.abgelegtAm) + (e.p.abgelegtGrund ? ' &ndash; ' + escapeHtml(e.p.abgelegtGrund) : '') + (e.p.abgelegtNotiz ? ' (' + escapeHtml(e.p.abgelegtNotiz) + ')' : '') + '</div>';
+    h += '<div style="display:flex; gap:6px; margin-top:6px;"><button type="button" class="btn small secondary malWieder" data-gid="' + e.g.id + '">&#8634; wieder offen</button><button type="button" class="btn small malBehoben" data-gid="' + e.g.id + '" style="background:var(--ok);">&#10003; doch behoben</button></div>';
+    h += '</div>';
+  });
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ closeModal(); render(); };
+  document.querySelectorAll('.malWieder').forEach(function(b){ b.onclick = function(){ mangelWiederOeffnen(b.getAttribute('data-gid'), abgelegteMaengelModal); }; });
+  document.querySelectorAll('.malBehoben').forEach(function(b){ b.onclick = function(){
+    var g = geraetById(b.getAttribute('data-gid')); var p = g ? letztePruefungFuerGeraet(g.id) : null; if(!p) return;
+    p.behobenAm = new Date().toISOString().substring(0, 10); p.behobenText = 'nach Ablage als behoben gemeldet';
+    dbPut('pruefungen', p, function(){ toast('Als behoben eingetragen'); abgelegteMaengelModal(); });
+  }; });
+}
 function mangelBehobenModal(geraetId, nachher){
   var g = geraetById(geraetId);
   var p = g ? letztePruefungFuerGeraet(g.id) : null;
@@ -8873,12 +8951,15 @@ function renderKundeDetail(kundeId){
         if(aktLetzte && aktLetzte.ergebnis === 'Reparatur nötig' && aktLetzte.behobenAm){
           html += '<div style="margin-top:6px; padding:6px 10px; background:#eaf5ee; border-radius:8px; font-size:13px; color:#1e7b34;">&#10003; Mangel behoben am ' + fmtDate(aktLetzte.behobenAm) + (aktLetzte.behobenText ? ' &ndash; ' + escapeHtml(aktLetzte.behobenText) : '') + '</div>';
         }
+        if(mangelAbgelegt(aktLetzte)){
+          html += '<div style="margin-top:6px; padding:6px 10px; background:#f1eee9; border-radius:8px; font-size:13px; color:#5a5249;">&#128193; Mangel abgelegt ' + fmtDate(aktLetzte.abgelegtAm) + (aktLetzte.abgelegtGrund ? ' &ndash; ' + escapeHtml(aktLetzte.abgelegtGrund) : '') + (aktLetzte.bemerkung ? '<br>' + escapeHtml(aktLetzte.bemerkung) : '') + ' <span class="mangelWiederBtn" data-gid="' + g.id + '" style="color:#1d5fa8; text-decoration:underline; cursor:pointer;">wieder offen</span></div>';
+        }
         if(mangelOffen(aktLetzte)){
           html += '<div style="margin-top:6px; padding:8px 10px; background:#fff4e5; border:1px solid #f0c987; border-radius:8px;">';
           html += '<div style="font-weight:700; color:#8a5a00;">&#9888; Mangel' + (aktLetzte.erledigtAm ? ' <span class="meta" style="font-weight:400;">(' + fmtDate(aktLetzte.erledigtAm) + ')</span>' : '') + '</div>';
           html += '<div style="font-size:13px; margin-top:2px;">' + (aktLetzte.bemerkung ? escapeHtml(aktLetzte.bemerkung) : '<span class="meta">noch keine Beschreibung</span>') + '</div>';
           html += fotoThumbsHtml(g);
-          html += '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"><button type="button" class="btn small secondary mangelBearbBtn" data-gid="' + g.id + '">&#9998; Mangel beschreiben / &#128247; Foto</button><button type="button" class="btn small mangelBehobenBtn" data-gid="' + g.id + '" style="background:var(--ok);">&#10003; behoben</button></div>';
+          html += '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"><button type="button" class="btn small secondary mangelBearbBtn" data-gid="' + g.id + '">&#9998; Mangel beschreiben / &#128247; Foto</button><button type="button" class="btn small mangelBehobenBtn" data-gid="' + g.id + '" style="background:var(--ok);">&#10003; behoben</button><button type="button" class="btn small secondary mangelAblegenBtn" data-gid="' + g.id + '">&#128193; ablegen</button></div>';
           html += '</div>';
         }
         if(g.letztePruefung || g.naechstePruefung){
@@ -23863,6 +23944,8 @@ function bindDynamic(){
   document.querySelectorAll('.ohneBerichtBtn').forEach(function(b){ b.onclick = function(){ modalSammelbericht(b.getAttribute('data-kid'), b.getAttribute('data-ids').split(',')); }; });
   document.querySelectorAll('.mbBtn').forEach(function(b){ b.onclick = function(){ maengelberichtVorbereiten(b.getAttribute('data-kid')); }; });
   document.querySelectorAll('.dashMangelBehoben').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelBehobenModal(b.getAttribute('data-gid')); }; });
+  document.querySelectorAll('.dashMangelAblegen').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelAblegenModal(b.getAttribute('data-gid')); }; });
+  var dAbg = document.getElementById('dashAbgelegtBtn'); if(dAbg) dAbg.onclick = abgelegteMaengelModal;
   document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
   var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
@@ -24222,6 +24305,12 @@ function bindDynamic(){
   if(document.getElementById('kdMaengelberichtBtn')) document.getElementById('kdMaengelberichtBtn').onclick = function(){ maengelberichtVorbereiten(state.activeKundeId); };
   document.querySelectorAll('.mangelBehobenBtn').forEach(function(b){
     b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelBehobenModal(b.getAttribute('data-gid')); };
+  });
+  document.querySelectorAll('.mangelAblegenBtn').forEach(function(b){
+    b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelAblegenModal(b.getAttribute('data-gid')); };
+  });
+  document.querySelectorAll('.mangelWiederBtn').forEach(function(b){
+    b.onclick = function(ev){ if(ev) ev.stopPropagation(); mangelWiederOeffnen(b.getAttribute('data-gid')); };
   });
   document.querySelectorAll('.mangelBearbBtn').forEach(function(b){
     b.onclick = function(ev){ if(ev) ev.stopPropagation(); var gM = geraetById(b.getAttribute('data-gid')); if(gM) schnellMangelFenster(gM); };
