@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 23:20';
-var APP_VERSION_TEXT = '11.12. 23:20';
+var APP_VERSION = '2026-12-11 23:40';
+var APP_VERSION_TEXT = '11.12. 23:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2226,6 +2226,7 @@ function renderInner(){
     };
   });
   if(state.tab === 'zeit') bindZeit();
+  if(state.tab === 'dashboard') setTimeout(neueAufgabenPopup, 400);
   if(state.tab === 'aufgaben') bindAufgaben();
   if(state.tab === 'kalender') bindKalender();
   if(state.tab === 'fahrtenbuch') bindFahrtenbuch();
@@ -2889,8 +2890,9 @@ function renderDashboard(){
     }catch(eRe){}
   }
   var offeneAuf = aufgabenOffenFuerMich();
+  var neueAuf = neueAufgabenFuerMich().length;
   if(offeneAuf > 0){
-    html += '<button type="button" id="aufgabenBannerBtn" style="width:100%; text-align:left; background:#1d5fa8; color:#fff; border:none; border-radius:10px; padding:14px 16px; margin-bottom:12px; font-size:15px; font-weight:700;">&#9745; ' + offeneAuf + ' offene Aufgabe' + (offeneAuf === 1 ? '' : 'n') + ' &ndash; ansehen</button>';
+    html += '<button type="button" id="aufgabenBannerBtn" style="width:100%; text-align:left; background:#1d5fa8; color:#fff; border:none; border-radius:10px; padding:14px 16px; margin-bottom:12px; font-size:15px; font-weight:700;">&#9745; ' + offeneAuf + ' offene Aufgabe' + (offeneAuf === 1 ? '' : 'n') + ' &ndash; ansehen' + (neueAuf ? ' <span style="background:#ffd54f; color:#1a1410; border-radius:10px; padding:1px 8px; font-size:12px; margin-left:6px;">' + neueAuf + ' NEU</span>' : '') + '</button>';
   }
   // (Ueberfaellig steht jetzt als Kachel oben)
   html += '%%DASHKACHELN%%';
@@ -16294,6 +16296,57 @@ function aufgEmpfText(a){
   if(l.indexOf('alle') > -1) return 'alle Mitarbeiter';
   return l.map(function(n){ return escapeHtml(n) + (n === CHEF_NAME ? ' (Chef)' : ''); }).join(', ');
 }
+// ---- Neue Aufgaben gleich am Hauptbildschirm zeigen + "gelesen" fuer den Chef ----
+function aufgMeinName(){ return state.rolle === 'chef' ? CHEF_NAME : (state.mitarbeiterName || ''); }
+function neueAufgabenFuerMich(){
+  var ich = aufgMeinName();
+  if(!ich) return [];
+  return (state.aufgaben || []).filter(function(a){
+    if(a.erledigt) return false;
+    var fuerMich = state.rolle === 'chef' ? aufgGiltFuer(a, CHEF_NAME, false) : aufgGiltFuer(a, ich, true);
+    if(!fuerMich) return false;
+    if(a.erstelltVon && (a.erstelltVon === ich || (state.rolle === 'chef' && /chef|janiba wolfgang$/i.test(String(a.erstelltVon)) && !aufgGiltFuer(a, CHEF_NAME, false)))) return false;
+    // nur neuere Aufgaben (letzte 14 Tage), damit alte Aufgaben nicht alle auf einmal aufpoppen
+    if(!a.erstelltAm || (Date.now() - new Date(a.erstelltAm).getTime()) > 14 * 86400000) return false;
+    return !(a.gesehen && a.gesehen[ich]);
+  }).sort(function(a, b){ return String(b.erstelltAm || '').localeCompare(String(a.erstelltAm || '')); });
+}
+function aufgabenGesehenMarkieren(liste, cb){
+  var ich = aufgMeinName();
+  var offen = liste.length;
+  if(!offen){ if(cb) cb(); return; }
+  liste.forEach(function(a){
+    a.gesehen = a.gesehen || {};
+    a.gesehen[ich] = new Date().toISOString();
+    dbPut('aufgaben', a, function(){ offen--; if(!offen && cb) cb(); });
+  });
+}
+var aufgPopupWeg = {};
+function neueAufgabenPopup(){
+  try{
+    if(state.tab !== 'dashboard') return;
+    if(document.getElementById('modalBg')) return; // anderes Fenster offen
+    var l = neueAufgabenFuerMich().filter(function(a){ return !aufgPopupWeg[a.id]; });
+    if(!l.length) return;
+    var h = '<div class="modal-head"><h3>&#128203; ' + (l.length === 1 ? 'Neue Aufgabe für dich' : l.length + ' neue Aufgaben für dich') + '</h3><button class="close" id="mClose">&times;</button></div>';
+    l.forEach(function(a){
+      h += '<div class="card" style="padding:10px 12px; border-left:5px solid #1d5fa8;"><div style="font-size:16px; font-weight:700; word-wrap:break-word;">' + escapeHtml(a.text || '') + '</div>';
+      h += '<div class="meta" style="margin-top:4px;">' + (a.erstelltVon ? 'von ' + escapeHtml(a.erstelltVon) + ' &middot; ' : '') + (a.erstelltAm ? fmtDate(a.erstelltAm) + ' ' + fmtZeit(a.erstelltAm) : '') + '</div></div>';
+    });
+    h += '<button class="btn block" id="aufgPopOk" style="margin-top:10px; font-size:17px; padding:13px; background:#1d5fa8;">&#10003; Gelesen</button>';
+    h += '<button class="btn block secondary" id="aufgPopAnsehen" style="margin-top:8px;">Zu meinen Aufgaben</button>';
+    openModal(h);
+    try{ if(navigator.vibrate) navigator.vibrate([120, 60, 120]); }catch(eV){}
+    document.getElementById('mClose').onclick = function(){ l.forEach(function(a){ aufgPopupWeg[a.id] = true; }); closeModal(); };
+    document.getElementById('aufgPopOk').onclick = function(){ aufgabenGesehenMarkieren(l, function(){ closeModal(); render(); }); };
+    document.getElementById('aufgPopAnsehen').onclick = function(){ aufgabenGesehenMarkieren(l, function(){ closeModal(); state.tab = 'aufgaben'; render(); }); };
+  }catch(e){}
+}
+function aufgGelesenText(a){
+  if(!a.gesehen) return '';
+  var t = Object.keys(a.gesehen).map(function(n){ return escapeHtml(zustaendigKurz(n)) + ' ' + fmtDate(a.gesehen[n]).substring(0, 6) + ' ' + fmtZeit(a.gesehen[n]); });
+  return t.length ? '&#128065; gelesen: ' + t.join(', ') : '';
+}
 function aufgFuerMich(a){
   if(kannAufgabenVergeben()) return true;
   return aufgGiltFuer(a, state.mitarbeiterName, true);
@@ -16322,6 +16375,7 @@ function aufgZeileHtml(a, istChef){
   h += '<div style="font-size:15px; word-wrap:break-word;' + (a.erledigt ? ' text-decoration:line-through; color:#777;' : '') + '">' + escapeHtml(a.text) + '</div>';
   var meta = [];
   if(istChef) meta.push('Für: ' + aufgEmpfText(a));
+  if(istChef && !a.erledigt){ var gl = aufgGelesenText(a); meta.push(gl ? '<span style="color:#1e7b34;">' + gl + '</span>' : '<span style="color:#b26a00;">noch nicht gelesen</span>'); }
   if(a.erledigt && a.erledigtAm) meta.push('erledigt ' + fmtDate(a.erledigtAm) + (a.erledigtVon ? ' von ' + escapeHtml(a.erledigtVon) : ''));
   if(meta.length) h += '<div class="meta">' + meta.join(' &middot; ') + '</div>';
   if(a.sammelberichtId){
