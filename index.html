@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 15:45';
-var APP_VERSION_TEXT = '11.12. 15:45';
+var APP_VERSION = '2026-12-11 17:15';
+var APP_VERSION_TEXT = '11.12. 17:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2763,11 +2763,15 @@ function renderDashboard(){
   html += '<div class="stat"><div class="n">' + geraeteSichtbar.length + '</div><div class="l">Geräte</div></div>';
   html += '<div class="stat"><div class="n" style="color:' + (ueberfaelligGeraete.length ? '#c23f12' : '#2f7a4f') + '">' + ueberfaelligGeraete.length + '</div><div class="l">Überfällig</div></div>';
   html += '</div>';
-  if(istVollsicht()) html += '<button class="btn block secondary" id="baldFaelligDruckBtn" style="margin-top:12px;">Bald fällig drucken (für unterwegs)</button>';
-  if(istVollsicht()) html += '<button class="btn block secondary" id="pruefErinnernBtn" style="margin-top:8px;">Kunden an Prüfung erinnern</button>';
+  html += '%%DASHKACHELN%%';
+  var dashZ = {};
+  if(istVollsicht()) html += '<button class="btn block secondary" id="baldFaelligDruckBtn" style="margin-top:12px; display:none;">Bald fällig drucken (für unterwegs)</button>';
+  if(istVollsicht()) html += '<button class="btn block secondary" id="pruefErinnernBtn" style="margin-top:8px; display:none;">Kunden an Prüfung erinnern</button>';
 
   var lagerNiedrig = state.lagerartikel.filter(function(a){ return (a.mindestbestand != null) && (a.bestand < a.mindestbestand); });
   if(lagerNiedrig.length > 0){
+    dashZ.lager = lagerNiedrig.length;
+    html += '<div id="dAnk_lager" class="dAnk"></div>';
     html += '<div class="section-title" style="margin-top:16px; color:#c23f12;">&#9888; Lager niedrig (' + lagerNiedrig.length + ')</div>';
     html += '<div class="card" style="border-left:4px solid #c23f12;">';
     lagerNiedrig.sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); }).forEach(function(a, idx){
@@ -2783,6 +2787,8 @@ function renderDashboard(){
   if(maengelOffen.length){
     maengelOffen.sort(function(a, b){ return new Date(b.p.erledigtAm || b.p.datum) - new Date(a.p.erledigtAm || a.p.datum); });
     var mZeig = state.dashMaengelAlle ? maengelOffen : maengelOffen.slice(0, 8);
+    dashZ.maengel = maengelOffen.length;
+    html += '<div id="dAnk_maengel" class="dAnk"></div>';
     html += '<div class="section-title" style="margin-top:16px; color:#8a5a00;">&#9888; Offene Mängel (' + maengelOffen.length + ')</div>';
     html += '<div class="card" style="border-left:4px solid #c98a1c;">';
     mZeig.forEach(function(e, idx){
@@ -2800,6 +2806,7 @@ function renderDashboard(){
 
   // ---- Tagesübersicht: was wurde an einem Tag erledigt (blättern mit Pfeilen), dazu heute/morgen geplant ----
   var htmlVorTagesuebersicht = html.length;
+  html += '<div id="dAnk_heute" class="dAnk"></div>';
   var tagOffset = state.dashTagOffset || 0;
   var tagDatum = new Date(); tagDatum.setHours(12, 0, 0, 0); tagDatum.setDate(tagDatum.getDate() + tagOffset);
   var tagKeyAnzeige = zeitTagKey(tagDatum.toISOString());
@@ -2850,6 +2857,8 @@ function renderDashboard(){
         if(!gpGruppen[gk]){ gpGruppen[gk] = { k: kg, datum: p.datum, liste: [] }; gpReihe.push(gk); }
         gpGruppen[gk].liste.push(p);
       });
+      dashZ.geplant = gpReihe.length;
+      html += '<div id="dAnk_geplant" class="dAnk"></div>';
       html += '<div class="section-title" style="margin-top:14px;">Heute und morgen geplant (' + gpReihe.length + (gpReihe.length === 1 ? ' Kunde' : ' Kunden') + ' &middot; ' + geplant.length + (geplant.length === 1 ? ' Prüfung' : ' Prüfungen') + ')</div>';
       gpReihe.forEach(function(gk){
         var g = gpGruppen[gk];
@@ -2904,6 +2913,8 @@ function renderDashboard(){
       return (ia - ib) || a.key.localeCompare(b.key) || (a.t.zeit || '99:99').localeCompare(b.t.zeit || '99:99');
     });
     var anzKundeT = terminTage.filter(function(e){ return e.t.kundeId; }).length;
+    dashZ.termine = terminTage.filter(function(e){ return !e.t.erledigt; }).length;
+    html += '<div id="dAnk_termine" class="dAnk"></div>';
     html += '<div class="section-title titelBalken" style="margin-top:16px; display:block; padding:11px 14px; border-radius:10px; font-size:15px; font-weight:800; letter-spacing:.3px; text-transform:none; text-shadow:none !important; -webkit-font-smoothing:antialiased; box-shadow:0 2px 8px rgba(0,0,0,.4); background:#1565c0; color:#fff;">&#128197; Eigene Termine &ndash; n\u00e4chste 7 Tage (' + terminTage.length + ')</div>';
     var routeHeute = routeStopps(0).length, routeMorgen = routeStopps(1).length;
     var routeTag = routeHeute ? 0 : 1, routeAnz = routeHeute || routeMorgen;
@@ -2985,6 +2996,7 @@ function renderDashboard(){
 
   var htmlVorOkt = html;
   html = '';
+  html += '<div id="dAnk_monat" class="dAnk"></div>';
   html += '<div class="monatBox okt"><div class="monatKopf">' + monatNamen[jetzt.getMonth()] + ' &ndash; noch offen <span class="monatAnz">' + diesenMonat.length + '</span></div>';
   if(diesenMonat.length === 0){
     html += '<div class="empty kompakt"><span class="ic">&#10003;</span>Diesen Monat stehen keine Prüfungen an</div>';
@@ -3048,6 +3060,7 @@ function renderDashboard(){
 
   html += '<div class="section-title titelBalken" style="margin-top:20px; display:block; padding:11px 14px; border-radius:10px; font-size:15px; font-weight:800; letter-spacing:.3px; text-transform:none; text-shadow:none !important; -webkit-font-smoothing:antialiased; box-shadow:0 2px 8px rgba(0,0,0,.4); background:#e8541f; color:#fff;">&#128295; Pr\u00fcfungen aus den Ger\u00e4ten (automatisch)</div>';
   var ueberfaelligPruefungen = offen.filter(function(p){ return daysUntil(p.datum) < 0; });
+  html += '<div id="dAnk_ueber" class="dAnk"></div>';
   if(ueberfaelligPruefungen.length > 0){
     html += '<div class="monatBox ueb"><div class="monatKopf ueberKopf">Überfällig <span class="monatAnz">' + ueberfaelligPruefungen.length + '</span></div>';
     // nur die dringendsten Kunden sofort zeigen (Seite bleibt schnell), Rest auf Knopfdruck
@@ -3056,6 +3069,7 @@ function renderDashboard(){
   }
   html += htmlOkt;
 
+  html += '<div id="dAnk_naechst" class="dAnk"></div>';
   html += '<div class="monatBox nov"><div class="monatKopf monatNext">' + monatNamen[naechsterMonatIndex] + ' &ndash; kommt als Nächstes <span class="monatAnz">' + bald.length + '</span></div>';
   if(bald.length === 0){
     html += '<div class="empty kompakt"><span class="ic">&#10003;</span>Keine anstehenden Prüfungen</div>';
@@ -3064,6 +3078,7 @@ function renderDashboard(){
   }
   html += '</div>';
 
+  html += '<div id="dAnk_innen" class="dAnk"></div>';
   html += '<div class="section-title">Fällige Innenrevisionen</div>';
   var innenrevListe = [];
   state.geraete.filter(function(g){ return !g.ausgeschieden && kundeIstAktiv(g.kundeId); }).forEach(function(g){
@@ -3172,6 +3187,33 @@ function renderDashboard(){
     });
   }
   html += '</details>';
+
+  // ---- Schnellzugriff-Kacheln oben: ein Tipp springt zum Bereich ----
+  var kach = [];
+  var kachel = function(ziel, symbol, titel, anz, farbe, aktion){ kach.push({ z: ziel, s: symbol, t: titel, n: anz, f: farbe, a: aktion || '' }); };
+  if(offeneAuf > 0) kachel('', '&#9745;', 'Aufgaben', offeneAuf, '#1d5fa8', 'aufgaben');
+  if(istVollsicht()) kachel('heute', '&#10003;', (tagOffset === 0 ? 'Heute' : tagTitel) + ' erledigt', erledigtTag.length, '#2f7a4f');
+  if(istVollsicht() && erledigtTag.length) kachel('', '&#128196;', 'Tagesbericht drucken', '', '#2f7a4f', 'tbdruck');
+  kachel('ueber', '&#9888;', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12');
+  kachel('monat', '&#128197;', monatNamen[jetzt.getMonth()], diesenMonat.length, '#b26a00');
+  kachel('naechst', '&#128198;', monatNamen[naechsterMonatIndex], bald.length, '#1d5fa8');
+  if(dashZ.termine) kachel('termine', '&#128467;', 'Termine 7 Tage', dashZ.termine, '#1565c0');
+  if(dashZ.geplant) kachel('geplant', '&#128337;', 'Heute/morgen geplant', dashZ.geplant, '#5d4037');
+  if(dashZ.maengel) kachel('maengel', '&#128295;', 'Offene Mängel', dashZ.maengel, '#8a5a00');
+  if(dashZ.lager) kachel('lager', '&#128230;', 'Lager niedrig', dashZ.lager, '#c23f12');
+  kachel('innen', '&#128260;', 'Innenrevisionen', '', '#555');
+  if(istVollsicht()){ kachel('', '&#128424;', 'Bald fällig drucken', '', '#555', 'baldDruck'); kachel('', '&#9993;', 'Kunden erinnern', '', '#555', 'erinnern'); }
+  var kh = '<div class="dashKacheln" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:12px 0 4px;">';
+  kach.forEach(function(x){
+    kh += '<button type="button" class="dashKachel" data-ziel="' + x.z + '" data-aktion="' + x.a + '" style="background:#fff; border:1px solid #e6dccd; border-top:4px solid ' + x.f + '; border-radius:10px; padding:9px 6px; text-align:center; min-height:74px; cursor:pointer;">';
+    kh += '<div style="font-size:18px; line-height:1;">' + x.s + '</div>';
+    if(x.n !== '') kh += '<div style="font-size:20px; font-weight:800; color:' + x.f + '; line-height:1.15; margin-top:3px;">' + x.n + '</div>';
+    kh += '<div style="font-size:12px; font-weight:600; color:#3b2f26; line-height:1.2; margin-top:2px;">' + x.t + '</div>';
+    kh += '</button>';
+  });
+  kh += '</div>';
+  html = html.replace('%%DASHKACHELN%%', kh);
+  html += '<button type="button" id="dashNachOben" style="position:fixed; left:14px; bottom:96px; z-index:50; background:#1a1410; color:#fff; border:none; border-radius:22px; padding:10px 14px; font-weight:700; font-size:14px; box-shadow:0 2px 8px rgba(0,0,0,.35); display:none;">&#9650; Übersicht</button>';
 
   return html;
 }
@@ -23004,6 +23046,27 @@ function bindDynamic(){
   var logoutBtn = document.getElementById('logoutBtn');
   var agBox = document.getElementById('alleGeraeteBox');
   if(agBox) agBox.addEventListener('toggle', function(){ state.alleGeraeteBoxOffen = agBox.open; });
+  document.querySelectorAll('.dashKachel').forEach(function(b){
+    b.onclick = function(){
+      var akt = b.getAttribute('data-aktion');
+      if(akt === 'aufgaben'){ var ab = document.getElementById('aufgabenBannerBtn'); if(ab) ab.click(); return; }
+      if(akt === 'baldDruck'){ var bd = document.getElementById('baldFaelligDruckBtn'); if(bd) bd.click(); return; }
+      if(akt === 'erinnern'){ var er = document.getElementById('pruefErinnernBtn'); if(er) er.click(); return; }
+      if(akt === 'tbdruck'){ var tb = document.getElementById('dashTagDruckBtn'); if(tb) tb.click(); return; }
+      var el = document.getElementById('dAnk_' + b.getAttribute('data-ziel'));
+      if(!el){ toast('Dieser Bereich ist gerade leer'); return; }
+      try{ el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }catch(e){ el.scrollIntoView(); }
+      var no = document.getElementById('dashNachOben'); if(no) no.style.display = 'block';
+    };
+  });
+  var dno = document.getElementById('dashNachOben');
+  if(dno){
+    dno.onclick = function(){ var kk = document.querySelector('.dashKacheln'); if(kk){ try{ kk.scrollIntoView({ behavior: 'smooth', block: 'center' }); }catch(e){ kk.scrollIntoView(); } } dno.style.display = 'none'; };
+    var dnoPruef = function(){ var kk = document.querySelector('.dashKacheln'); if(!kk || !document.getElementById('dashNachOben')) return; var r = kk.getBoundingClientRect(); dno.style.display = (r.bottom < 0) ? 'block' : 'none'; };
+    try{ window.removeEventListener('scroll', window.__dnoScroll, true); }catch(eR){}
+    window.__dnoScroll = dnoPruef;
+    window.addEventListener('scroll', dnoPruef, true);
+  }
   document.querySelectorAll('.dashMangelZeile').forEach(function(z){ z.onclick = function(){ var kid = z.getAttribute('data-kid'); if(!kid) return; state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); }; });
   var dmA = document.getElementById('dashMaengelAlle'); if(dmA) dmA.onclick = function(){ state.dashMaengelAlle = true; render(); };
   var dtz = document.getElementById('dashTagZurueck');
