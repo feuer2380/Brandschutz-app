@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 23:40';
-var APP_VERSION_TEXT = '11.12. 23:40';
+var APP_VERSION = '2026-12-11 23:55';
+var APP_VERSION_TEXT = '11.12. 23:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -20623,7 +20623,9 @@ function modalTagesberichtListe(kundeId){
   document.querySelectorAll('[data-tbloeschen]').forEach(function(b){
     b.onclick = function(){
       var tid = b.getAttribute('data-tbloeschen');
-      if(!confirm('Diesen Tagesbericht wirklich löschen?')) return;
+      if(!confirm('Diesen Tagesbericht wirklich löschen?' + (function(){ var t0 = (state.tagesberichte || []).filter(function(x){ return x.id === tid; })[0]; return (t0 && tbLagerKurz(t0)) ? ' Das abgebuchte Material kommt wieder ins Lager.' : ''; })())) return;
+      var tbDel = (state.tagesberichte || []).filter(function(x){ return x.id === tid; })[0];
+      tbLagerZurueck(tbDel, function(){}); 
       dbDelete('tagesberichte', tid, function(){
         dbGetAll('tagesberichte', function(alle){
           state.tagesberichte = alle;
@@ -20885,6 +20887,135 @@ function tbObjektTabelleDruck(tb){
   });
   return h + '</table></div>';
 }
+// ===== Tagesbericht -> Lager automatisch abbuchen =====
+var TB_LAGER_ZUORD_ID = 'tbLagerZuordnung';
+function tbLagerNorm(t){
+  return String(t || '').toLowerCase().replace(/ä/g,'a').replace(/ö/g,'o').replace(/ü/g,'u').replace(/ß/g,'ss').replace(/[^a-z0-9]/g,'');
+}
+function tbLagerZuordnung(){
+  var e = (state.einstellungen || []).filter(function(x){ return x && x.id === TB_LAGER_ZUORD_ID; })[0];
+  return (e && e.map) ? e.map : {};
+}
+// Material-Text -> [{bez, menge}]
+function tbLagerZeilen(text){
+  var sum = {}, reihe = [];
+  String(text || '').split(/\n/).forEach(function(z){
+    var m = z.match(/^\s*([\d]+(?:[,.]\d+)?)\s*(?:x|×|stk\.?|stück)\s*(.+?)\s*$/i);
+    if(!m) return;
+    var bez = m[2].split(/\s+[–-]\s+/)[0].trim();
+    var n = parseFloat(m[1].replace(',', '.'));
+    if(!bez || !(n > 0)) return;
+    if(sum[bez] === undefined){ sum[bez] = 0; reihe.push(bez); }
+    sum[bez] += n;
+  });
+  return reihe.map(function(b){ return { bez: b, menge: sum[b] }; });
+}
+// Vorschlag: welcher Lagerartikel passt zu dieser Bezeichnung? '' = keiner, '-' = nie abbuchen
+function tbLagerArtikelFuer(bez){
+  var key = tbLagerNorm(bez);
+  var map = tbLagerZuordnung();
+  if(map[key] !== undefined){
+    if(map[key] === '-') return { id: '-', fix: true };
+    if((state.lagerartikel || []).some(function(a){ return a.id === map[key]; })) return { id: map[key], fix: true };
+  }
+  var kern = key.replace(/^neukauf/, '');
+  var basis = kern.replace(/(en|n|s)$/, '');
+  var liste = state.lagerartikel || [];
+  var exakt = liste.filter(function(a){ var n = tbLagerNorm(a.name); return n === kern || n.replace(/(en|n|s)$/, '') === basis; });
+  if(exakt.length === 1) return { id: exakt[0].id, fix: false };
+  if(basis.length >= 4){
+    var enth = liste.filter(function(a){ var n = tbLagerNorm(a.name); return n.indexOf(basis) > -1 || (n.length >= 4 && basis.indexOf(n) > -1); });
+    if(enth.length >= 1) return { id: enth[0].id, fix: false };
+  }
+  return { id: '', fix: false };
+}
+function tbLagerKurz(tb){
+  var g = tb.lagerGebucht || {}, n = 0;
+  Object.keys(g).forEach(function(k){ n += g[k] || 0; });
+  return n;
+}
+// Fenster: Material des Berichts vom Lager abbuchen (bucht nur den Unterschied zu frueher)
+function tbLagerFenster(tb, weiter){
+  var zeilen = tbLagerZeilen(tb.material);
+  var alt = tb.lagerGebucht || {};
+  var liste = (state.lagerartikel || []).slice().sort(function(a, b){ return String(a.name).localeCompare(String(b.name)); });
+  var k = kundeById(tb.kundeId);
+  var html = '<div class="modal-head"><h3>&#128230; Vom Lager abbuchen</h3><button class="close" id="mClose">&times;</button></div>';
+  html += '<div class="meta" style="margin-bottom:8px;">Tagesbericht ' + fmtDate(tb.datum) + (k ? ' &middot; ' + escapeHtml(kundeAnzeigeName(k)) : '') + '. Bitte prüfen, welcher Lagerartikel jeweils abgebucht wird. Die Zuordnung wird gemerkt.</div>';
+  if(!zeilen.length && !Object.keys(alt).length){
+    html += '<div class="card">Im Bericht steht kein Material mit Menge (z.B. „28× Prüfplakette“).</div>';
+  }
+  zeilen.forEach(function(z, i){
+    var v = tbLagerArtikelFuer(z.bez);
+    html += '<div class="card" style="padding:10px 12px; margin-bottom:8px;">';
+    html += '<div style="font-weight:700;">' + (z.menge % 1 ? String(z.menge).replace('.', ',') : z.menge) + '&times; ' + escapeHtml(z.bez) + '</div>';
+    html += '<select class="tbLagSel" data-i="' + i + '" style="margin-top:6px; width:100%;">';
+    html += '<option value="-"' + (v.id === '-' || v.id === '' ? ' selected' : '') + '>&ndash; nicht vom Lager abbuchen &ndash;</option>';
+    liste.forEach(function(a){ html += '<option value="' + escapeHtml(a.id) + '"' + (v.id === a.id ? ' selected' : '') + '>' + escapeHtml(a.name) + ' (Bestand ' + (a.bestand || 0) + ')</option>'; });
+    html += '</select>';
+    if(!v.fix && v.id && v.id !== '-') html += '<div class="meta" style="color:#b36b00;">Vorschlag &ndash; bitte kontrollieren</div>';
+    html += '</div>';
+  });
+  if(Object.keys(alt).length) html += '<div class="meta" style="margin-bottom:8px;">Schon früher abgebucht: ' + Object.keys(alt).map(function(id){ var a = liste.filter(function(x){ return x.id === id; })[0]; return (alt[id]) + '× ' + escapeHtml(a ? a.name : '?'); }).join(', ') + '. Es wird nur der Unterschied gebucht.</div>';
+  html += '<button class="btn block" id="tbLagOk" style="margin-top:6px;">&#10003; Abbuchen</button>';
+  html += '<button class="btn block secondary" id="tbLagNein" style="margin-top:8px;">Jetzt nicht</button>';
+  openModal(html);
+  var fertig = function(){ if(weiter) weiter(); else closeModal(); };
+  document.getElementById('mClose').onclick = fertig;
+  document.getElementById('tbLagNein').onclick = fertig;
+  document.getElementById('tbLagOk').onclick = function(){
+    var map = {}; var mAlt = tbLagerZuordnung(); for(var kk in mAlt) map[kk] = mAlt[kk];
+    var soll = {};
+    document.querySelectorAll('.tbLagSel').forEach(function(sel){
+      var z = zeilen[parseInt(sel.getAttribute('data-i'), 10)];
+      map[tbLagerNorm(z.bez)] = sel.value;
+      if(sel.value && sel.value !== '-') soll[sel.value] = (soll[sel.value] || 0) + z.menge;
+    });
+    var ids = {}; Object.keys(soll).concat(Object.keys(alt)).forEach(function(id){ ids[id] = 1; });
+    var wer = (tb.techniker || lagerAktuellerBenutzer());
+    var notiz = 'Tagesbericht ' + fmtDate(tb.datum) + (wer ? ' – ' + wer : '');
+    var kname = k ? kundeAnzeigeName(k) : '';
+    var aufgaben = [];
+    Object.keys(ids).forEach(function(id){
+      var diff = (soll[id] || 0) - (alt[id] || 0);
+      if(!diff) return;
+      var a = (state.lagerartikel || []).filter(function(x){ return x.id === id; })[0];
+      if(!a) return;
+      var vorher = a.bestand || 0;
+      a.bestand = Math.max(0, vorher - diff);
+      if(!a.bewegungen) a.bewegungen = [];
+      a.bewegungen.push({ datum: new Date().toISOString(), delta: a.bestand - vorher, neuerBestand: a.bestand, art: diff > 0 ? 'abgang' : 'zugang', von: lagerAktuellerBenutzer(), kunde: kname, notiz: notiz + (diff < 0 ? ' (Korrektur)' : ''), tagesberichtId: tb.id });
+      if(a.bewegungen.length > 500) a.bewegungen = a.bewegungen.slice(-500);
+      aufgaben.push(a);
+    });
+    tb.lagerGebucht = soll;
+    tb.lagerGebuchtAm = new Date().toISOString();
+    var zuord = { id: TB_LAGER_ZUORD_ID, map: map };
+    state.einstellungen = (state.einstellungen || []).filter(function(x){ return x.id !== TB_LAGER_ZUORD_ID; }).concat([zuord]);
+    var offen = aufgaben.length + 2;
+    var eins = function(){ offen--; if(offen === 0){ toast(aufgaben.length ? 'Lager abgebucht (' + aufgaben.length + ' Artikel)' : 'Lager ist schon aktuell'); fertig(); } };
+    dbPut('einstellungen', zuord, eins);
+    dbPut('tagesberichte', tb, eins);
+    aufgaben.forEach(function(a){ dbPut('lagerartikel', a, eins); });
+  };
+}
+// Beim Loeschen eines Tagesberichts: Material zurueck ins Lager
+function tbLagerZurueck(tb, cb){
+  var g = (tb && tb.lagerGebucht) || {};
+  var ids = Object.keys(g).filter(function(id){ return g[id]; });
+  if(!ids.length){ if(cb) cb(); return; }
+  var offen = ids.length;
+  ids.forEach(function(id){
+    var a = (state.lagerartikel || []).filter(function(x){ return x.id === id; })[0];
+    if(!a){ offen--; if(!offen && cb) cb(); return; }
+    var vorher = a.bestand || 0;
+    a.bestand = vorher + g[id];
+    if(!a.bewegungen) a.bewegungen = [];
+    a.bewegungen.push({ datum: new Date().toISOString(), delta: g[id], neuerBestand: a.bestand, art: 'zugang', von: lagerAktuellerBenutzer(), notiz: 'Tagesbericht ' + fmtDate(tb.datum) + ' gelöscht – zurückgebucht' });
+    dbPut('lagerartikel', a, function(){ offen--; if(!offen && cb) cb(); });
+  });
+}
+
 function modalTagesberichtNeu(kundeId, vorgabe){
   var k = kundeById(kundeId);
   if(!k) return;
@@ -20999,16 +21130,17 @@ function modalTagesberichtNeu(kundeId, vorgabe){
     if(tbObjIds){ tb.objektIds = tbObjIds; tb.objektZeilen = tbObjektZeilenLesen(); }
     dbPut('tagesberichte', tb, function(){
       state.tagesberichte.push(tb);
+      var zurAnsicht = function(){ if(tbLagerZeilen(tb.material).length) tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); else modalTagesberichtAnsicht(tb.id); };
       if(tbTermin){
         terminAbhaken(tbTermin, tb.id, function(){
           toast('Tagesbericht gespeichert, Termin erledigt');
           render();
-          modalTagesberichtAnsicht(tb.id);
+          zurAnsicht();
         });
         return;
       }
       toast('Tagesbericht gespeichert');
-      modalTagesberichtAnsicht(tb.id);
+      zurAnsicht();
     });
   };
 }
@@ -21445,8 +21577,11 @@ function modalTagesberichtAnsicht(tbId){
     if(mNeu && norm(mNeu) !== norm(tb.material)) html += '<div class="card" style="margin-top:10px; background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b>&#9888; Material hat sich geändert</b><div class="meta" style="margin:4px 0 6px; white-space:pre-line;">Neu berechnet wäre:\n' + escapeHtml(mNeu) + '</div><button type="button" class="btn small" id="tbNeuHinweisBtn">Jetzt übernehmen</button></div>';
   }catch(eTbC){}
   html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
+  if(tb.lagerGebuchtAm) html += '<button class="btn block secondary" id="tbLagerBtn" style="margin-top:10px; color:#1e7b34; border-color:#1e7b34;">&#128230; Lager abgebucht &#10003; (' + fmtDate(tb.lagerGebuchtAm) + ') &ndash; prüfen</button>';
+  else if(tbLagerZeilen(tb.material).length) html += '<button class="btn block" id="tbLagerBtn" style="margin-top:10px; background:#b36b00; border-color:#b36b00;">&#128230; Material vom Lager abbuchen</button>';
   html += '</div>';
   openModal(html);
+  if(document.getElementById('tbLagerBtn')) document.getElementById('tbLagerBtn').onclick = function(){ tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); };
   document.getElementById('mClose').onclick = function(){
     if(window.__tbAusUebersicht){ modalTagesberichtUebersicht(); return; }
     closeModal();
@@ -21469,7 +21604,7 @@ function modalTagesberichtAnsicht(tbId){
       }
       var m = tbMaterialVorschlag(ids, d);
       if(m) tb.material = m;
-      dbPut('tagesberichte', tb, function(){ toast('Bericht neu berechnet'); modalTagesberichtAnsicht(tb.id); });
+      dbPut('tagesberichte', tb, function(){ toast('Bericht neu berechnet'); if(tb.lagerGebuchtAm) tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); else modalTagesberichtAnsicht(tb.id); });
     });
   };
   document.getElementById('sendenBtnTb').onclick = function(){
