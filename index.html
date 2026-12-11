@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-11 20:05';
-var APP_VERSION_TEXT = '11.12. 20:05';
+var APP_VERSION = '2026-12-11 20:20';
+var APP_VERSION_TEXT = '11.12. 20:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -20354,6 +20354,31 @@ function tbLieferscheinMaterial(kundeId, datum){
     if(o.fuellung) dazu(o.fuellung.anz, 'Füllung/Austausch/Reparatur');
     if(o.plakette) dazu(o.plakette.anz, 'Prüfplakette');
   });
+  // mit Lieferschein: Geraete, die an dem Tag geprueft wurden, aber in KEINEM Bericht stehen, trotzdem mitzaehlen
+  if(hatLs){
+    var imBericht = function(g){
+      return (state.sammelberichte || []).some(function(sb){
+        if(sb.kundeId !== kundeId || String(sb.datum || '').substring(0, 10) !== datum) return false;
+        return (sb.geraeteSnapshot || []).some(function(x){ return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); });
+      });
+    };
+    var fehl = [];
+    (state.pruefungen || []).forEach(function(p){
+      if(p.kundeId !== kundeId || !p.erledigt || String(p.erledigtAm || p.datum || '').substring(0, 10) !== datum) return;
+      var g = geraetById(p.geraetId);
+      if(!g || g.ausgeschieden || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher' || imBericht(g)) return;
+      if(fehl.some(function(x){ return x.id === g.id; })) return;
+      var c = {}; for(var kk in g) c[kk] = g[kk]; c.ergebnis = p.ergebnis;
+      fehl.push(c);
+    });
+    if(fehl.length){
+      var plakF = fehl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung'; }).length;
+      var vsF = lsVerschleissZaehlen(fehl);
+      if(plakF) m.push(plakF + '\u00d7 Prüfplakette');
+      if(vsF.ventilkappen) m.push(vsF.ventilkappen + '\u00d7 Ventilkappen');
+      if(vsF.co2dichtung) m.push(vsF.co2dichtung + '\u00d7 CO2-Dichtung');
+    }
+  }
   // ohne Lieferschein: Pruefplaketten, Ventilkappen und CO2-Dichtungen aus den Pruefungen des Tages
   if(!hatLs){
     var gl = [];
