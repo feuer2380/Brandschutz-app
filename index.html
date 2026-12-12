@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 02:05';
-var APP_VERSION_TEXT = '12.12. 02:05';
+var APP_VERSION = '2026-12-12 06:40';
+var APP_VERSION_TEXT = '12.12. 06:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -6419,12 +6419,12 @@ function fotoKomprimieren(file, cb){
 }
 // Foto aufnehmen und an ein Geraet haengen. Bytes kommen in den "dateien"-Store,
 // im Geraet steht nur ein kleiner Verweis -> normaler Abgleich bleibt schlank.
-function fotoAnGeraet(geraetId, cb){
+function fotoAnGeraet(geraetId, cb, galerie){
   var g = geraetById(geraetId);
   if(!g){ if(cb) cb(); return; }
   try{ stopScanner(); }catch(eS){}
   var inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
+  inp.type = 'file'; inp.accept = 'image/*'; if(!galerie) inp.capture = 'environment';
   inp.style.display = 'none';
   document.body.appendChild(inp);
   try{ inp.addEventListener('cancel', function(){ if(inp.parentNode) inp.parentNode.removeChild(inp); if(cb) cb(); }); }catch(eC){}
@@ -6443,7 +6443,7 @@ function fotoAnGeraet(geraetId, cb){
       try{ db.collection(DATEIEN_STORE).doc(did).set({ id: did, dataUrl: dataURL }).catch(function(err){ console.error('Foto speichern', err); }); }catch(e){ console.error(e); }
       if(!g.mangelFotos) g.mangelFotos = [];
       g.mangelFotos.push({ id: fotoId, dateiId: did, am: am, von: von });
-      dbPut('geraete', g, function(){ toast('Foto gespeichert'); if(cb) cb(); });
+      dbPut('geraete', g, function(){ toast('Foto gespeichert'); if(cb) cb(did); });
     });
   };
   inp.click();
@@ -10472,22 +10472,53 @@ function geraeteKontrolleModal(kundenIds, datum){
   document.getElementById('kontrolleZu').onclick = zu;
   ov.onclick = function(ev){ if(ev.target === ov) zu(); };
 }
+function mbFotosFuer(g, p){
+  var alle = (g && g.mangelFotos) ? g.mangelFotos : [];
+  var did = function(f){ return f.dateiId || ('foto_' + f.id); };
+  var l;
+  if(p && p.mbFotos) l = alle.filter(function(f){ return p.mbFotos.indexOf(did(f)) > -1; });
+  else {
+    var t = new Date((p && (p.erledigtAm || p.datum)) || Date.now()).getTime() - 14 * 86400000;
+    l = alle.filter(function(f){ return new Date(f.am || 0).getTime() >= t; });
+  }
+  return l.map(function(f){ return { dateiId: did(f), am: f.am || '', text: f.text || '' }; });
+}
+var mbEntwurf = null;
 function maengelberichtVorbereiten(kundeId){
   var k = kundeById(kundeId);
   var liste = offeneMaengelVonKunde(kundeId);
   if(!k || !liste.length){ toast('Keine offenen Mängel bei diesem Objekt'); return; }
+  var ent = (mbEntwurf && mbEntwurf.kundeId === kundeId) ? mbEntwurf : null;
+  mbEntwurf = null;
   var h = '<div class="modal-head"><h3>&#128196; Mängelbericht</h3><button class="close" id="mClose">&times;</button></div>';
   h += '<div class="meta" style="margin-bottom:8px;">' + escapeHtml(kundeAnzeigeName(k)) + (k.objekt ? ' &middot; <b style="color:#b26a00;">' + escapeHtml(objektKurz(k)) + '</b>' : '') + ' &middot; ' + liste.length + ' Mängel</div>';
   h += '<label>Eigener Text (steht oben im Bericht, vor den Mängeln)</label>';
-  h += '<textarea id="mbZusatz" rows="4" placeholder="z.B. Bitte die Türschließer bis Ende Jänner tauschen lassen. Gerne erstellen wir ein Angebot.">' + escapeHtml(k.maengelberichtText || '') + '</textarea>';
-  h += '<div class="section-title" style="margin-top:12px;">Mängel &ndash; Text anpassen</div>';
+  h += '<textarea id="mbZusatz" rows="4" placeholder="z.B. Bitte die Türschließer bis Ende Jänner tauschen lassen. Gerne erstellen wir ein Angebot.">' + escapeHtml(ent ? ent.zusatz : (k.maengelberichtText || '')) + '</textarea>';
+  h += '<div class="section-title" style="margin-top:12px;">Mängel &ndash; Text und Fotos</div>';
+  h += '<div class="meta" style="margin-bottom:6px;">Foto antippen = in den Bericht ja/nein (grüner Rahmen = kommt hinein). Unter jedes Foto kann ein Text.</div>';
   liste.forEach(function(e){
-    var nF = mangelFotosZurPruefung(e.g, e.p.erledigtAm || e.p.datum).length;
+    var nF = 0;
     h += '<div class="card" style="padding:8px 10px;"><div style="font-weight:700; font-size:13px;">Nr. ' + geraeteNummerWert(e.g) + ' &middot; ' + escapeHtml(e.g.typ || '') + (e.g.standort ? ' &middot; ' + escapeHtml(e.g.standort) : '') + (nF ? ' &middot; &#128247; ' + nF : '') + '</div>';
-    h += '<textarea class="mbText" data-pid="' + e.p.id + '" rows="2" style="margin-top:4px;" placeholder="Was genau ist der Mangel?">' + escapeHtml(e.p.bemerkung || '') + '</textarea></div>';
+    h += '<textarea class="mbText" data-pid="' + e.p.id + '" rows="2" style="margin-top:4px;" placeholder="Was genau ist der Mangel?">' + escapeHtml(ent && ent.texte[e.p.id] !== undefined ? ent.texte[e.p.id] : (e.p.bemerkung || '')) + '</textarea>';
+    var gew = (ent && ent.sel[e.p.id]) ? ent.sel[e.p.id] : mbFotosFuer(e.g, e.p).map(function(f){ return f.dateiId; });
+    var fl = (e.g.mangelFotos || []).slice().sort(function(a, b){ return String(b.am || '').localeCompare(String(a.am || '')); });
+    if(fl.length){
+      h += '<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;">';
+      fl.forEach(function(f){
+        var did = f.dateiId || ('foto_' + f.id);
+        var an = gew.indexOf(did) > -1;
+        var cap = (ent && ent.caps[did] !== undefined) ? ent.caps[did] : (f.text || '');
+        h += '<div style="width:96px;"><img class="mbFoto mangelFotoThumbMb" data-pid="' + e.p.id + '" data-did="' + escapeHtml(did) + '" data-an="' + (an ? '1' : '0') + '" style="width:96px; height:96px; object-fit:cover; border-radius:8px; background:#2c231f; box-sizing:border-box; border:4px solid ' + (an ? '#2f7a4f' : '#d8cfc4') + '; opacity:' + (an ? '1' : '.45') + ';">';
+        h += '<div class="meta" style="font-size:10px; text-align:center;">' + (f.am ? fmtDate(f.am) : '') + '</div>';
+        h += '<input type="text" class="mbFotoText" data-gid="' + e.g.id + '" data-did="' + escapeHtml(did) + '" value="' + escapeHtml(cap) + '" placeholder="Text zum Foto" style="font-size:12px; padding:5px 6px; margin:0; width:96px; box-sizing:border-box;"></div>';
+      });
+      h += '</div>';
+    }
+    h += '<button type="button" class="btn small secondary mbFotoDazu" data-gid="' + e.g.id + '" data-pid="' + e.p.id + '" style="margin-top:6px;">&#128247; Foto hinzufügen</button>';
+    h += '</div>';
   });
   h += '<label style="margin-top:8px;">Schlusstext (optional, statt dem Standard-Satz)</label>';
-  h += '<textarea id="mbSchluss" rows="2" placeholder="Für Rückfragen und ein Angebot zur Behebung stehen wir Ihnen gerne zur Verfügung.">' + escapeHtml(k.maengelberichtSchluss || '') + '</textarea>';
+  h += '<textarea id="mbSchluss" rows="2" placeholder="Für Rückfragen und ein Angebot zur Behebung stehen wir Ihnen gerne zur Verfügung.">' + escapeHtml(ent ? ent.schluss : (k.maengelberichtSchluss || '')) + '</textarea>';
   // Unterschrift: zuletzt verwendete Techniker-Unterschrift oder neu unterschreiben
   var letzteSig = '';
   (state.sammelberichte || []).slice().sort(function(a, b){ return String(b.datum || '').localeCompare(String(a.datum || '')); }).some(function(sb){ if(sb.unterschriftTechniker && String(sb.unterschriftTechniker).indexOf('data:image') === 0){ letzteSig = sb.unterschriftTechniker; return true; } return false; });
@@ -10497,6 +10528,23 @@ function maengelberichtVorbereiten(kundeId){
   h += '<button class="btn block" id="mbErstellen" style="margin-top:12px; font-size:17px; padding:13px;">PDF erstellen</button>';
   openModal(h);
   document.getElementById('mClose').onclick = closeModal;
+  // Fotos laden + an/aus
+  document.querySelectorAll('.mangelFotoThumbMb').forEach(function(im){ dateiLaden({ dateiId: im.getAttribute('data-did') }, function(src){ if(src) im.src = src; }); });
+  document.querySelectorAll('.mbFoto').forEach(function(im){ im.onclick = function(){ var an = im.getAttribute('data-an') !== '1'; im.setAttribute('data-an', an ? '1' : '0'); im.style.borderColor = an ? '#2f7a4f' : '#d8cfc4'; im.style.opacity = an ? '1' : '.45'; }; });
+  var entwurfLesen = function(){
+    var e2 = { kundeId: kundeId, zusatz: document.getElementById('mbZusatz').value, schluss: document.getElementById('mbSchluss').value, texte: {}, sel: {}, caps: {} };
+    document.querySelectorAll('.mbText').forEach(function(t){ e2.texte[t.getAttribute('data-pid')] = t.value; e2.sel[t.getAttribute('data-pid')] = []; });
+    document.querySelectorAll('.mbFoto').forEach(function(im){ var pid = im.getAttribute('data-pid'); if(!e2.sel[pid]) e2.sel[pid] = []; if(im.getAttribute('data-an') === '1') e2.sel[pid].push(im.getAttribute('data-did')); });
+    document.querySelectorAll('.mbFotoText').forEach(function(t){ e2.caps[t.getAttribute('data-did')] = t.value; });
+    return e2;
+  };
+  document.querySelectorAll('.mbFotoDazu').forEach(function(b){ b.onclick = function(){
+    var e2 = entwurfLesen(); var pid = b.getAttribute('data-pid');
+    fotoAnGeraet(b.getAttribute('data-gid'), function(neuDid){
+      if(neuDid){ if(!e2.sel[pid]) e2.sel[pid] = []; e2.sel[pid].push(neuDid); }
+      mbEntwurf = e2; maengelberichtVorbereiten(kundeId);
+    }, true);
+  }; });
   var mbSig = initSigPad('mbSig');
   var mbSigNeu = !letzteSig;
   if(document.getElementById('mbSigNeuBtn')) document.getElementById('mbSigNeuBtn').onclick = function(){ mbSigNeu = true; document.getElementById('mbSigAltBox').style.display = 'none'; this.style.display = 'none'; document.getElementById('mbSigNeuBox').style.display = ''; mbSig = initSigPad('mbSig'); };
@@ -10506,11 +10554,24 @@ function maengelberichtVorbereiten(kundeId){
     var schluss = String(document.getElementById('mbSchluss').value || '').trim();
     // Texte merken: eigener Text beim Kunden, Mangel-Texte bei der Pruefung
     if((k.maengelberichtText || '') !== zusatz || (k.maengelberichtSchluss || '') !== schluss){ k.maengelberichtText = zusatz; k.maengelberichtSchluss = schluss; dbPut('kunden', k, function(){}); }
+    var e3 = entwurfLesen();
     document.querySelectorAll('.mbText').forEach(function(t){
       var p = state.pruefungen.filter(function(x){ return x.id === t.getAttribute('data-pid'); })[0];
       var v = String(t.value || '').trim();
-      if(p && (p.bemerkung || '') !== v){ p.bemerkung = v; dbPut('pruefungen', p, function(){}); }
+      if(!p) return;
+      var neuSel = e3.sel[p.id] || [];
+      var geaendert = (p.bemerkung || '') !== v || JSON.stringify(p.mbFotos || null) !== JSON.stringify(neuSel);
+      p.bemerkung = v; p.mbFotos = neuSel;
+      if(geaendert) dbPut('pruefungen', p, function(){});
     });
+    // Foto-Texte beim Geraet speichern
+    var gGeaendert = {};
+    document.querySelectorAll('.mbFotoText').forEach(function(t){
+      var g = geraetById(t.getAttribute('data-gid')); if(!g || !g.mangelFotos) return;
+      var did = t.getAttribute('data-did'), v = String(t.value || '').trim();
+      g.mangelFotos.forEach(function(f){ if((f.dateiId || ('foto_' + f.id)) === did && (f.text || '') !== v){ f.text = v; gGeaendert[g.id] = g; } });
+    });
+    Object.keys(gGeaendert).forEach(function(id){ dbPut('geraete', gGeaendert[id], function(){}); });
     var sig = mbSigNeu ? sigBild(mbSig) : letzteSig;
     closeModal();
     maengelberichtErstellen(kundeId, { zusatz: zusatz, schluss: schluss, sig: sig || '' });
@@ -10526,7 +10587,7 @@ function maengelberichtErstellen(kundeId, mbOpt){
   // Fotos laden
   var fotos = {};
   var alle = [];
-  liste.forEach(function(e){ mangelFotosZurPruefung(e.g, e.p.erledigtAm || e.p.datum).forEach(function(f){ alle.push(f.dateiId); }); fotos[e.g.id] = mangelFotosZurPruefung(e.g, e.p.erledigtAm || e.p.datum); });
+  liste.forEach(function(e){ var fz = mbFotosFuer(e.g, e.p); fz.forEach(function(f){ alle.push(f.dateiId); }); fotos[e.g.id] = fz; });
   var daten = {};
   var offen = alle.length;
   var weiter = function(){
@@ -10597,6 +10658,7 @@ function maengelberichtPdf(k, liste, fotos, daten, mbOpt){
     var txt = pdf.splitTextToSize(T(p.bemerkung || g.maengel || 'Reparatur nötig'), BR - 24);
     var fl = (fotos[g.id] || []).filter(function(f){ return daten[f.dateiId]; });
     var fotoH = 150, fotoB = 200;
+    if(fl.some(function(f){ return f.text; })) fotoH = 150 + 24;
     var reihen = Math.ceil(fl.length / 2);
     var h = 34 + txt.length * 13 + (reihen ? reihen * (fotoH + 8) + 4 : 0) + 10;
     platz(Math.min(h, UNTEN - R));
@@ -10612,9 +10674,11 @@ function maengelberichtPdf(k, liste, fotos, daten, mbOpt){
       try{
         var src = daten[fl[fi].dateiId];
         var pr = pdf.getImageProperties(src);
+        var bildMax = fl[fi].text || fotoH > 150 ? 150 : fotoH;
         var w = fotoB, hh = fotoB * pr.height / pr.width;
-        if(hh > fotoH){ hh = fotoH; w = fotoH * pr.width / pr.height; }
+        if(hh > bildMax){ hh = bildMax; w = bildMax * pr.width / pr.height; }
         pdf.addImage(src, String(src).indexOf('image/png') > -1 ? 'PNG' : 'JPEG', R + 10 + col * (fotoB + 14), y, w, hh);
+        if(fl[fi].text){ schrift('italic', 9, [60, 50, 40]); pdf.text(pdf.splitTextToSize(T(fl[fi].text), fotoB).slice(0, 2), R + 10 + col * (fotoB + 14), y + hh + 10); }
       }catch(eI){}
       if(col === 1 || fi === fl.length - 1) y += fotoH + 8;
     }
