@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 10:55';
-var APP_VERSION_TEXT = '12.12. 10:55';
+var APP_VERSION = '2026-12-12 22:10';
+var APP_VERSION_TEXT = '12.12. 22:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -15876,7 +15876,11 @@ function zeitZeilenText(liste){
   return liste.map(function(z, i){
     var t = zeitTypText(z, i > 0 ? liste[i - 1] : null);
     var zeigeOrt = z.ort && !(z.typ === 'pause_start' && z.ort === 'Arzt');
-    return zeitUhr(z.zeit) + ' ' + t + (zeigeOrt ? ' (' + escapeHtml(zeitOrtText(z)) + ')' : '');
+    var von = String(z.erstelltVon || '');
+    var vonTxt = '';
+    if(von === 'Terminal') vonTxt = 'Terminal';
+    else if(von && von !== z.mitarbeiter && !(von === 'Chef' && z.mitarbeiter === CHEF_NAME)) vonTxt = 'von ' + (von === 'Chef' ? 'Chef' : zustaendigKurz(von));
+    return zeitUhr(z.zeit) + ' ' + t + (zeigeOrt ? ' (' + escapeHtml(zeitOrtText(z)) + ')' : '') + (vonTxt ? ' <span style="opacity:.7;">&middot; ' + escapeHtml(vonTxt) + '</span>' : '');
   });
 }
 
@@ -15928,9 +15932,22 @@ function zeitAktionenHtml(name, st){
   return h;
 }
 
+var zeitLetzterStempel = {};
 function zeitKlick(btn, cb){
-  btn.disabled = true;
   var name = btn.getAttribute('data-zeitname');
+  var typK = btn.getAttribute('data-zeitstempel');
+  var uzK = ''; document.querySelectorAll('input[data-zeitzeit]').forEach(function(u){ if(u.getAttribute('data-zeitzeit') === name && u.value) uzK = u.value; });
+  // Doppel-Tipp-Schutz: innerhalb von 60 Sekunden nach einem Stempel nicht nochmal stempeln (ausser mit eigener Uhrzeit)
+  if(!uzK && zeitLetzterStempel[name] && (Date.now() - zeitLetzterStempel[name]) < 60000){ toast(zustaendigKurz(name) + ': gerade erst gestempelt'); return; }
+  if(!uzK && typK === 'gehen'){
+    var stK = zeitStatus(name);
+    var kom = stK.liste.filter(function(z){ return z.typ === 'kommen'; }).pop();
+    var seit = kom ? (Date.now() - new Date(kom.zeit).getTime()) : 0;
+    if(kom && seit < 3 * 3600000 && !confirm(zustaendigKurz(name) + ' wirklich GEHEN stempeln?\n\nKommen war erst um ' + zeitUhr(kom.zeit) + ' Uhr.')) return;
+  }
+  zeitLetzterStempel[name] = Date.now();
+  btn.disabled = true;
+  document.querySelectorAll('[data-zeitstempel]').forEach(function(b2){ if(b2.getAttribute('data-zeitname') === name) b2.disabled = true; });
   var ort = btn.getAttribute('data-zeitortfix') || (btn.getAttribute('data-zeitarzt') ? 'arzt' : zeitOrtWertLesen(name));
   var uz = '';
   var uels = document.querySelectorAll('input[data-zeitzeit]');
