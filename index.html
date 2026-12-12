@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 10:20';
-var APP_VERSION_TEXT = '12.12. 10:20';
+var APP_VERSION = '2026-12-12 10:55';
+var APP_VERSION_TEXT = '12.12. 10:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22585,7 +22585,29 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
         try{ seite.drawText(oTxt, oOpt); }catch(eOT){}
       }
     }
-    (opt.positionen || []).forEach(function(pos){
+    // Vorgedruckte Zeilen "Verwendetes Material": Ventilkappen, Kleinmaterial, CO2-Dichtung
+    var vorgedruckt = [
+      { re: /^ventilkappe/i, anz: 'Text39', preis: 'PREIS €_1', betrag: 'Text25' },
+      { re: /^kleinmaterial/i, anz: 'Text40', preis: 'PREIS €_2', betrag: 'Text26' },
+      { re: /^co2[\s-]*dichtung/i, anz: 'Text41', preis: 'PREIS €_3', betrag: 'Text27' }
+    ];
+    var vgBelegt = {};
+    var positionenRest = (opt.positionen || []).filter(function(pos){
+      if(!pos || (!lsNum(pos.anz) && !lsNum(pos.preis))) return false;
+      var bz = String(pos.bez || '').trim();
+      for(var vg = 0; vg < vorgedruckt.length; vg++){
+        if(vorgedruckt[vg].re.test(bz) && !vgBelegt[vg]){
+          vgBelegt[vg] = 1;
+          var a0 = lsNum(pos.anz), p0 = lsNum(pos.preis), b0 = a0 > 0 ? a0 * p0 : p0;
+          if(a0 > 0) setze(vorgedruckt[vg].anz, a0);
+          if(p0 > 0 && a0 > 0) setze(vorgedruckt[vg].preis, lsEur(p0));
+          if(p0 > 0){ setze(vorgedruckt[vg].betrag, lsEur(b0)); netto += b0; }
+          return false;
+        }
+      }
+      return true;
+    });
+    positionenRest.forEach(function(pos){
       if(!pos || (!lsNum(pos.anz) && !lsNum(pos.preis))) return;
       if(!frei.length) return;
       var slot = frei.shift();
@@ -22668,10 +22690,13 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
       setze(' 20  MwSt', lsEur(netto * 0.2));
       setze('Endbetrag', lsEur(netto * 1.2));
     }
-    if(rechnung){
-      if(opt.bezahlt === 'ja') haken('bezahlt');
-      else if(opt.bezahlt === 'nein') haken('nicht bezahlt');
+    if(opt.mailOk){
+      haken('Ich bin mit der Übermittlung der Rechnung per Mail einverstanden EMail');
+      if(opt.mail) setze('E-Mail', opt.mail, 10);
     }
+    // bezahlt / nicht bezahlt: bei Rechnung und Lieferschein ankreuzbar
+    if(opt.bezahlt === 'ja') haken('bezahlt');
+    else if(opt.bezahlt === 'nein') haken('nicht bezahlt');
     if(daten.berichtNummern.length){
       setze('CO2DichtungRow1', 'Lt. Prüfbericht Nr. ' + daten.berichtNummern.join(', ') + (opt.blatt ? '  ·  ' + opt.blatt : ''), daten.berichtNummern.length > 2 ? 7 : 9);
     } else if(opt.blatt){
@@ -22720,7 +22745,7 @@ function lieferscheinPdfMehrseitig(daten, vorlageBytes, opt){
   var PRO_BLATT = 9;
   if(g.length <= PRO_BLATT) return lieferscheinPdfErzeugen(daten, vorlageBytes, opt);
   var PL = window.PDFLib;
-  var nPos = (opt.positionen || []).filter(function(pos){ return pos && (lsNum(pos.anz) || lsNum(pos.preis)); }).length + (daten.objektZeile ? 1 : 0);
+  var nPos = (opt.positionen || []).filter(function(pos){ return pos && (lsNum(pos.anz) || lsNum(pos.preis)) && !/^(ventilkappe|kleinmaterial|co2[\s-]*dichtung)/i.test(String(pos.bez || '').trim()); }).length + (daten.objektZeile ? 1 : 0);
   var kapLetzt = Math.max(0, PRO_BLATT - nPos);
   var idx = [];
   for(var i = 0; i < g.length; i++) idx.push(i);
@@ -22866,8 +22891,10 @@ function modalLieferschein(berichte, k){
   html += '<button type="button" class="btn small secondary" id="lsPosAdd">+ Position hinzufügen</button></div>';
   html += '<div id="lsSummen" style="margin-top:12px; padding:10px 12px; background:#f6efe2; border-radius:10px; font-size:14px;"></div>';
   html += '<div class="meta" style="margin-top:8px;">Bei <b>Rechnung</b> mit Preisen wird der Endbetrag automatisch beim Kunden unter &bdquo;Rechnungen&ldquo; eingetragen (bezahlt oder offen).</div>';
-  html += '<div id="lsBezahltHinweis" class="meta" style="margin-top:10px;">Lieferschein: Zahlung bleibt offen (kein Kreuz bei bezahlt).</div>';
-  html += '<div id="lsBezahltBox" style="margin-top:10px; display:none; flex-wrap:wrap; align-items:center; gap:8px 0;"><span style="font-weight:600; margin-right:12px;">Zahlung:</span>';
+  html += '<div id="lsBezahltHinweis" class="meta" style="margin-top:10px;">Lieferschein: „offen“ = kein Kreuz. Bei Bedarf „bezahlt“ oder „nicht bezahlt“ ankreuzen.</div>';
+  html += '<label style="display:flex; align-items:center; gap:10px; margin-top:12px; font-weight:600; color:var(--ink);"><input type="checkbox" id="lsMailOk" style="width:22px; height:22px; margin:0;"' + (k && k.rechnungPerMail ? ' checked' : '') + '> Kunde ist mit Rechnung per Mail einverstanden</label>';
+  html += '<div id="lsMailBox" style="display:' + (k && k.rechnungPerMail ? 'block' : 'none') + '; margin-top:6px;"><input type="email" id="lsMailAdr" autocomplete="off" autocapitalize="off" placeholder="E-Mail-Adresse des Kunden" value="' + escapeHtml(k ? (k.rechnungMail || k.email || '') : '') + '"><div class="meta">Wird beim Kunden gespeichert.</div></div>';
+  html += '<div id="lsBezahltBox" style="margin-top:10px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 0;"><span style="font-weight:600; margin-right:12px;">Zahlung:</span>';
   html += '<label style="display:inline-flex; align-items:center; gap:6px; font-weight:400; margin:0 14px 0 0; width:auto;"><input type="radio" name="lsBez" value="" checked style="width:auto; margin:0;"> offen</label>';
   html += '<label style="display:inline-flex; align-items:center; gap:6px; font-weight:400; margin:0 14px 0 0; width:auto;"><input type="radio" name="lsBez" value="ja" style="width:auto; margin:0;"> bezahlt</label>';
   html += '<label style="display:inline-flex; align-items:center; gap:6px; font-weight:400; margin:0 14px 0 0; width:auto;"><input type="radio" name="lsBez" value="nein" style="width:auto; margin:0;"> nicht bezahlt</label></div>';
@@ -22884,6 +22911,8 @@ function modalLieferschein(berichte, k){
     sbGeraetNachtragen(berichte, daten.fehlendInfo || [], function(){ modalLieferschein(berichte, k); });
   };
   document.getElementById('lsSchliessen').onclick = closeModal;
+  var lsMailCb = document.getElementById('lsMailOk');
+  if(lsMailCb) lsMailCb.onchange = function(){ document.getElementById('lsMailBox').style.display = lsMailCb.checked ? 'block' : 'none'; if(lsMailCb.checked) setTimeout(function(){ var m = document.getElementById('lsMailAdr'); if(m && !m.value) m.focus(); }, 50); };
 
   var opt = function(){
     var gp = [];
@@ -22906,7 +22935,9 @@ function modalLieferschein(berichte, k){
       arbeitszeit: { anz: val('lsArbAnz'), preis: val('lsArbPr') },
       fahrtkosten: { anz: val('lsFahrAnz'), preis: val('lsFahrPr') },
       positionen: pos,
-      bezahlt: bezEl ? bezEl.value : ''
+      bezahlt: bezEl ? bezEl.value : '',
+      mailOk: !!(document.getElementById('lsMailOk') && document.getElementById('lsMailOk').checked),
+      mail: String(val('lsMailAdr') || '').trim()
     };
   };
   var zeileNetto = function(o){ var a = lsNum(o.anz), pr = lsNum(o.preis); return pr > 0 ? (a > 0 ? a * pr : pr) : 0; };
@@ -22957,7 +22988,7 @@ function modalLieferschein(berichte, k){
   var zahlungNachModus = function(){
     var mEl = document.querySelector('input[name="lsModus"]:checked');
     var istRechnung = mEl && mEl.value === 'rechnung';
-    document.getElementById('lsBezahltBox').style.display = istRechnung ? 'flex' : 'none';
+    document.getElementById('lsBezahltBox').style.display = 'flex';
     document.getElementById('lsBezahltHinweis').style.display = istRechnung ? 'none' : '';
     var ziel = document.querySelector('input[name="lsBez"][value="' + (istRechnung ? 'ja' : '') + '"]');
     if(ziel) ziel.checked = true;
@@ -23041,6 +23072,14 @@ function modalLieferschein(berichte, k){
     if(bR){ bR.checked = true; }
   }
   var lsSpeichern = function(cb2){
+    try{
+      var oM = opt();
+      if(k && (oM.mailOk !== !!k.rechnungPerMail || (oM.mailOk && oM.mail && oM.mail !== (k.rechnungMail || '')))){
+        k.rechnungPerMail = oM.mailOk;
+        if(oM.mailOk && oM.mail){ k.rechnungMail = oM.mail; if(!k.email) k.email = oM.mail; }
+        dbPut('kunden', k, function(){});
+      }
+    }catch(eMl){}
     if(berichte.length !== 1){ if(cb2) cb2(); return; }
     var o3 = opt(); o3.am = new Date().toISOString();
     berichte[0].lsOpt = o3;
