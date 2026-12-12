@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 08:50';
-var APP_VERSION_TEXT = '12.12. 08:50';
+var APP_VERSION = '2026-12-12 09:05';
+var APP_VERSION_TEXT = '12.12. 09:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1483,7 +1483,8 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
       var s2 = Math.min(wunsch, Math.floor(maxS * 10) / 10);
       return Math.max(0.8, s2);
     };
-    var pdfVersuch = function(skala, extra){
+    var pdfVersuch = function(skala, extra, radikalWunsch){
+      var radikal = !!radikalWunsch;
       skala = skalaBegrenzen(skala);
       var o = {
         scale: skala,
@@ -1496,6 +1497,26 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
         // Seitenumbruch-Stellen direkt im gezeichneten Abbild messen (genau dieselbe Anordnung wie im PDF)
         onclone: function(klonDoc, klonEl){
           try{ klonEl.style.opacity = '1'; }catch(eO){}
+          // "The index is not in the allowed range" (iPhone): entsteht bei Hintergrundbildern/Bildern mit Groesse 0.
+          // App-Hintergrund (Flammen) im Abbild abschalten und leere Bilder/Hintergruende entfernen.
+          try{
+            var stK = klonDoc.createElement('style');
+            stK.textContent = 'body::before, body::after, html body.bgFlammenDunkel::before, body:not(.flammenSeite)::before{display:none !important; content:none !important; background:none !important;} html, body{background:#ffffff !important;}';
+            klonDoc.head.appendChild(stK);
+            klonDoc.body.className = '';
+            var winK = klonDoc.defaultView;
+            klonEl.querySelectorAll('*').forEach(function(el){
+              var r0 = el.getBoundingClientRect();
+              var leer = r0.width < 1 || r0.height < 1;
+              if(el.tagName === 'IMG'){
+                if(leer || !el.naturalWidth || !el.naturalHeight || !el.getAttribute('src')){ if(el.parentNode) el.parentNode.removeChild(el); }
+                return;
+              }
+              var bgi = winK.getComputedStyle(el).backgroundImage;
+              if(bgi && bgi !== 'none' && (leer || radikal)) el.style.backgroundImage = 'none';
+              if(radikal){ el.style.boxShadow = 'none'; }
+            });
+          }catch(eSan){}
           try{ var m = messeBruch(klonEl); if(m.p.length) bruchCss = m; }catch(eM){}
           // Lage der vereinfachten Bilder (Unterschriften) im gezeichneten Abbild merken
           try{
@@ -1528,7 +1549,7 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
     };
     var versuch2 = function(){
       var zurueck = canvasWeg();
-      return pdfVersuch(2).then(function(c){ zurueck(); return c; }, function(e){ zurueck(); throw e; });
+      return pdfVersuch(2, null, true).then(function(c){ zurueck(); return c; }, function(e){ zurueck(); throw e; });
     };
     dateiBilderFuellen(pa).then(function(){ return bilderBereit(); }).then(function(){ bilderVereinfachen(); return bilderBereit(); }).then(function(){ bilderPruefen(); return pdfVersuch(3); }).catch(function(e1){
       fehlerListe.push('V1: ' + (e1 && e1.message ? e1.message : e1));
