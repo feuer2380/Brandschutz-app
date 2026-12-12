@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 06:40';
-var APP_VERSION_TEXT = '12.12. 06:40';
+var APP_VERSION = '2026-12-12 08:50';
+var APP_VERSION_TEXT = '12.12. 08:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22273,7 +22273,7 @@ function lsVerschleissZaehlen(geraeteListe){
 function lieferscheinDaten(berichte, k){
   var gruppen = [];
   var index = {};
-  var plaketten = 0, geraeteAnz = 0, neuAnz = 0, fehlend = [];
+  var plaketten = 0, geraeteAnz = 0, neuAnz = 0, fehlend = [], fehlendInfo = [];
   var feuerloescher = false;
   var nummern = [];
   var datum = null;
@@ -22297,7 +22297,7 @@ function lieferscheinDaten(berichte, k){
         if(!gp || gp.ausgeschieden) return;
         var drin = liste.some(function(x){ return String(x.nr) === String(gp.nr) && String(x.typ || '') === String(gp.typ || ''); });
         var t = 'Nr. ' + (gp.nr || '?') + ' ' + (gp.typ || '');
-        if(!drin && fehlend.indexOf(t) < 0) fehlend.push(t);
+        if(!drin && fehlend.indexOf(t) < 0){ fehlend.push(t); fehlendInfo.push({ gid: gp.id, pid: pp.id, sbId: sb.id }); }
       });
     }catch(eFe){}
     for(var i = 0; i < liste.length; i++){
@@ -22376,6 +22376,7 @@ function lieferscheinDaten(berichte, k){
     geraeteAnz: geraeteAnz,
     neuAnz: neuAnz,
     fehlend: fehlend,
+    fehlendInfo: fehlendInfo,
     verschleiss: lsVerschleissZaehlen([].concat.apply([], berichte.map(function(b){ return b.geraeteSnapshot || []; }))),
     berichtNummern: nummern,
     begehung: begehung,
@@ -22735,6 +22736,38 @@ function lsVorlageLaden(cb){
   }catch(err){ cb(err); }
 }
 
+// Geraet, das am Berichtstag geprueft wurde, nachtraeglich in den Pruefbericht aufnehmen
+function sbGeraetNachtragen(berichte, infos, cb){
+  var geaendert = {};
+  infos.forEach(function(inf){
+    var g = geraetById(inf.gid);
+    var p = (state.pruefungen || []).filter(function(x){ return x.id === inf.pid; })[0];
+    if(!g || !p) return;
+    var kat = (g.kategorie || 'Feuerlöscher').trim();
+    // passender Bericht: gleiche Geraeteart, sonst der angegebene
+    var sb = berichte.filter(function(b){ return (b.geraeteSnapshot || []).some(function(x){ return (x.kategorie || 'Feuerlöscher').trim() === kat; }); })[0]
+      || berichte.filter(function(b){ return b.id === inf.sbId; })[0] || berichte[0];
+    if(!sb) return;
+    var bj = null; try{ bj = istInnenrevisionspflichtig(g) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null; }catch(eB){}
+    var erg = p.ergebnis || 'In Ordnung';
+    if(!sb.geraeteSnapshot) sb.geraeteSnapshot = [];
+    sb.geraeteSnapshot.push({
+      geraetId: g.id, nr: g.nr || (sb.geraeteSnapshot.length + 1), typ: g.typ, kategorie: kat,
+      standort: g.standort || '', baujahr: g.baujahr || null, seriennummer: g.seriennummer || '',
+      ergebnis: erg, notiz: erg === 'In Ordnung' ? '' : (p.bemerkung || ''),
+      naechstePruefung: g.naechstePruefung || null, letztePruefung: g.letztePruefung || null,
+      innenrevision: bj ? bj.label : null, letzteInnenrevision: g.letzteInnenrevision || null,
+      maengel: null, dienstErgebnisse: null, nachgetragen: true
+    });
+    sb.geraeteSnapshot.sort(function(a, b){ var na = parseFloat(a.nr), nb = parseFloat(b.nr); if(!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb; return String(a.nr).localeCompare(String(b.nr)); });
+    p.imSammelbericht = sb.id;
+    dbPut('pruefungen', p, function(){});
+    geaendert[sb.id] = sb;
+  });
+  var ids = Object.keys(geaendert), offen = ids.length;
+  if(!offen){ if(cb) cb(); return; }
+  ids.forEach(function(id){ dbPut('sammelberichte', geaendert[id], function(){ offen--; if(!offen){ toast('In den Prüfbericht aufgenommen'); if(cb) cb(); } }); });
+}
 function modalLieferschein(berichte, k){
   var daten;
   try{ daten = lieferscheinDaten(berichte, k); }catch(e){ toast('Lieferschein-Fehler: ' + (e && e.message ? e.message : e)); return; }
@@ -22749,7 +22782,7 @@ function modalLieferschein(berichte, k){
   var html = '';
   html += '<div class="modal-head"><h3>Lieferschein / Rechnung</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div class="meta" style="margin-bottom:10px;">' + escapeHtml(k ? k.name : '') + ' &middot; ' + daten.datum + ' &middot; <b>' + daten.geraeteAnz + ' Geräte</b> im Bericht</div>';
-  if(daten.fehlend && daten.fehlend.length) html += '<div class="card" style="padding:10px 12px; background:#fdecea; color:#b71c1c; font-size:13px; margin-bottom:10px;"><b>&#9888; Achtung: ' + daten.fehlend.length + ' Gerät' + (daten.fehlend.length === 1 ? '' : 'e') + ' an diesem Tag geprüft, aber NICHT im Prüfbericht:</b><br>' + daten.fehlend.map(escapeHtml).join('<br>') + '<div style="margin-top:4px; color:#555;">Diese Geräte fehlen auch am Lieferschein (Plakette, Kleinmaterial). Bitte einen Bericht für sie erstellen.</div></div>';
+  if(daten.fehlend && daten.fehlend.length) html += '<div class="card" style="padding:10px 12px; background:#fdecea; color:#b71c1c; font-size:13px; margin-bottom:10px;"><b>&#9888; Achtung: ' + daten.fehlend.length + ' Gerät' + (daten.fehlend.length === 1 ? '' : 'e') + ' an diesem Tag geprüft, aber NICHT im Prüfbericht:</b><br>' + daten.fehlend.map(escapeHtml).join('<br>') + '<div style="margin-top:4px; color:#555;">Diese Geräte fehlen auch am Lieferschein (Plakette, Kleinmaterial).</div><button type="button" class="btn block" id="lsFehlendDazu" style="margin-top:8px; background:#b71c1c;">&#10133; ' + (daten.fehlend.length === 1 ? 'Dieses Gerät' : 'Diese ' + daten.fehlend.length + ' Geräte') + ' in den Prüfbericht aufnehmen</button></div>';
   html += '<div style="display:flex; gap:16px; margin-bottom:12px;">';
   html += '<label style="display:flex; align-items:center; gap:6px; font-weight:400;"><input type="radio" name="lsModus" value="lieferschein" checked> Lieferschein</label>';
   html += '<label style="display:flex; align-items:center; gap:6px; font-weight:400;"><input type="radio" name="lsModus" value="rechnung"> Rechnung</label>';
@@ -22800,6 +22833,11 @@ function modalLieferschein(berichte, k){
   html += '<button class="btn block secondary" id="lsSchliessen" style="margin-top:10px;">Schließen</button>';
   openModal(html);
   document.getElementById('mClose').onclick = closeModal;
+  var lsFD = document.getElementById('lsFehlendDazu');
+  if(lsFD) lsFD.onclick = function(){
+    if(!confirm('In den Prüfbericht aufnehmen:\n' + daten.fehlend.join('\n') + '\n\nDer Prüfbericht und der Lieferschein werden damit ergänzt.')) return;
+    sbGeraetNachtragen(berichte, daten.fehlendInfo || [], function(){ modalLieferschein(berichte, k); });
+  };
   document.getElementById('lsSchliessen').onclick = closeModal;
 
   var opt = function(){
