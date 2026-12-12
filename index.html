@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 09:05';
-var APP_VERSION_TEXT = '12.12. 09:05';
+var APP_VERSION = '2026-12-12 10:20';
+var APP_VERSION_TEXT = '12.12. 10:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1517,6 +1517,28 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
               if(radikal){ el.style.boxShadow = 'none'; }
             });
           }catch(eSan){}
+          // Haupt-Ursache auf dem iPhone: text-transform (z.B. GROSSBUCHSTABEN) macht aus "ß" ein "SS" -> Text wird laenger
+          // und html2canvas misst ausserhalb des Textes ("The index is not in the allowed range").
+          // Deshalb die Umwandlung selbst in den Text schreiben und text-transform abschalten.
+          try{
+            var winT = klonDoc.defaultView;
+            var alleEl = [klonEl].concat([].slice.call(klonEl.querySelectorAll('*')));
+            var tf = alleEl.map(function(el){ try{ return winT.getComputedStyle(el).textTransform; }catch(e){ return 'none'; } });
+            alleEl.forEach(function(el, i){
+              var art = tf[i];
+              for(var n = el.firstChild; n; n = n.nextSibling){
+                if(n.nodeType !== 3) continue;
+                var tx = n.nodeValue || '';
+                // unsichtbare Sonderzeichen entfernen (Variation Selector, Zero-Width, weiches Trennzeichen)
+                tx = tx.replace(/[​-‍⁠﻿­︎️]/g, '');
+                if(art === 'uppercase') tx = tx.toUpperCase();
+                else if(art === 'lowercase') tx = tx.toLowerCase();
+                else if(art === 'capitalize') tx = tx.replace(/(^|\s)(\S)/g, function(m, a, b){ return a + b.toUpperCase(); });
+                if(tx !== n.nodeValue) n.nodeValue = tx;
+              }
+              if(art && art !== 'none') el.style.textTransform = 'none';
+            });
+          }catch(eTT){}
           try{ var m = messeBruch(klonEl); if(m.p.length) bruchCss = m; }catch(eM){}
           // Lage der vereinfachten Bilder (Unterschriften) im gezeichneten Abbild merken
           try{
@@ -22266,6 +22288,8 @@ function ventilArtAuto(g){
   if(/kohlendioxid|\bco2\b|\bk\s?s\s?\d|\bk\s?\d+\s?s\s?t\b/i.test(t)) return 'co2';
   // Dauerdruck: SD6/SD9, PD.., WKL, Schaumloescher S6/S9 (z.B. Bavaria, IFUS)
   if(/dauerdruck|\b(p|s|w|f)d\s?-?\d|\bsdpf|\bsdb|\bwkl\s?\d|\bs\s?\d{1,2}(?![\d,.]*\s?(l|kg)\b)|\bcpd\s?\d|tyco/i.test(t)) return 'dauerdruck';
+  // Heimlich P..LM (z.B. P12LM-2) hat eine Ventilkappe
+  if(/heimlich|\bp\s?\d+\s?lm\b/i.test(t)) return 'dauerdruck';
   // P2G / B2G (Autoloescher 2 kg) hat eine Ventilkappe
   if(/(^|[^a-z0-9])(p|b|pb)\s?-?\s?2\s?-?\s?g\b/i.test(t)) return 'dauerdruck';
   if(/auflade|\bp\s?\d+\s?g\b/i.test(t)) return 'auflade';
@@ -22954,12 +22978,27 @@ function modalLieferschein(berichte, k){
   document.getElementById('lsPosAdd').onclick = function(){ posZeileHinzu(''); };
   // Häufige Material-Positionen schon vorbereiten (leer lassen = kommt nicht aufs Blatt)
   var lsAlt = (berichte.length === 1 && berichte[0].lsOpt) ? berichte[0].lsOpt : null;
+  var lsNeuGezaehlt = [];
   if(lsAlt && lsAlt.positionen && lsAlt.positionen.length){
+    // automatisch gezaehltes Material neu rechnen (z.B. Geraet nachgetragen, neue Ventilkappen-Regel)
+    var vsN = daten.verschleiss || {};
+    var autoAnz = { 'ventilkappen': vsN.ventilkappen || 0, 'kleinmaterial': daten.geraeteAnz || 0, 'co2-dichtung': vsN.co2dichtung || 0, 'manometer-dichtung': vsN.manometer || 0, 'auslieferungspaket': daten.neuAnz || 0 };
+    var schonDa = {};
     lsAlt.positionen.forEach(function(pz){
       posZeileHinzu(pz.bez || '');
       var z = document.getElementById('lsPosListe').lastChild;
-      z.querySelector('.lsPosAnz').value = pz.anz || '';
+      var key = String(pz.bez || '').trim().toLowerCase();
+      var anz = pz.anz || '';
+      if(autoAnz[key] !== undefined){
+        schonDa[key] = 1;
+        var alt = parseFloat(String(anz).replace(',', '.')) || 0;
+        if(autoAnz[key] > alt){ anz = autoAnz[key]; lsNeuGezaehlt.push(pz.bez + ': ' + alt + ' → ' + autoAnz[key]); }
+      }
+      z.querySelector('.lsPosAnz').value = anz;
       z.querySelector('.lsPosPreis').value = pz.preis || '';
+    });
+    [['ventilkappen', 'Ventilkappen'], ['co2-dichtung', 'CO2-Dichtung'], ['manometer-dichtung', 'Manometer-Dichtung'], ['auslieferungspaket', 'Auslieferungspaket']].forEach(function(a){
+      if(!schonDa[a[0]] && autoAnz[a[0]]){ posZeileHinzu(a[1]); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = autoAnz[a[0]]; lsNeuGezaehlt.push(a[1] + ': neu ' + autoAnz[a[0]]); }
     });
   } else {
     // Ventilkappen (Dauerdruck) und CO2-Dichtungen werden aus den gepruefften Loeschern vorgezaehlt
@@ -22985,6 +23024,16 @@ function modalLieferschein(berichte, k){
     });
     var jj = (lsAlt.innen && lsAlt.innen.jahre) || {};
     document.querySelectorAll('.lsIr').forEach(function(cb){ cb.checked = !!jj[cb.value]; });
+    // Pruefplaketten ebenfalls neu zaehlen, falls inzwischen mehr
+    var plEl = document.getElementById('lsPlakAnz');
+    if(plEl && daten.plaketten > (parseFloat(plEl.value) || 0)){ lsNeuGezaehlt.push('Prüfplakette: ' + (plEl.value || 0) + ' → ' + daten.plaketten); plEl.value = daten.plaketten; }
+  }
+  if(lsNeuGezaehlt.length){
+    var hinw = document.createElement('div');
+    hinw.className = 'card';
+    hinw.style.cssText = 'padding:8px 10px; background:#e8f3ec; font-size:13px; margin-bottom:8px;';
+    hinw.innerHTML = '<b>&#8635; Material neu gezählt:</b><br>' + lsNeuGezaehlt.map(escapeHtml).join('<br>');
+    var pl0 = document.getElementById('lsPosListe'); if(pl0 && pl0.parentNode) pl0.parentNode.insertBefore(hinw, pl0);
   }
   zahlungNachModus();
   if(lsAlt && lsAlt.bezahlt !== undefined){
