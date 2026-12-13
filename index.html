@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 17:15';
-var APP_VERSION_TEXT = '13.12. 17:15';
+var APP_VERSION = '2026-12-13 17:30';
+var APP_VERSION_TEXT = '13.12. 17:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -20276,7 +20276,7 @@ function modalSammelbericht(kundeId, nurIds){
         html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + heuteLokalKurz() + '">';
         html += '<label style="margin-top:6px; display:flex; align-items:center; gap:6px; font-weight:400;"><input type="checkbox" class="sbAusscheidenRWA" data-gid="' + g.id + '" style="width:auto;"> Gerät ausscheiden (defekt)</label>';
         html += '<label style="margin-top:6px;">Ersatzteile (je Zeile: Anzahl + Bezeichnung, z.B. &bdquo;1 Wartungsmeldemodul&ldquo;)</label><textarea id="sbRwaErsatz_' + g.id + '" rows="2" placeholder="1 Wartungsmeldemodul für Wartungsmeldung nach 12 Monaten"></textarea>';
-        html += '<label style="margin-top:6px;">Akkutausch (Datum, falls heute gemacht)</label><input type="date" id="sbAkku_' + g.id + '" value="' + (g.akkuTauschDatum || '') + '">';
+        html += '<div style="display:flex; gap:8px;"><div style="flex:2;"><label style="margin-top:6px;">Akkutausch (Datum, falls heute gemacht)</label><input type="date" id="sbAkku_' + g.id + '" value="' + (g.akkuTauschDatum || '') + '"></div><div style="flex:1;"><label style="margin-top:6px;">Anzahl Akkus</label><input type="number" min="1" id="sbAkkuAnz_' + g.id + '" value="' + (g.akkuAnzahl || 1) + '"></div></div>';
       } else {
         html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + heuteLokalKurz() + '">';
         html += '<div style="display:flex; gap:6px; margin-top:10px;">';
@@ -20560,6 +20560,7 @@ function modalSammelbericht(kundeId, nurIds){
             innenrevision: bjSnapAbf ? bjSnapAbf.label : null,
             letzteInnenrevision: g.letzteInnenrevision || null,
             akkuTausch: akkuVal || null,
+            akkuAnzahl: akkuVal ? (parseInt((document.getElementById('sbAkkuAnz_' + g.id) || {}).value, 10) || 1) : null,
             maengel: g.maengel || null,
             dienstErgebnisse: null
           });
@@ -20614,6 +20615,7 @@ function modalSammelbericht(kundeId, nurIds){
             innenrevision: bjSnap ? bjSnap.label : null,
             letzteInnenrevision: g.letzteInnenrevision || null,
             akkuTausch: akkuVal || null,
+            akkuAnzahl: akkuVal ? (parseInt((document.getElementById('sbAkkuAnz_' + g.id) || {}).value, 10) || 1) : null,
             maengel: g.maengel || null,
             dienstErgebnisse: istRWA ? einzelErgebnisse[g.id].map(function(d){ return { text: d.text, ok: d.ok, stufe: d.stufe || (d.ok ? 'ok' : 'mangel'), notiz: d.ok ? '' : String(d.notiz || '').trim() }; }) : null,
             ersatzteile: (istRWA && document.getElementById('sbRwaErsatz_' + g.id)) ? document.getElementById('sbRwaErsatz_' + g.id).value.split('\n').map(function(z){ return z.trim(); }).filter(function(z){ return z; }) : null
@@ -20718,7 +20720,7 @@ function buildRwaBerichtHtml(sb, k){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d6eef8; width:110px;">Ersatzteil:</td><td style="width:30px;">' + escapeHtml(me ? me[1] : '1') + '</td><td>' + escapeHtml(me ? me[2] : et) + '</td></tr></table></td></tr>';
     });
     if(g.akkuTausch){
-      h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d6eef8; width:110px;">Ersatzteil:</td><td>1 &nbsp; Akku getauscht am ' + fmtDate(g.akkuTausch) + '</td></tr></table></td></tr>';
+      h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d6eef8; width:110px;">Ersatzteil:</td><td>' + (g.akkuAnzahl || 1) + ' &nbsp; Akku' + ((g.akkuAnzahl || 1) > 1 ? 's' : '') + ' getauscht am ' + fmtDate(g.akkuTausch) + '</td></tr></table></td></tr>';
     }
     if(g.notiz || g.maengel){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:' + (g.maengel ? '#fff176' : '#d6eef8') + '; width:110px;">Bemerkung:</td><td>' + escapeHtml([g.maengel, g.notiz].filter(function(x){ return x; }).join(' / ')) + '</td></tr></table></td></tr>';
@@ -20889,7 +20891,7 @@ function buildSammelberichtHtml(sb, k){
         });
       }
       if(g.akkuTausch){
-        html += '<div class="pos-dienst"><span class="dname">Ersatzteil: Akku inkl. Montage und Entsorgung</span><span class="meta2">Akkutausch: ' + fmtDate(g.akkuTausch) + '</span></div>';
+        html += '<div class="pos-dienst"><span class="dname">Ersatzteil: ' + (g.akkuAnzahl > 1 ? g.akkuAnzahl + ' Akkus' : 'Akku') + ' inkl. Montage und Entsorgung</span><span class="meta2">Akkutausch: ' + fmtDate(g.akkuTausch) + '</span></div>';
       }
       if(g.maengel){
         html += '<div class="pos-notiz"><strong>Festgestellte Mängel:</strong> ' + escapeHtml(g.maengel) + '</div>';
@@ -22338,6 +22340,35 @@ function sammelberichtRueckgaengig(sb, cb){
   weiter();
 }
 
+// Ersatzteile, Akkutausch und Bemerkung in einem fertigen Pruefbericht nachtraeglich aendern
+function sbErsatzBearbeiten(sb){
+  var liste = (sb.geraeteSnapshot || []).map(function(x, i){ return { x: x, i: i }; }).filter(function(e){ return e.x.kategorie === 'RWA-Anlage' || e.x.akkuTausch || (e.x.ersatzteile && e.x.ersatzteile.length); });
+  var h = '<div class="modal-head"><h3>&#9999;&#65039; Ersatzteile ändern</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Prüfbericht ' + escapeHtml(sb.berichtNr || '') + ' vom ' + fmtDate(sb.datum) + '</div>';
+  liste.forEach(function(e){
+    var x = e.x, i = e.i;
+    h += '<div class="card" style="padding:10px 12px; margin-bottom:8px;"><div style="font-weight:700;">' + escapeHtml(x.typ || x.kategorie || '') + (x.standort ? ' &middot; ' + escapeHtml(x.standort) : '') + '</div>';
+    h += '<div style="display:flex; gap:8px;"><div style="flex:2;"><label>Akkutausch am</label><input type="date" id="seAkku_' + i + '" value="' + escapeHtml(String(x.akkuTausch || '').substring(0, 10)) + '"></div><div style="flex:1;"><label>Anzahl Akkus</label><input type="number" min="1" id="seAkkuAnz_' + i + '" value="' + (x.akkuAnzahl || 1) + '"></div></div>';
+    h += '<label>Weitere Ersatzteile (je Zeile: Anzahl + Bezeichnung)</label><textarea id="seErs_' + i + '" rows="2" placeholder="1 Wartungsmeldemodul">' + escapeHtml((x.ersatzteile || []).join('\\n')) + '</textarea>';
+    h += '<label>Bemerkung</label><textarea id="seNotiz_' + i + '" rows="2">' + escapeHtml(x.notiz || '') + '</textarea></div>';
+  });
+  h += '<button class="btn block" id="seOk">Speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ modalSammelberichtAnsicht(sb.id); };
+  document.getElementById('seOk').onclick = function(){
+    liste.forEach(function(e){
+      var x = e.x, i = e.i;
+      var ak = document.getElementById('seAkku_' + i).value;
+      x.akkuTausch = ak || null;
+      x.akkuAnzahl = ak ? (parseInt(document.getElementById('seAkkuAnz_' + i).value, 10) || 1) : null;
+      x.ersatzteile = document.getElementById('seErs_' + i).value.split('\\n').map(function(z){ return z.trim(); }).filter(function(z){ return z; });
+      x.notiz = document.getElementById('seNotiz_' + i).value.trim();
+      var gE = x.geraetId ? geraetById(x.geraetId) : null;
+      if(gE && ak && gE.akkuTauschDatum !== ak){ gE.akkuTauschDatum = ak; dbPut('geraete', gE, function(){}); }
+    });
+    dbPut('sammelberichte', sb, function(){ toast('Prüfbericht geändert'); modalSammelberichtAnsicht(sb.id); });
+  };
+}
 function modalSammelberichtAnsicht(sbId){
   var sb = state.sammelberichte.filter(function(x){ return x.id === sbId; })[0];
   if(!sb) return;
@@ -22350,6 +22381,7 @@ function modalSammelberichtAnsicht(sbId){
   html += querSchalterHtml();
   html += '<button class="btn block" id="druckBtnSb">Drucken / Als PDF teilen</button>';
   html += '<button class="btn block secondary" id="mailBtnSb" style="margin-top:10px;">Per E-Mail senden</button>';
+  if((sb.geraeteSnapshot || []).some(function(x){ return x.kategorie === 'RWA-Anlage' || x.akkuTausch || (x.ersatzteile && x.ersatzteile.length); })) html += '<button class="btn block secondary" id="sbErsatzBtn" style="margin-top:10px;">&#9999;&#65039; Ersatzteile / Akkus / Bemerkung ändern</button>';
   html += '<button class="btn block secondary" id="lsBtnSb" style="margin-top:10px;">' + (sb.lsOpt ? 'Lieferschein öffnen (gespeichert ' + fmtDate(sb.lsOpt.am || sb.datum) + ')' : 'Lieferschein erstellen') + '</button>';
   html += berRechnungKnoepfeHtml(sb);
   html += '<div class="meta" style="margin-top:4px;">Nur Text-Zusammenfassung. Fuer die formatierte Version wie beim Drucken: Drucken / Als PDF teilen -&gt; Teilen-Symbol -&gt; Mail.</div>';
@@ -22368,6 +22400,7 @@ function modalSammelberichtAnsicht(sbId){
     });
   };
   document.getElementById('lsBtnSb').onclick = function(){ modalLieferschein([sb], k); };
+  if(document.getElementById('sbErsatzBtn')) document.getElementById('sbErsatzBtn').onclick = function(){ sbErsatzBearbeiten(sb); };
   document.getElementById('sbNrSpeichern').onclick = function(){
     sb.berichtNr = document.getElementById('sbNrBearbeiten').value.trim();
     dbPut('sammelberichte', sb, function(){
