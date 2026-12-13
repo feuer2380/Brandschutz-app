@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 21:45';
-var APP_VERSION_TEXT = '13.12. 21:45';
+var APP_VERSION = '2026-12-13 22:00';
+var APP_VERSION_TEXT = '13.12. 22:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21143,6 +21143,8 @@ function tbNeukaufAusBerichten(kundeId, datum){
 }
 function tbGeraetIstNeukauf(g, kundeId, datum){
   if(!g) return false;
+  if(g.tbNeukaufAm === datum) return true;   // per Hand im Tagesbericht festgelegt
+  if(g.tbKeinNeukaufAm === datum) return false;
   var snap = null, snapSb = null;
   (state.sammelberichte || []).forEach(function(sb){
     if(sb.kundeId !== kundeId || String(sb.datum || '').substring(0, 10) !== datum) return;
@@ -21249,6 +21251,63 @@ function tbFehlendeObjekteUmfeld(tb){
     if(beste) erg.push(beste);
   });
   return erg;
+}
+// Alle Geraete des Tagesberichts mit Neukauf/Ueberpruefung anzeigen und per Hand richtigstellen
+function tbNeukaufFenster(tb, fertig){
+  var ids = objektIdsVon(tb) || [tb.kundeId];
+  var d0 = String(tb.datum || '').substring(0, 10);
+  var zeilen = [];
+  ids.forEach(function(id){
+    var dO = (tb.objektDaten && tb.objektDaten[id]) || d0;
+    var gesehen = {};
+    tbPruefungenDesTages(id, dO).forEach(function(p){
+      var g = geraetById(p.geraetId);
+      if(!g || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher' || /aussch|ausgesch/i.test(String(p.ergebnis || ''))) return;
+      gesehen[g.id] = 1;
+      zeilen.push({ kid: id, d: dO, g: g, neu: tbGeraetIstNeukauf(g, id, dO) });
+    });
+    (state.geraete || []).forEach(function(g){
+      if(g.kundeId !== id || gesehen[g.id] || g.ausgeschieden || g.geloescht) return;
+      var nk = String(g.neukaufAm || g.erstelltAm || '').substring(0, 10);
+      if(!nk) return;
+      var diff = (new Date(dO + 'T12:00:00') - new Date(nk + 'T12:00:00')) / 86400000;
+      if(diff < -3 || diff > 14) return; // neu angelegt rund um den Tag, aber ohne Pruefung
+      gesehen[g.id] = 1;
+      zeilen.push({ kid: id, d: dO, g: g, neu: tbGeraetIstNeukauf(g, id, dO), ohneP: true });
+    });
+  });
+  var h = '<div class="modal"><div class="modal-header"><h2>Neukauf / Überprüfung</h2><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Alle Feuerlöscher in diesem Tagesbericht. Bei neu gekauften <b>Neukauf</b> anhaken, dann <b>Speichern</b>. Das gilt auch für Prüfbericht und Lieferschein.</div>';
+  var letzt = '';
+  zeilen.forEach(function(z, i){
+    if(z.kid !== letzt){ letzt = z.kid; var k = kundeById(z.kid); h += '<div style="margin-top:10px; font-weight:700; color:#222;">&#127970; ' + escapeHtml(k ? (objektKurz(k) || kundeAnzeigeName(k)) : '?') + ' <span class="meta">(' + fmtDate(z.d) + ')</span></div>'; }
+    h += '<label style="display:flex; gap:10px; align-items:center; padding:8px 4px; border-bottom:1px solid #eee; color:#222;"><input type="checkbox" class="tbNkCb" data-i="' + i + '"' + (z.neu ? ' checked' : '') + ' style="width:22px; height:22px; flex:0 0 auto;"><span><b>Neukauf</b> &ndash; Nr. ' + escapeHtml(String(z.g.nr || '?')) + ' ' + escapeHtml(z.g.typ || '') + (z.g.standort ? '<br><span style="font-size:13px; color:#555;">' + escapeHtml(z.g.standort) + '</span>' : '') + (z.ohneP ? '<br><span style="font-size:13px; color:#b36b00;">neu angelegt, aber keine Prüfung eingetragen</span>' : '') + '</span></label>';
+  });
+  if(!zeilen.length) h += '<div class="meta">Keine Feuerlöscher gefunden.</div>';
+  h += '<div style="position:sticky; bottom:0; background:inherit; padding-top:8px;"><button type="button" class="btn block" id="tbNkOk">Speichern &amp; neu berechnen</button></div></div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ modalTagesberichtAnsicht(tb.id); };
+  document.getElementById('tbNkOk').onclick = function(){
+    var b = this; b.disabled = true; b.textContent = 'Wird gespeichert …';
+    try{
+      var sbGeaendert = {};
+      document.querySelectorAll('.tbNkCb').forEach(function(cb){
+        var z = zeilen[+cb.getAttribute('data-i')], g = z.g, neu = cb.checked;
+        if(neu === z.neu) return;
+        if(neu){ g.tbNeukaufAm = z.d; delete g.tbKeinNeukaufAm; if(!g.neukaufAm) g.neukaufAm = z.d; if(g.neukauf === false) delete g.neukauf; }
+        else { g.tbKeinNeukaufAm = z.d; delete g.tbNeukaufAm; }
+        dbPut('geraete', g);
+        (state.sammelberichte || []).forEach(function(sb){
+          if(sb.kundeId !== z.kid || String(sb.datum || '').substring(0, 10) !== z.d) return;
+          (sb.geraeteSnapshot || []).forEach(function(x){
+            if((x.geraetId && x.geraetId === g.id) || (String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''))){ x.art = neu ? 'neukauf' : 'pruefung'; sbGeaendert[sb.id] = sb; }
+          });
+        });
+      });
+      Object.keys(sbGeaendert).forEach(function(id){ dbPut('sammelberichte', sbGeaendert[id]); });
+      fertig();
+    }catch(eNk){ b.disabled = false; b.textContent = 'Speichern & neu berechnen'; alert('Fehler: ' + (eNk && eNk.message)); }
+  };
 }
 // Objekt per Hand in einen Tagesbericht holen: alle Objekte mit Pruefungen +-21 Tage, gleicher Kunde zuerst
 function tbObjektWaehlen(tb, fertig){
@@ -21364,10 +21423,10 @@ function tbMaterialVorschlag(ids, datumStd, datumJe){
     var on = ok ? (objektKurz(ok) || kundeAnzeigeName(ok)) : '';
     datum = (datumJe && datumJe[id]) || datumStd;
     // Neukauf je Typ
-    (state.geraete || []).forEach(function(g){
-      if(g.kundeId !== id || !neukaufJahr(g)) return;
-      if(String(g.neukaufAm || g.erstelltAm || '').substring(0, 10) !== datum) return;
-      dazu('Neukauf ' + (g.typ || g.kategorie || 'Gerät'), 1, on);
+    // gleiche Neukauf-Erkennung wie in der Objekt-Zeile
+    String(tbNeukaufText(id, datum) || '').split(', ').forEach(function(t){
+      var mm = t.match(/^(\d+)× (.*)$/);
+      if(mm) dazu('Neukauf ' + mm[2], parseInt(mm[1], 10), on);
     });
     tbLieferscheinMaterial(id, datum).forEach(function(m){
       var mm = String(m).match(/^([\d,.]+)× (.*)$/);
@@ -22254,6 +22313,7 @@ function modalTagesberichtAnsicht(tbId){
   Object.keys(fTage).sort().forEach(function(d){
     html += '<div class="card" style="margin-top:10px; background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b style="color:#b36b00;">&#9888; Am ' + fmtDate(d) + ' bei diesem Kunden geprüft &ndash; dafür gibt es noch keinen Tagesbericht:</b>' + fTage[d].map(fZeile).join('') + '<button type="button" class="btn block tbNeuAnderTag" data-datum="' + d + '" data-ids="' + escapeHtml(fTage[d].map(function(f){ return f.id; }).join(',')) + '" style="margin-top:8px; background:#b36b00;">&#128221; Tagesbericht für ' + fmtDate(d) + ' anlegen</button><button type="button" class="btn block secondary tbInDiesen" data-datum="' + d + '" data-ids="' + escapeHtml(fTage[d].map(function(f){ return f.id; }).join(',')) + '" style="margin-top:6px;">&#10133; Lieber in DIESEN Tagesbericht aufnehmen</button></div>';
   });
+  html += '<button class="btn block secondary" id="tbNkPruefen" style="margin-top:10px;">&#128269; Geräte prüfen: Neukauf / Überprüfung</button>';
   html += '<button class="btn block secondary" id="tbObjWaehlen" style="margin-top:10px;">&#10133; Objekt dazunehmen (z. B. Laaberhof)</button>';
   html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
   if(tb.lagerGebuchtAm) html += '<button class="btn block secondary" id="tbLagerBtn" style="margin-top:10px; color:#1e7b34; border-color:#1e7b34;">&#128230; Lager abgebucht &#10003; (' + fmtDate(tb.lagerGebuchtAm) + ') &ndash; prüfen</button>';
@@ -22301,6 +22361,7 @@ function modalTagesberichtAnsicht(tbId){
     var dd = b.getAttribute('data-datum');
     tbNeuRechnenJetzt(b.getAttribute('data-ids').split(',').map(function(id){ return { id: id, datum: dd }; }));
   }; });
+  document.getElementById('tbNkPruefen').onclick = function(){ tbNeukaufFenster(tb, function(){ tbNeuRechnenJetzt(); }); };
   document.getElementById('tbObjWaehlen').onclick = function(){ tbObjektWaehlen(tb, function(liste){ tbNeuRechnenJetzt(liste); }); };
   document.querySelectorAll('.tbNeuAnderTag').forEach(function(b){ b.onclick = function(){
     var idsN = b.getAttribute('data-ids').split(',');
