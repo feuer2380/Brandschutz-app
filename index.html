@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 18:15';
-var APP_VERSION_TEXT = '13.12. 18:15';
+var APP_VERSION = '2026-12-13 18:50';
+var APP_VERSION_TEXT = '13.12. 18:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -14389,6 +14389,7 @@ function buildBerichtHtml(p, k){
   }
   html += '<td>' + fmtDate(p.erledigtAm || p.datum) + '</td>';
   var eiSingle = ergebnisInfo(p.ergebnis);
+  try{ if(istFeuerloescherSingle && lsSnapIstNeukauf({ geraetId: p.geraetId, ergebnis: p.ergebnis, typ: p.typ }, { kundeId: p.kundeId, datum: p.erledigtAm || p.datum })) eiSingle = { cls: 'pb-ok', label: 'Neukauf' }; }catch(eNs){}
   html += '<td><span class="' + eiSingle.cls + '">' + eiSingle.label + '</span></td>';
   html += '</tr></tbody></table>';
 
@@ -20452,6 +20453,8 @@ function modalSammelbericht(kundeId, nurIds){
             var kopie = {};
             for(var key in g){ kopie[key] = g[key]; }
             kopie.nr = g.nr || (i + 1);
+            // Neukauf gleich beim Erstellen festhalten -> Pruefbericht und Lieferschein zeigen ueberall "Neukauf"
+            try{ if(kat === 'Feuerlöscher' && !kopie.art && lsSnapIstNeukauf(kopie, { kundeId: kundeId, datum: jetztIso })) kopie.art = 'neukauf'; }catch(eNk){}
             return kopie;
           });
           return {
@@ -20849,6 +20852,8 @@ function buildSammelberichtHtml(sb, k){
     geraeteDerKategorie.forEach(function(g){
       var ei = ergebnisInfo(g.ergebnis);
       var istOk = g.ergebnis === 'In Ordnung';
+      var gNeu = false;
+      try{ gNeu = kat === 'Feuerlöscher' && lsSnapIstNeukauf(g, sb); }catch(eGN){}
       html += '<div class="pos-karte">';
       html += '<div class="pos-kopf">';
       // Brandschutzbegehung: im Typ-Feld steht oft das Anlage-Datum (z.B. "10.09.2026") -> als Titel "Brandschutzbegehung" zeigen, Datum weglassen
@@ -20864,7 +20869,7 @@ function buildSammelberichtHtml(sb, k){
       if(istFuellKategorie(kat)){
         html += '<div class="pos-daten"><span>Neufüllung am <b>' + fmtDatumZeitLokal(g.abfuelldatum) + '</b></span></div>';
       } else {
-        html += '<div class="pos-daten"><span>Prüfdatum: <b>' + fmtDate(g.letztePruefung || sb.datum) + '</b></span><span>Nächste Prüfung: <b>' + (naechsteGueltig ? fmtDate(g.naechstePruefung) : '-') + '</b></span></div>';
+        html += '<div class="pos-daten"><span>' + (gNeu ? 'Lieferdatum' : 'Prüfdatum') + ': <b>' + fmtDate(g.letztePruefung || sb.datum) + '</b></span><span>Nächste Prüfung: <b>' + (naechsteGueltig ? fmtDate(g.naechstePruefung) : '-') + '</b></span></div>';
       }
       html += '</div></div>';
       if(g.dienstErgebnisse && g.dienstErgebnisse.length){
@@ -20884,6 +20889,9 @@ function buildSammelberichtHtml(sb, k){
           var tageImEinsatz = g.letzterAnschluss ? Math.round((new Date(g.leerSeit) - new Date(g.letzterAnschluss)) / 86400000) : null;
           html += '<div class="pos-dienst"><span class="dname">Leer seit ' + escapeHtml(fmtDatumZeitLokal(g.leerSeit)) + (tageImEinsatz !== null ? ' &middot; ' + tageImEinsatz + ' Tag' + (tageImEinsatz === 1 ? '' : 'e') + ' im Einsatz ab Anschluss' : '') + '</span></div>';
         }
+      } else if(gNeu){
+        html += '<div class="pos-dienst"><span class="dname">Neukauf / Lieferung Feuerlöscher</span><span class="pb-ok">NEUKAUF</span></div>';
+        html += '<div class="pos-dienst"><span class="dname">Auslieferungsplakette ÖNORM F1053</span><span class="pb-ok">Ergebnis: OK</span></div>';
       } else {
         var dienste = dienstleistungenFuer(kat);
         dienste.forEach(function(dName){
@@ -22341,6 +22349,27 @@ function sammelberichtRueckgaengig(sb, cb){
 }
 
 // Ersatzteile, Akkutausch und Bemerkung in einem fertigen Pruefbericht nachtraeglich aendern
+// je Feuerloescher festlegen: Ueberpruefung oder Neukauf (Unterschriften bleiben)
+function sbArtBearbeiten(sb){
+  var liste = (sb.geraeteSnapshot || []).map(function(x, i){ return { x: x, i: i }; }).filter(function(e){ return String(e.x.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher' && !/aussch|ausgesch/i.test(String(e.x.ergebnis || '')); });
+  var h = '<div class="modal-head"><h3>&#9999;&#65039; Überprüfung / Neukauf</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Prüfbericht ' + escapeHtml(sb.berichtNr || '') + ' vom ' + fmtDate(sb.datum) + '. Die Unterschriften bleiben erhalten. Neukauf = keine Prüfplakette, dafür Auslieferungspaket am Lieferschein.</div>';
+  liste.forEach(function(e){
+    var istN = lsSnapIstNeukauf(e.x, sb);
+    h += '<div class="card" style="padding:10px 12px; margin-bottom:8px;"><div style="font-weight:700;">' + escapeHtml(String(e.x.nr || '')) + '. ' + escapeHtml(e.x.typ || '') + '</div><div class="meta">' + escapeHtml(e.x.standort || '') + (e.x.seriennummer ? ' &middot; SN ' + escapeHtml(e.x.seriennummer) : '') + '</div>';
+    h += '<div style="display:flex; gap:8px; margin-top:6px;"><label style="flex:1; display:flex; align-items:center; gap:6px; font-weight:400; color:var(--ink);"><input type="radio" name="sbArt_' + e.i + '" value="pruefung"' + (istN ? '' : ' checked') + ' style="width:20px; height:20px; margin:0;"> Überprüfung</label><label style="flex:1; display:flex; align-items:center; gap:6px; font-weight:400; color:var(--ink);"><input type="radio" name="sbArt_' + e.i + '" value="neukauf"' + (istN ? ' checked' : '') + ' style="width:20px; height:20px; margin:0;"> Neukauf</label></div></div>';
+  });
+  h += '<button class="btn block" id="sbArtOk">Speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ modalSammelberichtAnsicht(sb.id); };
+  document.getElementById('sbArtOk').onclick = function(){
+    liste.forEach(function(e){
+      var r = document.querySelector('input[name="sbArt_' + e.i + '"]:checked');
+      if(r) e.x.art = r.value;
+    });
+    dbPut('sammelberichte', sb, function(){ toast('Prüfbericht geändert'); modalSammelberichtAnsicht(sb.id); });
+  };
+}
 function sbErsatzBearbeiten(sb){
   var liste = (sb.geraeteSnapshot || []).map(function(x, i){ return { x: x, i: i }; }).filter(function(e){ return e.x.kategorie === 'RWA-Anlage' || e.x.akkuTausch || (e.x.ersatzteile && e.x.ersatzteile.length); });
   var h = '<div class="modal-head"><h3>&#9999;&#65039; Ersatzteile ändern</h3><button class="close" id="mClose">&times;</button></div>';
@@ -22382,6 +22411,7 @@ function modalSammelberichtAnsicht(sbId){
   html += '<button class="btn block" id="druckBtnSb">Drucken / Als PDF teilen</button>';
   html += '<button class="btn block secondary" id="mailBtnSb" style="margin-top:10px;">Per E-Mail senden</button>';
   if((sb.geraeteSnapshot || []).some(function(x){ return x.kategorie === 'RWA-Anlage' || x.akkuTausch || (x.ersatzteile && x.ersatzteile.length); })) html += '<button class="btn block secondary" id="sbErsatzBtn" style="margin-top:10px;">&#9999;&#65039; Ersatzteile / Akkus / Bemerkung ändern</button>';
+  if((sb.geraeteSnapshot || []).some(function(x){ return String(x.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; })) html += '<button class="btn block secondary" id="sbArtBtn" style="margin-top:10px;">&#9999;&#65039; Überprüfung / Neukauf ändern</button>';
   html += '<button class="btn block secondary" id="lsBtnSb" style="margin-top:10px;">' + (sb.lsOpt ? 'Lieferschein öffnen (gespeichert ' + fmtDate(sb.lsOpt.am || sb.datum) + ')' : 'Lieferschein erstellen') + '</button>';
   html += berRechnungKnoepfeHtml(sb);
   html += '<div class="meta" style="margin-top:4px;">Nur Text-Zusammenfassung. Fuer die formatierte Version wie beim Drucken: Drucken / Als PDF teilen -&gt; Teilen-Symbol -&gt; Mail.</div>';
@@ -22401,6 +22431,7 @@ function modalSammelberichtAnsicht(sbId){
   };
   document.getElementById('lsBtnSb').onclick = function(){ modalLieferschein([sb], k); };
   if(document.getElementById('sbErsatzBtn')) document.getElementById('sbErsatzBtn').onclick = function(){ sbErsatzBearbeiten(sb); };
+  if(document.getElementById('sbArtBtn')) document.getElementById('sbArtBtn').onclick = function(){ sbArtBearbeiten(sb); };
   document.getElementById('sbNrSpeichern').onclick = function(){
     sb.berichtNr = document.getElementById('sbNrBearbeiten').value.trim();
     dbPut('sammelberichte', sb, function(){
@@ -22636,7 +22667,8 @@ function lsEntsorgungPositionen(berichte){
 }
 function lsSnapIstNeukauf(g, sb){
   if(!g) return false;
-  if(g.neukauf === true || g.ergebnis === 'Neukauf') return true;
+  if(g.art === 'pruefung') return false;
+  if(g.art === 'neukauf' || g.neukauf === true || g.ergebnis === 'Neukauf') return true;
   var gEcht = g.geraetId ? geraetById(g.geraetId) : null;
   if(!gEcht) gEcht = (state.geraete || []).filter(function(x){ return x.kundeId === sb.kundeId && String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || '') && !x.ausgeschieden; })[0];
   if(!gEcht || !neukaufJahr(gEcht)) return false;
