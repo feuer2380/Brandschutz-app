@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 16:20';
-var APP_VERSION_TEXT = '13.12. 16:20';
+var APP_VERSION = '2026-12-13 16:30';
+var APP_VERSION_TEXT = '13.12. 16:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -23886,7 +23886,7 @@ function lagerVerbrauchHtml(){
     html += '<span style="font-size:18px;">' + (ok ? '&#9989;' : '&#9888;&#65039;') + '</span>';
     html += '<div style="flex:1; min-width:0;"><div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><b>' + fmtDate(tb.datum) + '</b> &middot; ' + escapeHtml(k ? kundeAnzeigeName(k) : '?') + '</div>';
     html += '<div class="meta">' + (k && k.objekt ? '&#127970; ' + escapeHtml(objektKurz(k)) + ' &middot; ' : '') + escapeHtml(zustaendigKurz(tb.techniker || '')) + (tb.erstelltAm ? ' &middot; erstellt ' + fmtDate(tb.erstelltAm).substring(0, 6) + ' ' + fmtZeit(tb.erstelltAm) : '') + (ok ? ' &middot; ' + tbLagerKurz(tb) + ' Teile abgebucht' : ' &middot; <span style="color:#c23f12;">nicht abgebucht &ndash; antippen</span>') + '</div>';
-    if(lvDoppel) html += '<div class="meta" style="color:#b36b00;">&#9888; 2 Tagesberichte am selben Tag für dieses Objekt &ndash; vielleicht doppelt? Antippen und vergleichen, den überzähligen beim Kunden löschen (Material kommt dann zurück ins Lager).</div>';
+    if(lvDoppel) html += '<div class="meta" style="color:#b36b00;">&#9888; 2 Tagesberichte am selben Tag für dieses Objekt &ndash; wahrscheinlich doppelt.</div><button type="button" class="btn small lvLoesch" data-tb="' + escapeHtml(tb.id) + '" style="margin-top:4px; background:#b02a2a; border-color:#b02a2a; color:#fff;">&#128465; diesen löschen' + (ok ? ' (Material zurück ins Lager)' : '') + '</button>';
     html += '</div></div>';
   });
   html += '</div>';
@@ -24974,6 +24974,20 @@ function bindDynamic(){
   if(document.getElementById('lvZurueck')) document.getElementById('lvZurueck').onclick = function(){ state.lvOffset = (state.lvOffset || 0) - 1; render(); };
   if(document.getElementById('lvVor')) document.getElementById('lvVor').onclick = function(){ if((state.lvOffset || 0) < 0){ state.lvOffset++; render(); } };
   document.querySelectorAll('.lvTb').forEach(function(z){ z.onclick = function(){ modalTagesberichtAnsicht(z.getAttribute('data-tb')); }; });
+  document.querySelectorAll('.lvLoesch').forEach(function(b){ b.onclick = function(ev){
+    ev.stopPropagation();
+    var id = b.getAttribute('data-tb');
+    var o = (state.tagesberichte || []).filter(function(x){ return x.id === id; })[0];
+    if(!o) return;
+    customConfirm('Tagesbericht vom ' + fmtDate(o.datum) + (o.erstelltAm ? ' (erstellt ' + fmtZeit(o.erstelltAm) + ' Uhr)' : '') + ' löschen?' + (tbLagerKurz(o) ? ' Das abgebuchte Material kommt wieder ins Lager.' : ''), function(){
+      tbLagerZurueck(o, function(){
+        state.tagesberichte = (state.tagesberichte || []).filter(function(x){ return x.id !== id; });
+        dbDelete('tagesberichte', id, function(){});
+        toast('Tagesbericht gelöscht');
+        render();
+      });
+    });
+  }; });
   document.querySelectorAll('.awKat').forEach(function(z){ z.onclick = function(){ awKatModal(z.getAttribute('data-kat')); }; });
   document.querySelectorAll('.awKunde').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   var statVonInput = document.getElementById('statVonInput');
