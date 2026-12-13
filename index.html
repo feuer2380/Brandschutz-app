@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 20:35';
-var APP_VERSION_TEXT = '13.12. 20:35';
+var APP_VERSION = '2026-12-13 20:50';
+var APP_VERSION_TEXT = '13.12. 20:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21035,6 +21035,10 @@ function tagesberichtVorgabe(kundeId){
 // Tagesbericht mit mehreren Objekten: je Objekt eine Zeile (besucht / was gemacht / Befund), vorbefuellt aus den Pruefungen des Tages
 // Material aus dem gespeicherten Lieferschein (Pruefbericht) dieses Objekts an diesem Tag
 var TB_ANLAGEN_PLAKETTE_KAT = ['Brandschutztüren', 'Notbeleuchtung', 'RWA-Anlage'];
+function tbAnlagenSchluessel(g){
+  if(String(g.kategorie || '').trim() === 'RWA-Anlage'){ var k = 'RWA'; try{ k = rwaPaketSchluessel(g); }catch(eR){} return 'rwa|' + g.kundeId + '|' + k; }
+  return g.id;
+}
 function tbLieferscheinMaterial(kundeId, datum){
   var summe = {}, reihe = [];
   var m = { push: function(t){ var mm = String(t).match(/^([\d,.]+)\u00d7 (.*)$/); if(!mm){ if(reihe.indexOf(t) < 0){ reihe.push(t); summe[t] = null; } return; } var a = parseFloat(mm[1].replace(',', '.')), b = mm[2]; if(summe[b] === undefined){ summe[b] = 0; reihe.push(b); } summe[b] += a; } };
@@ -21084,7 +21088,12 @@ function tbLieferscheinMaterial(kundeId, datum){
     });
     var glFl = gl.filter(function(g){ return String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; });
     var plak = glFl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung'; }).length;
-    var klein = gl.filter(function(g){ return String(g.ergebnis || '') !== 'Ausgeschieden'; }).length;
+    var kleinRwa = {};
+    var klein = gl.filter(function(g){
+      if(String(g.ergebnis || '') === 'Ausgeschieden') return false;
+      if(String(g.kategorie || '').trim() !== 'RWA-Anlage') return true;
+      var rk = tbAnlagenSchluessel(g); if(kleinRwa[rk]) return false; kleinRwa[rk] = 1; return true; // RWA: einmal je Anlage
+    }).length;
     var vs = lsVerschleissZaehlen(glFl);
     if(plak) m.push(plak + '\u00d7 Prüfplakette');
     if(klein) m.push(klein + '\u00d7 Kleinmaterial');
@@ -21098,7 +21107,8 @@ function tbLieferscheinMaterial(kundeId, datum){
     var g = geraetById(p.geraetId);
     if(!g || g.ausgeschieden || TB_ANLAGEN_PLAKETTE_KAT.indexOf(String(g.kategorie || '').trim()) < 0) return;
     if(!/^(In Ordnung|OK)$/i.test(String(p.ergebnis || 'In Ordnung'))) return;
-    anlGes[g.id] = 1;
+    // RWA: alle Bauteile einer Anlage = EINE Anlage, EINE Plakette
+    anlGes[tbAnlagenSchluessel(g)] = 1;
   });
   var anlN = Object.keys(anlGes).length;
   if(anlN) m.push(anlN + '\u00d7 Prüfplakette Anlagen');
@@ -21262,20 +21272,25 @@ function tbPruefungenDesTages(kundeId, datum){
   return Object.keys(je).map(function(k){ return je[k].p; });
 }
 function tbObjektAusPruefungen(kundeId, datum){
-  var kat = {}, mangel = 0, anz = 0, aus = 0;
+  var kat = {}, mangel = 0, anz = 0, aus = 0, rwaAnl = {}, rwaTeile = 0;
   tbPruefungenDesTages(kundeId, datum).forEach(function(p){
     var g = (state.geraete || []).filter(function(x){ return x.id === p.geraetId; })[0];
-    var kk = (g && g.kategorie) ? g.kategorie : 'Feuerlöscher';
+    var kk = (g && g.kategorie) ? String(g.kategorie).trim() : 'Feuerlöscher';
     var e = String(p.ergebnis || 'In Ordnung');
     if(/aussch|ausgesch/i.test(e)){ aus++; return; }
-    kat[kk] = (kat[kk] || 0) + 1; anz++;
+    if(kk === 'RWA-Anlage' && g){
+      // alle Bauteile einer RWA-Anlage zaehlen als EINE Anlage
+      var rk = tbAnlagenSchluessel(g);
+      if(!rwaAnl[rk]){ rwaAnl[rk] = 1; kat[kk] = (kat[kk] || 0) + 1; anz++; }
+      rwaTeile++;
+    } else { kat[kk] = (kat[kk] || 0) + 1; anz++; }
     if(e !== 'In Ordnung' && e !== 'OK' && e !== 'Angeschlossen') mangel++;
   });
   var nk = tbNeukaufText(kundeId, datum);
   var mat = tbLieferscheinMaterial(kundeId, datum);
   if(!anz && !aus && !nk && !mat.length) return null;
   var zeilen = [];
-  if(anz) zeilen.push(Object.keys(kat).map(function(kk){ return kat[kk] + '× ' + kk; }).join(', ') + ' geprüft' + (mangel ? ' (' + mangel + ' mit Mangel)' : ''));
+  if(anz) zeilen.push(Object.keys(kat).map(function(kk){ return kat[kk] + '× ' + kk + (kk === 'RWA-Anlage' && rwaTeile > kat[kk] ? ' (' + rwaTeile + ' Bauteile)' : ''); }).join(', ') + ' geprüft' + (mangel ? ' (' + mangel + ' mit Mangel)' : ''));
   if(aus) zeilen.push(aus + '× ausgeschieden');
   if(nk) zeilen.push('Neukauf: ' + nk);
   if(mat.length) zeilen.push('Material: ' + mat.join(', '));
