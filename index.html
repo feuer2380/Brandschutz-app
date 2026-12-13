@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-12 22:10';
-var APP_VERSION_TEXT = '12.12. 22:10';
+var APP_VERSION = '2026-12-13 10:30';
+var APP_VERSION_TEXT = '13.12. 10:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -11472,6 +11472,7 @@ function renderStatistik(){
   ];
   if(istVollsicht()) subTabs.splice(1, 0, {key:'kunden', label:'Beste Kunden'});
   if(istVollsicht()) subTabs.splice(1, 0, {key:'auswertung', label:'Auswertung'});
+  if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'Lager-Verbrauch'});
   html += '<div class="filter-bar segmented" style="margin-bottom:14px;">';
   subTabs.forEach(function(t){
     html += '<button class="filter-btn' + (subTab === t.key ? ' active' : '') + '" data-statsubtab="' + t.key + '">' + t.label + '</button>';
@@ -11785,6 +11786,9 @@ function renderStatistik(){
     }
   }
 
+  if(subTab === 'lagerverbrauch' && istVollsicht()){
+    try{ html += lagerVerbrauchHtml(); }catch(eLv){ html += '<div class="empty">Fehler: ' + escapeHtml(eLv.message) + '</div>'; }
+  }
   if(subTab === 'auswertung' && istVollsicht()){
     try{ html += auswertungHtml(); }catch(eAw){ html += '<div class="empty">Fehler: ' + escapeHtml(eAw.message) + '</div>'; }
   }
@@ -23604,6 +23608,96 @@ function awKatModal(kat){
   document.getElementById('mClose').onclick = closeModal;
   document.querySelectorAll('.awGer').forEach(function(c){ c.onclick = function(){ closeModal(); state.activeGeraetId = c.getAttribute('data-gid'); state.checkRueckkehrZuKunde = null; state.tab = 'geraetCheck'; render(); }; });
 }
+// ===== Statistik: Lager-Verbrauch (was wurde ueber die Tagesberichte abgebucht) =====
+function lvZeitraum(){
+  var art = state.lvZeitraum || 'monat';
+  var j = new Date(), von, bis, titel;
+  var off = state.lvOffset || 0;
+  if(art === 'woche'){
+    var wt = (j.getDay() + 6) % 7;
+    von = new Date(j.getFullYear(), j.getMonth(), j.getDate() - wt + off * 7);
+    bis = new Date(von.getFullYear(), von.getMonth(), von.getDate() + 7);
+    titel = 'Woche ' + fmtDate(von.toISOString()) + ' – ' + fmtDate(new Date(bis.getTime() - 86400000).toISOString());
+  } else if(art === 'jahr'){
+    von = new Date(j.getFullYear() + off, 0, 1); bis = new Date(j.getFullYear() + off + 1, 0, 1);
+    titel = 'Jahr ' + von.getFullYear();
+  } else {
+    von = new Date(j.getFullYear(), j.getMonth() + off, 1); bis = new Date(von.getFullYear(), von.getMonth() + 1, 1);
+    titel = MON_LANG[von.getMonth()] + ' ' + von.getFullYear();
+  }
+  return { art: art, von: von, bis: bis, titel: titel };
+}
+function lagerVerbrauchHtml(){
+  var zr = lvZeitraum();
+  var html = '';
+  html += '<div style="display:flex; gap:6px; margin-bottom:8px;">';
+  [['woche', 'Woche'], ['monat', 'Monat'], ['jahr', 'Jahr']].forEach(function(a){
+    html += '<button type="button" class="btn small ' + (zr.art === a[0] ? '' : 'secondary') + ' lvArt" data-art="' + a[0] + '" style="flex:1;">' + a[1] + '</button>';
+  });
+  html += '</div>';
+  html += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;"><button type="button" class="btn small secondary" id="lvZurueck">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:700; color:#f5efe6;">' + escapeHtml(zr.titel) + '</div><button type="button" class="btn small secondary" id="lvVor"' + ((state.lvOffset || 0) >= 0 ? ' disabled' : '') + '>&rsaquo;</button></div>';
+
+  var vonT = zr.von.getTime(), bisT = zr.bis.getTime();
+  var tbById = {}; (state.tagesberichte || []).forEach(function(tb){ tbById[tb.id] = tb; });
+  var proArt = {}, proMonteur = {}, artNamen = {};
+  (state.lagerartikel || []).forEach(function(a){
+    (a.bewegungen || []).forEach(function(b){
+      if(!b.tagesberichtId) return;
+      var t = new Date(b.datum).getTime();
+      if(t < vonT || t >= bisT) return;
+      var menge = -(b.delta || 0); // Abgang positiv, Korrektur zurueck negativ
+      if(!menge) return;
+      var tb = tbById[b.tagesberichtId];
+      var wer = (tb && tb.techniker) || ((String(b.notiz || '').split(' – ')[1]) || '').replace(/ \(Korrektur\)$/, '') || 'ohne Namen';
+      artNamen[a.id] = a.name;
+      proArt[a.id] = (proArt[a.id] || 0) + menge;
+      if(!proMonteur[wer]) proMonteur[wer] = {};
+      proMonteur[wer][a.id] = (proMonteur[wer][a.id] || 0) + menge;
+    });
+  });
+  var artIds = Object.keys(proArt).filter(function(id){ return proArt[id]; }).sort(function(a, b){ return proArt[b] - proArt[a]; });
+
+  html += '<div class="section-title">&#128230; Abgebucht gesamt</div><div class="card">';
+  if(!artIds.length) html += '<div class="meta">In diesem Zeitraum wurde nichts über Tagesberichte vom Lager abgebucht.</div>';
+  var maxA = artIds.length ? proArt[artIds[0]] : 1;
+  artIds.forEach(function(id, i){
+    html += '<div style="' + (i ? 'margin-top:7px;' : '') + '"><div style="display:flex; justify-content:space-between; gap:8px;"><span>' + escapeHtml(artNamen[id]) + '</span><b>' + proArt[id] + '</b></div>' + awBalken(Math.round(proArt[id] * 100 / maxA), '#c98a1c') + '</div>';
+  });
+  html += '</div>';
+
+  var monteure = Object.keys(proMonteur).sort();
+  if(monteure.length){
+    html += '<div class="section-title" style="margin-top:16px;">&#128119; Pro Monteur</div>';
+    monteure.forEach(function(m){
+      var ids = Object.keys(proMonteur[m]).filter(function(id){ return proMonteur[m][id]; }).sort(function(a, b){ return proMonteur[m][b] - proMonteur[m][a]; });
+      if(!ids.length) return;
+      html += '<div class="card" style="margin-bottom:8px;"><div style="font-weight:700; margin-bottom:4px;">' + escapeHtml(zustaendigKurz(m)) + '</div>';
+      ids.forEach(function(id){ html += '<div style="display:flex; justify-content:space-between; gap:8px; font-size:14px;"><span>' + escapeHtml(artNamen[id]) + '</span><b>' + proMonteur[m][id] + '</b></div>'; });
+      html += '</div>';
+    });
+  }
+
+  // Kontrolle: Tagesberichte im Zeitraum - abgebucht ja/nein
+  var tbs = (state.tagesberichte || []).filter(function(tb){
+    var t = new Date(String(tb.datum || '').substring(0, 10) + 'T12:00:00').getTime();
+    return t >= vonT && t < bisT;
+  }).sort(function(a, b){ return String(b.datum).localeCompare(String(a.datum)); });
+  var mitMat = tbs.filter(function(tb){ return tbLagerZeilen(tb.material).length; });
+  var offen = mitMat.filter(function(tb){ return !tb.lagerGebuchtAm; });
+  html += '<div class="section-title" style="margin-top:16px;">&#9989; Kontrolle Tagesberichte</div><div class="card">';
+  if(!mitMat.length) html += '<div class="meta">Keine Tagesberichte mit Material in diesem Zeitraum.</div>';
+  else html += '<div style="margin-bottom:8px;"><b>' + (mitMat.length - offen.length) + ' von ' + mitMat.length + '</b> Tagesberichten abgebucht' + (offen.length ? ' &middot; <b style="color:#c23f12;">' + offen.length + ' noch nicht</b>' : ' &#10003;') + '</div>';
+  mitMat.forEach(function(tb, i){
+    var k = kundeById(tb.kundeId);
+    var ok = !!tb.lagerGebuchtAm;
+    html += '<div class="lvTb" data-tb="' + escapeHtml(tb.id) + '" style="cursor:pointer; display:flex; align-items:center; gap:8px; ' + (i ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : '') + '">';
+    html += '<span style="font-size:18px;">' + (ok ? '&#9989;' : '&#9888;&#65039;') + '</span>';
+    html += '<div style="flex:1; min-width:0;"><div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><b>' + fmtDate(tb.datum) + '</b> &middot; ' + escapeHtml(k ? kundeAnzeigeName(k) : '?') + '</div>';
+    html += '<div class="meta">' + escapeHtml(zustaendigKurz(tb.techniker || '')) + (ok ? ' &middot; ' + tbLagerKurz(tb) + ' Teile abgebucht' : ' &middot; <span style="color:#c23f12;">nicht abgebucht &ndash; antippen</span>') + '</div></div></div>';
+  });
+  html += '</div>';
+  return html;
+}
 function auswertungHtml(){
   var html = '';
   var jetzt = new Date();
@@ -24682,6 +24776,10 @@ function bindDynamic(){
   });
 
   var awZA = document.getElementById('awZeitAlle'); if(awZA) awZA.onclick = function(){ state.awZeitAlle = true; render(); };
+  document.querySelectorAll('.lvArt').forEach(function(b){ b.onclick = function(){ state.lvZeitraum = b.getAttribute('data-art'); state.lvOffset = 0; render(); }; });
+  if(document.getElementById('lvZurueck')) document.getElementById('lvZurueck').onclick = function(){ state.lvOffset = (state.lvOffset || 0) - 1; render(); };
+  if(document.getElementById('lvVor')) document.getElementById('lvVor').onclick = function(){ if((state.lvOffset || 0) < 0){ state.lvOffset++; render(); } };
+  document.querySelectorAll('.lvTb').forEach(function(z){ z.onclick = function(){ modalTagesberichtAnsicht(z.getAttribute('data-tb')); }; });
   document.querySelectorAll('.awKat').forEach(function(z){ z.onclick = function(){ awKatModal(z.getAttribute('data-kat')); }; });
   document.querySelectorAll('.awKunde').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   var statVonInput = document.getElementById('statVonInput');
