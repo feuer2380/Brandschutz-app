@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 21:10';
-var APP_VERSION_TEXT = '13.12. 21:10';
+var APP_VERSION = '2026-12-13 21:30';
+var APP_VERSION_TEXT = '13.12. 21:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21079,7 +21079,7 @@ function tbLieferscheinMaterial(kundeId, datum){
       fehl.push(c);
     });
     if(fehl.length){
-      var plakF = fehl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung'; }).length;
+      var plakF = fehl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung' && !tbGeraetIstNeukauf(g, kundeId, datum); }).length;
       var vsF = lsVerschleissZaehlen(fehl);
       if(plakF) m.push(plakF + '\u00d7 Prüfplakette');
       if(vsF.ventilkappen) m.push(vsF.ventilkappen + '\u00d7 Ventilkappen');
@@ -21096,7 +21096,8 @@ function tbLieferscheinMaterial(kundeId, datum){
       gl.push(c);
     });
     var glFl = gl.filter(function(g){ return String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; });
-    var plak = glFl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung'; }).length;
+    var plak = glFl.filter(function(g){ return String(g.ergebnis || 'In Ordnung') === 'In Ordnung' && !tbGeraetIstNeukauf(g, kundeId, datum); }).length;
+    var nkAusl = glFl.filter(function(g){ return String(g.ergebnis || '') !== 'Ausgeschieden' && tbGeraetIstNeukauf(g, kundeId, datum); }).length;
     var kleinRwa = {};
     var klein = gl.filter(function(g){
       if(String(g.ergebnis || '') === 'Ausgeschieden') return false;
@@ -21105,6 +21106,7 @@ function tbLieferscheinMaterial(kundeId, datum){
     }).length;
     var vs = lsVerschleissZaehlen(glFl);
     if(plak) m.push(plak + '\u00d7 Prüfplakette');
+    if(nkAusl) m.push(nkAusl + '\u00d7 Auslieferungsplakette');
     if(klein) m.push(klein + '\u00d7 Kleinmaterial');
     if(vs.ventilkappen) m.push(vs.ventilkappen + '\u00d7 Ventilkappe');
     if(vs.co2dichtung) m.push(vs.co2dichtung + '\u00d7 CO2-Dichtung');
@@ -21124,14 +21126,29 @@ function tbLieferscheinMaterial(kundeId, datum){
   return reihe.map(function(b){ return summe[b] === null ? b : (summe[b] % 1 ? String(summe[b]).replace('.', ',') : summe[b]) + '\u00d7 ' + b; });
 }
 // Neukauf / ausgeschieden an diesem Tag
+// Neukauf wie im Lieferschein: im Pruefbericht als Neukauf markiert, oder bis 14 Tage vorher gekauft und nie vorher geprueft
+function tbGeraetIstNeukauf(g, kundeId, datum){
+  if(!g) return false;
+  var snap = null;
+  (state.sammelberichte || []).forEach(function(sb){
+    if(sb.kundeId !== kundeId || String(sb.datum || '').substring(0, 10) !== datum) return;
+    (sb.geraeteSnapshot || []).forEach(function(x){ if(x.geraetId === g.id || (String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''))) snap = x; });
+  });
+  try{ return lsSnapIstNeukauf({ geraetId: g.id, nr: g.nr, typ: g.typ, art: snap ? snap.art : undefined, neukauf: snap ? snap.neukauf : undefined, ergebnis: snap ? snap.ergebnis : undefined, neukaufAm: g.neukaufAm }, { kundeId: kundeId, datum: datum }); }catch(eN){ return false; }
+}
 function tbNeukaufText(kundeId, datum){
-  var neu = {};
+  var neu = {}, gez = {};
+  var dazu = function(g){ if(gez[g.id]) return; gez[g.id] = 1; var t = g.typ || g.kategorie || 'Gerät'; neu[t] = (neu[t] || 0) + 1; };
   (state.geraete || []).forEach(function(g){
     if(g.kundeId !== kundeId || !neukaufJahr(g)) return;
     var d = String(g.neukaufAm || g.erstelltAm || '').substring(0, 10);
     if(d !== datum) return;
-    var t = g.typ || g.kategorie || 'Gerät';
-    neu[t] = (neu[t] || 0) + 1;
+    dazu(g);
+  });
+  // an diesem Tag gepruefte Geraete, die ein Neukauf sind (Kaufdatum ein paar Tage frueher eingetragen)
+  tbPruefungenDesTages(kundeId, datum).forEach(function(p){
+    var g = geraetById(p.geraetId);
+    if(g && tbGeraetIstNeukauf(g, kundeId, datum)) dazu(g);
   });
   var k = Object.keys(neu);
   return k.length ? k.map(function(t){ return neu[t] + '× ' + t; }).join(', ') : '';
@@ -21241,6 +21258,7 @@ function tbObjektWaehlen(tb, fertig){
   h += '<div class="meta" style="margin-bottom:8px;">Geprüfte Objekte rund um den ' + fmtDate(d0) + ' (±3 Wochen). Anhaken und „Aufnehmen“ tippen. Objekte von einem anderen Tag bekommen den Vermerk „geprüft am …“.</div>';
   h += '<input type="text" id="tbOwSuche" placeholder="Suchen (z. B. Laaberhof)" style="width:100%; margin-bottom:8px;">';
   if(!liste.length) h += '<div class="meta">Keine geprüften Objekte in diesem Zeitraum gefunden.</div>';
+  h += '<div id="tbOwLeer" class="meta" style="display:none; margin:6px 0;">Nichts gefunden. Objekte, die schon in diesem Tagesbericht stehen, werden hier nicht angezeigt.</div>';
   h += '<div id="tbOwListe">' + liste.map(function(e, i){
     return '<label class="tbOwZeile" data-such="' + escapeHtml((kundeAnzeigeName(e.k) + ' ' + objektKurz(e.k) + ' ' + (e.k.adresse || '')).toLowerCase()) + '" style="display:flex; gap:10px; align-items:flex-start; padding:8px 4px; border-bottom:1px solid #eee; opacity:1; color:#222; cursor:pointer;"><input type="checkbox" class="tbOwCb" data-i="' + i + '" style="width:22px; height:22px; flex:0 0 auto;"><span style="color:#222;"><b>' + escapeHtml(objektKurz(e.k) || kundeAnzeigeName(e.k)) + '</b><br><span style="font-size:13px; color:#555;">' + escapeHtml(e.k.name || '') + ', geprüft am ' + fmtDate(e.datum) + (e.info ? '<br>' + escapeHtml(e.info) : ' &ndash; ' + e.anz + ' Gerät' + (e.anz === 1 ? '' : 'e')) + '</span>' + wo(e) + '</span></label>';
   }).join('') + '</div>';
@@ -21249,8 +21267,11 @@ function tbObjektWaehlen(tb, fertig){
   var zurueck = function(){ modalTagesberichtAnsicht(tb.id); };
   document.getElementById('mClose').onclick = zurueck;
   document.getElementById('tbOwSuche').oninput = function(){
-    var q = this.value.trim().toLowerCase();
-    document.querySelectorAll('.tbOwZeile').forEach(function(z){ z.style.display = (!q || z.getAttribute('data-such').indexOf(q) > -1) ? 'flex' : 'none'; });
+    var ein = function(t){ return String(t || '').toLowerCase().replace(/(.)\1+/g, '$1'); }; // Laaberhof = Laberhof
+    var q = ein(this.value.trim());
+    var n = 0;
+    document.querySelectorAll('.tbOwZeile').forEach(function(z){ var ja = !q || ein(z.getAttribute('data-such')).indexOf(q) > -1; z.style.display = ja ? 'flex' : 'none'; if(ja) n++; });
+    var lh = document.getElementById('tbOwLeer'); if(lh) lh.style.display = n ? 'none' : 'block';
   };
   document.getElementById('tbOwOk').onclick = function(){
     var gew = [], schon = {};
@@ -21287,6 +21308,7 @@ function tbObjektAusPruefungen(kundeId, datum){
     var kk = (g && g.kategorie) ? String(g.kategorie).trim() : 'Feuerlöscher';
     var e = String(p.ergebnis || 'In Ordnung');
     if(/aussch|ausgesch/i.test(e)){ aus++; return; }
+    if(g && kk !== 'RWA-Anlage' && tbGeraetIstNeukauf(g, kundeId, datum)) return; // steht unter "Neukauf"
     if(kk === 'RWA-Anlage' && g){
       // alle Bauteile einer RWA-Anlage zaehlen als EINE Anlage
       var rk = tbAnlagenSchluessel(g);
