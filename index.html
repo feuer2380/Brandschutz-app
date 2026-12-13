@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 10:30';
-var APP_VERSION_TEXT = '13.12. 10:30';
+var APP_VERSION = '2026-12-13 10:50';
+var APP_VERSION_TEXT = '13.12. 10:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21628,10 +21628,17 @@ function modalAnSekretariat(art, obj, k, zurueck){
   h += '<button class="btn block" id="tbSekOk" style="margin-top:12px;">Aufgabe senden</button>';
   openModal(h);
   document.getElementById('mClose').onclick = zurueckFn;
-  document.getElementById('tbSekOk').onclick = function(){
+  var sekBtn = document.getElementById('tbSekOk');
+  sekBtn.onclick = function(){
+   try{
     var gew = [];
     document.querySelectorAll('[data-tbsek]').forEach(function(c){ if(c.checked) gew.push(c.getAttribute('data-tbsek')); });
     if(!gew.length){ toast('Bitte jemanden ankreuzen'); return; }
+    if(sekBtn.disabled) return;
+    sekBtn.disabled = true; sekBtn.textContent = 'Wird gesendet …';
+    var sekFertig = false;
+    var sekWeiter = function(){ if(sekFertig) return; sekFertig = true; toast('Aufgabe an ' + gew.join(', ') + ' gesendet'); try{ zurueckFn(); }catch(eZ){ closeModal(); render(); } };
+    setTimeout(sekWeiter, 4000); // falls das Speichern haengt: trotzdem weiter (wird nachgesendet)
     var t = document.getElementById('tbSekText').value.trim() || text;
     var notiz = document.getElementById('tbSekNotiz').value.trim();
     if(notiz) t += '\nHinweis: ' + notiz;
@@ -21643,11 +21650,12 @@ function modalAnSekretariat(art, obj, k, zurueck){
       if(!state.aufgaben) state.aufgaben = [];
       if(!state.aufgaben.some(function(x){ return x.id === a.id; })) state.aufgaben.push(a);
       obj.rechnungAufgabeId = a.id;
-      dbPut(berStore(art), obj, function(){
-        toast('Aufgabe an ' + gew.join(', ') + ' gesendet');
-        zurueckFn();
-      });
+      try{ dbPut(berStore(art), obj, sekWeiter); }catch(eB){ sekWeiter(); }
     });
+   }catch(eSek){
+     sekBtn.disabled = false; sekBtn.textContent = 'Aufgabe senden';
+     alert('Fehler beim Senden: ' + (eSek && eSek.message ? eSek.message : eSek) + '\nBitte Screenshot an Wolfgang schicken.');
+   }
   };
 }
 // Rechnungs-Hinweis + Knoepfe fuer die Ansicht eines Berichts
