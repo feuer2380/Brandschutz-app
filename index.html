@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 17:00';
-var APP_VERSION_TEXT = '13.12. 17:00';
+var APP_VERSION = '2026-12-13 17:15';
+var APP_VERSION_TEXT = '13.12. 17:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22560,6 +22560,22 @@ function lsVerschleissZaehlen(geraeteListe){
   });
   return n;
 }
+// Ist dieses Geraet im Bericht ein Neukauf? (neu gekauft bis 14 Tage vor dem Bericht oder am Berichtstag)
+function lsSnapIstNeukauf(g, sb){
+  if(!g) return false;
+  if(g.neukauf === true || g.ergebnis === 'Neukauf') return true;
+  var gEcht = g.geraetId ? geraetById(g.geraetId) : null;
+  if(!gEcht) gEcht = (state.geraete || []).filter(function(x){ return x.kundeId === sb.kundeId && String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || '') && !x.ausgeschieden; })[0];
+  if(!gEcht || !neukaufJahr(gEcht)) return false;
+  var nk = String(gEcht.neukaufAm || g.neukaufAm || gEcht.erstelltAm || '').substring(0, 10);
+  var sbTag = String(sb.datum || '').substring(0, 10);
+  if(!nk || !sbTag) return false;
+  var diff = (new Date(sbTag + 'T12:00:00') - new Date(nk + 'T12:00:00')) / 86400000;
+  if(diff < 0 || diff > 14) return false;
+  // war das Geraet vor dem Neukauf schon geprueft? dann ist es kein Neukauf in diesem Bericht
+  var frueher = (state.pruefungen || []).some(function(p){ return p.geraetId === gEcht.id && p.erledigt && String(p.erledigtAm || '').substring(0, 10) < nk; });
+  return !frueher;
+}
 function lieferscheinDaten(berichte, k){
   var gruppen = [];
   var index = {};
@@ -22594,17 +22610,17 @@ function lieferscheinDaten(berichte, k){
       var g = liste[i];
       var kat = (g.kategorie || 'Feuerlöscher').trim();
       if(kat === 'Feuerlöscher') feuerloescher = true;
-      // Pruefplakette: nur Feuerloescher mit "In Ordnung"; Kleinmaterial: jedes gepruefte Geraet (nicht Begehung / ausgeschieden)
-      if(kat === 'Feuerlöscher' && g.ergebnis === 'In Ordnung') plaketten++;
+      var istNeu = lsSnapIstNeukauf(g, sb);
+      // Pruefplakette: nur Feuerloescher mit "In Ordnung" (Neukauf bekommt keine Pruefplakette); Kleinmaterial: jedes gepruefte Geraet
+      if(kat === 'Feuerlöscher' && g.ergebnis === 'In Ordnung' && !istNeu) plaketten++;
       if(kat !== 'Brandschutzbegehung' && g.ergebnis !== 'Ausgeschieden'){
         geraeteAnz++;
-        // Auslieferungspaket nur bei neu gekauften Geraeten (Neukauf am Pruefungstag)
-        var gEcht = state.geraete.filter(function(x){ return x.kundeId === sb.kundeId && String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); })[0];
-        var nkTag = String((gEcht && gEcht.neukaufAm) || g.neukaufAm || '').substring(0, 10);
-        if(g.neukauf || (nkTag && nkTag === String(sb.datum || '').substring(0, 10))) neuAnz++;
+        // Auslieferungspaket nur bei neu gekauften Geraeten
+        if(istNeu) neuAnz++;
       }
       var z = lsTypZerlegen(g.typ);
       var befund = g.ergebnis || '';
+      if(istNeu && kat !== 'Brandschutzbegehung' && (!befund || befund === 'In Ordnung')) befund = 'Neukauf';
       if(kat === 'Brandschutzbegehung'){
         // Begehung: kein Geraet -> Art, Objekt/Datum und Befund sinnvoll eintragen
         begehung = true;
@@ -23302,7 +23318,7 @@ function modalLieferschein(berichte, k){
     document.querySelectorAll('.lsIr').forEach(function(cb){ cb.checked = !!jj[cb.value]; });
     // Pruefplaketten ebenfalls neu zaehlen, falls inzwischen mehr
     var plEl = document.getElementById('lsPlakAnz');
-    if(plEl && daten.plaketten > (parseFloat(plEl.value) || 0)){ lsNeuGezaehlt.push('Prüfplakette: ' + (plEl.value || 0) + ' → ' + daten.plaketten); plEl.value = daten.plaketten; }
+    if(plEl && daten.plaketten !== (parseFloat(plEl.value) || 0)){ lsNeuGezaehlt.push('Prüfplakette: ' + (plEl.value || 0) + ' → ' + daten.plaketten + (daten.neuAnz ? ' (Neukauf bekommt keine Prüfplakette)' : '')); plEl.value = daten.plaketten; }
   }
   if(lsNeuGezaehlt.length){
     var hinw = document.createElement('div');
