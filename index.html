@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 22:40';
-var APP_VERSION_TEXT = '13.12. 22:40';
+var APP_VERSION = '2026-12-13 23:45';
+var APP_VERSION_TEXT = '13.12. 23:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2885,7 +2885,7 @@ function monatsVergleichZeile(){
   var vj = new Date(j.getFullYear() - 1, j.getMonth(), 1);
   var nJ = z[monatKey(j)] || 0, nVm = z[monatKey(vm)] || 0, nVj = z[monatKey(vj)];
   var pfeil = function(a, b){ return a > b ? '<span style="color:#9ccc65;">&#9650;</span>' : (a < b ? '<span style="color:#ff8a65;">&#9660;</span>' : ''); };
-  var h = '<div id="monatsVergleichBtn" style="cursor:pointer; background:rgba(255,255,255,.08); border-radius:10px; padding:6px 10px; margin:-4px 0 10px; color:#f5efe6; font-size:12.5px; display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline;">';
+  var h = '<div id="monatsVergleichBtn" style="cursor:pointer; background:rgba(255,255,255,.07); border-radius:10px; padding:8px 12px; margin:10px 0 0; color:#e6e8ec; font-size:12.5px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline;">';
   h += '<span>&#128200; <b style="font-size:15px;">' + MON_LANG[j.getMonth()] + ': ' + nJ + '</b> geprüft</span>';
   h += '<span style="opacity:.85;">' + MON_KURZ[vm.getMonth()] + ' ' + nVm + ' ' + pfeil(nJ, nVm) + '</span>';
   h += '<span style="opacity:.85;">Vorjahr ' + (nVj ? nVj + ' ' + pfeil(nJ, nVj) : '<i>noch keine Daten</i>') + '</span>';
@@ -2916,6 +2916,79 @@ function monatsVergleichModal(){
   if(!hatVj) h += '<div class="meta" style="margin-top:8px;">Vorjahreszahlen gibt es erst, wenn das Programm ein Jahr lang verwendet wird.</div>';
   openModal(h);
   document.getElementById('mClose').onclick = closeModal;
+}
+// Kontrolle: Pruefungen ohne Pruefbericht und Tagesberichte, deren Material nicht vom Lager abgebucht ist
+function dashKontrolle(tage){
+  var grenze = new Date(Date.now() - (tage - 1) * 86400000).toISOString().substring(0, 10);
+  var heute = new Date().toISOString().substring(0, 10);
+  var ohne = {}, ohneListe = [], geprueft = {}, gepruefListe = [];
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || !p.erledigtAm) return;
+    var d = String(p.erledigtAm).substring(0, 10);
+    if(d < grenze || d > heute) return;
+    var g = geraetById(p.geraetId);
+    if(!g || g.geloescht) return;
+    var kat = String(g.kategorie || 'Feuerlöscher').trim();
+    var gk = g.kundeId + '|' + d;
+    if(!geprueft[gk]){ geprueft[gk] = { kundeId: g.kundeId, datum: d, n: 0, ids: {} }; gepruefListe.push(geprueft[gk]); }
+    if(!geprueft[gk].ids[g.id]){ geprueft[gk].ids[g.id] = 1; geprueft[gk].n++; }
+    if(kat === 'Brandschutzbegehung' || p.unterschriftTechniker || p.unterschriftKunde || p.imSammelbericht) return;
+    var drin = (state.sammelberichte || []).some(function(sb){
+      if(sb.kundeId !== g.kundeId || String(sb.datum || '').substring(0, 10) !== d) return false;
+      return (sb.geraeteSnapshot || []).some(function(x){ return x.geraetId ? x.geraetId === g.id : (String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || '')); });
+    });
+    if(drin) return;
+    var k = g.kundeId + '|' + d;
+    if(!ohne[k]){ ohne[k] = { kundeId: g.kundeId, datum: d, n: 0, ids: {} }; ohneListe.push(ohne[k]); }
+    if(!ohne[k].ids[g.id]){ ohne[k].ids[g.id] = 1; ohne[k].n++; }
+  });
+  var nichtAb = (state.tagesberichte || []).filter(function(tb){
+    var d = String(tb.datum || '').substring(0, 10);
+    if(d < grenze || d > heute || tb.lagerGebuchtAm) return false;
+    try{ return tbLagerZeilen(tb.material).length > 0; }catch(e){ return false; }
+  });
+  // gepruefte Objekte ohne Tagesbericht
+  var ohneTb = gepruefListe.filter(function(e){
+    return !(state.tagesberichte || []).some(function(t){
+      var ids = objektIdsVon(t) || [t.kundeId];
+      return ids.indexOf(e.kundeId) > -1 && ((t.objektDaten && t.objektDaten[e.kundeId]) || String(t.datum || '').substring(0, 10)) === e.datum;
+    });
+  });
+  var sortF = function(a, b){ return b.datum.localeCompare(a.datum); };
+  ohneListe.sort(sortF); ohneTb.sort(sortF);
+  return { ohneBericht: ohneListe, nichtAbgebucht: nichtAb, ohneTb: ohneTb, geprueft: gepruefListe, anzahl: ohneListe.length + nichtAb.length };
+}
+function dashKontrolleModal(tage, titel){
+  var k = dashKontrolle(tage);
+  var nm = function(id){ var kk = kundeById(id); return kk ? kundeAnzeigeName(kk) + (kk.objekt ? ' &middot; ' + escapeHtml(objektKurz(kk)) : '') : '?'; };
+  var h = '<div class="modal"><div class="modal-header"><h2>' + titel + '</h2><button class="close" id="mClose">&times;</button></div>';
+  if(tage === 1){
+    var nG = 0; k.geprueft.forEach(function(e){ nG += e.n; });
+    h += '<div class="card" style="margin-bottom:10px;"><b>&#9989; Heute geprüft: ' + nG + ' Gerät' + (nG === 1 ? '' : 'e') + '</b>' + (k.geprueft.length ? k.geprueft.map(function(e){ return '<div class="meta">' + nm(e.kundeId) + ' &ndash; ' + e.n + '</div>'; }).join('') : '<div class="meta">Heute wurde noch nichts geprüft.</div>') + '</div>';
+  }
+  var abschnitt = function(titelA, farbe, liste, zeile){
+    h += '<div class="card" style="margin-bottom:10px; border-left:5px solid ' + farbe + ';"><b style="color:' + farbe + ';">' + titelA + ' (' + liste.length + ')</b>';
+    if(!liste.length) h += '<div class="meta" style="color:#1e7b34;">&#10003; Alles in Ordnung</div>';
+    liste.forEach(zeile);
+    h += '</div>';
+  };
+  abschnitt('&#128196; Geprüft, aber kein Prüfbericht', '#c23f12', k.ohneBericht, function(e){
+    h += '<button type="button" class="btn block secondary dkKunde" data-kid="' + e.kundeId + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(e.kundeId) + '<br><span class="meta">' + fmtDate(e.datum) + ' &ndash; ' + e.n + ' Gerät' + (e.n === 1 ? '' : 'e') + ' ohne Bericht &rsaquo;</span></button>';
+  });
+  abschnitt('&#128221; Geprüft, aber kein Tagesbericht', '#b36b00', k.ohneTb, function(e){
+    h += '<button type="button" class="btn block secondary dkTbNeu" data-kid="' + e.kundeId + '" data-datum="' + e.datum + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(e.kundeId) + '<br><span class="meta">' + fmtDate(e.datum) + ' &ndash; Tagesbericht anlegen &rsaquo;</span></button>';
+  });
+  abschnitt('&#128230; Material nicht vom Lager abgebucht', '#8a5a00', k.nichtAbgebucht, function(tb){
+    h += '<button type="button" class="btn block secondary dkTb" data-tb="' + tb.id + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(tb.kundeId) + '<br><span class="meta">Tagesbericht ' + fmtDate(tb.datum) + ' &ndash; jetzt abbuchen &rsaquo;</span></button>';
+  });
+  if(tage === 1) h += '<button type="button" class="btn block secondary" id="dk14" style="margin-top:4px;">Die letzten 14 Tage prüfen</button>';
+  h += '</div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  var d14 = document.getElementById('dk14'); if(d14) d14.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
+  document.querySelectorAll('.dkKunde').forEach(function(b){ b.onclick = function(){ closeModal(); state.activeKundeId = b.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
+  document.querySelectorAll('.dkTb').forEach(function(b){ b.onclick = function(){ var tb = (state.tagesberichte || []).filter(function(x){ return x.id === b.getAttribute('data-tb'); })[0]; if(tb) tbLagerFenster(tb, function(){ dashKontrolleModal(tage, titel); }); }; });
+  document.querySelectorAll('.dkTbNeu').forEach(function(b){ b.onclick = function(){ modalTagesberichtNeu(b.getAttribute('data-kid'), { datum: b.getAttribute('data-datum'), techniker: '', von: '' }); }; });
 }
 function renderDashboard(){
   var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p); });
@@ -2975,12 +3048,7 @@ function renderDashboard(){
   }
 
   var html = '';
-  html += '<div style="display:flex; justify-content:space-around; align-items:baseline; background:rgba(255,255,255,.08); border-radius:10px; padding:8px 6px; margin-bottom:10px; color:#f5efe6;">';
-  html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800;">' + kundenSichtbar.length + '</span> <span style="font-size:12px; opacity:.8;">Kunden</span></div>';
-  html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800;">' + geraeteSichtbar.length + '</span> <span style="font-size:12px; opacity:.8;">Geräte</span></div>';
-  html += '<div style="text-align:center;"><span style="font-size:20px; font-weight:800; color:' + (ueberfaelligGeraete.length ? '#ff8a65' : '#9ccc65') + ';">' + ueberfaelligGeraete.length + '</span> <span style="font-size:12px; opacity:.8;">überfällig</span></div>';
-  html += '</div>';
-  if(istVollsicht()){ try{ html += monatsVergleichZeile(); }catch(eMV){} }
+  // (Kopfzeile Kunden/Geraete/ueberfaellig und Monatsvergleich stehen jetzt unten bei den Kacheln)
   try{
     var bLauf = besuchLaufend();
     if(bLauf){
@@ -2994,34 +3062,48 @@ function renderDashboard(){
   var heuteErlB = state.pruefungen.filter(function(p){ return p.erledigt && p.erledigtAm && zeitTagKey(p.erledigtAm) === zeitTagKey(new Date().toISOString()) && (istVollsicht() || p.erledigtVon === state.mitarbeiterName); }).length;
   var heuteKeyB = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
   var termB = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) === heuteKeyB; }).length;
-  html += '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin:-4px 0 8px;"><div style="color:#fff; font-size:15px; font-weight:700; text-shadow:0 1px 3px rgba(0,0,0,.8); min-width:0;">' + gruss + ', ' + escapeHtml(werB) + '<div style="font-size:12px; font-weight:500; color:#e8dccb;">heute ' + heuteErlB + ' erledigt' + (termB ? ' &middot; ' + termB + ' Termin' + (termB === 1 ? '' : 'e') : '') + '</div></div><button class="btn small secondary" id="logoutBtn" style="padding:3px 10px; font-size:12px; flex-shrink:0;">Abmelden</button></div>';
+  html += '<div style="display:flex; align-items:center; gap:10px; margin:-2px 0 10px;"><div style="width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; flex-shrink:0;"><svg width="22" height="22" viewBox="0 0 24 24" fill="#cfd3da"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c0-4.6 3.8-7.5 8.5-7.5s8.5 2.9 8.5 7.5z"/></svg></div><div style="flex:1; color:#fff; font-size:17px; font-weight:700; text-shadow:0 1px 3px rgba(0,0,0,.8); min-width:0;">' + gruss + ', ' + escapeHtml(werB) + '<div style="font-size:12.5px; font-weight:500; color:#d6d9df;">Heute ' + heuteErlB + ' erledigt' + (termB ? ' &middot; ' + termB + ' Termin' + (termB === 1 ? '' : 'e') : '') + '</div></div><button id="logoutBtn" aria-label="Abmelden" title="Abmelden" style="flex-shrink:0; width:40px; height:40px; border-radius:10px; background:rgba(17,19,24,.8); border:1px solid rgba(255,255,255,.18); color:#e6e8ec; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg></button></div>';
   // 2) Suche direkt in der Uebersicht
   html += '<div style="position:relative; margin-bottom:8px;"><input id="dashSuche" type="search" autocomplete="off" placeholder="&#128269; Kunde, Objekt oder Kundennummer suchen" style="margin:0;"><div id="dashSucheTreffer" style="position:absolute; left:0; right:0; top:100%; z-index:30;"></div></div>';
-  // 1) Mein Tag
+  // 1) Naechster Termin (heute oder die naechsten 7 Tage) mit Anrufen + Navi
   try{
     var heuteKeyMT = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
-    var mtListe = (state.termine || []).filter(function(t){
-      if(t.erledigt || String(t.datum || '').substring(0, 10) !== heuteKeyMT) return false;
+    var jetztZeit = ('0' + jetzt.getHours()).slice(-2) + ':' + ('0' + jetzt.getMinutes()).slice(-2);
+    var bisKeyMT = new Date(jetzt.getTime() + 7 * 86400000).toISOString().substring(0, 10);
+    var mtAlle = (state.termine || []).filter(function(t){
+      var d = String(t.datum || '').substring(0, 10);
+      if(t.erledigt || d < heuteKeyMT || d > bisKeyMT) return false;
+      if(d === heuteKeyMT && t.zeit && t.zeit < jetztZeit) return false;
       var pl = t.personen || [];
       if(istEingeschraenkt() && pl.indexOf('alle') < 0 && pl.indexOf(state.mitarbeiterName) < 0) return false;
       return true;
-    }).sort(function(a, b){ return String(a.zeit || '99:99').localeCompare(String(b.zeit || '99:99')); });
-    if(mtListe.length){
-      var jetztZeit = ('0' + jetzt.getHours()).slice(-2) + ':' + ('0' + jetzt.getMinutes()).slice(-2);
-      var mtKommend = mtListe.filter(function(t){ return !t.zeit || t.zeit >= jetztZeit; });
-      var mtNext = mtKommend[0] || null;
-      var mtK = mtNext && mtNext.kundeId ? kundeById(mtNext.kundeId) : null;
+    }).sort(function(a, b){ return (String(a.datum).substring(0, 10) + (a.zeit || '99:99')).localeCompare(String(b.datum).substring(0, 10) + (b.zeit || '99:99')); });
+    var mtHeute = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) === heuteKeyMT; }).length;
+    var mtNext = mtAlle[0] || null;
+    if(mtNext){
+      var mtK = mtNext.kundeId ? kundeById(mtNext.kundeId) : null;
       var mtAdr = mtK ? routeAdresse(mtK) : '';
-      html += '<div class="card" style="padding:9px 12px; margin-bottom:8px; border-left:5px solid #1565c0; display:flex; align-items:center; gap:10px;">';
-      html += '<div style="flex:1; min-width:0; cursor:pointer;" id="meinTagKunde"><div class="meta" style="font-size:12px;">&#128197; Heute ' + mtListe.length + ' Termin' + (mtListe.length === 1 ? '' : 'e') + (mtNext ? ' &middot; als Nächstes' : ' &middot; alle vorbei') + ' &middot; <u>alle zeigen</u></div>';
-      if(mtNext) html += '<div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (mtNext.zeit ? escapeHtml(mtNext.zeit) + ' ' : '') + escapeHtml(mtK ? kundeAnzeigeName(mtK) : (mtNext.titel || 'Termin')) + (mtK && mtK.objekt ? ' &middot; ' + escapeHtml(objektKurz(mtK)) : '') + '</div>';
-      else html += '<div style="font-weight:700;">Heute keine weiteren Termine</div>';
+      var mtTel = mtK ? String(mtK.telefon || '').replace(/[^\d+]/g, '') : '';
+      var mtD = String(mtNext.datum).substring(0, 10);
+      var morgenKey = new Date(jetzt.getTime() + 86400000).toISOString().substring(0, 10);
+      var wann = mtD === heuteKeyMT ? 'Heute' : (mtD === morgenKey ? 'Morgen' : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(mtD + 'T12:00:00').getDay()] + ' ' + fmtDate(mtD).substring(0, 6));
+      html += '<div style="background:rgba(16,18,23,.84); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); border:1px solid #5aa9ff; border-radius:16px; padding:12px; margin:0 0 10px; color:#fff;">';
+      html += '<div id="meinTagKunde" style="cursor:pointer;"><div style="font-size:12.5px; color:#8fc3ff; font-weight:700;">&#128197; Nächster Termin &middot; ' + wann + (mtNext.zeit ? ', ' + escapeHtml(mtNext.zeit) : '') + (mtHeute ? ' <span style="color:#b9bec7; font-weight:500;">(heute ' + mtHeute + ')</span>' : '') + '</div>';
+      html += '<div style="font-size:17px; font-weight:800; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(mtK ? kundeAnzeigeName(mtK) : (mtNext.titel || 'Termin')) + '</div>';
+      if(mtK && mtK.objekt) html += '<div style="font-size:13px; color:#ffb74d;">&#127970; ' + escapeHtml(objektKurz(mtK)) + '</div>';
+      if(mtAdr) html += '<div style="font-size:13px; color:#b9bec7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(mtAdr) + '</div>';
       html += '</div>';
-      if(mtAdr) html += '<a href="' + routeNaviLink(mtAdr) + '" target="_blank" class="btn small" style="flex-shrink:0; text-decoration:none;">Navi &rsaquo;</a>';
+      if(mtTel || mtAdr){
+        html += '<div style="display:flex; gap:8px; margin-top:10px;">';
+        if(mtTel) html += '<a href="tel:' + mtTel + '" style="flex:1; text-align:center; text-decoration:none; background:#2f8f4e; color:#fff; border-radius:10px; padding:9px; font-weight:700; font-size:14px;">&#128222; Anrufen</a>';
+        if(mtAdr) html += '<a href="' + routeNaviLink(mtAdr) + '" target="_blank" style="flex:1; text-align:center; text-decoration:none; background:#1e6fd9; color:#fff; border-radius:10px; padding:9px; font-weight:700; font-size:14px;">&#129517; Navi</a>';
+        html += '</div>';
+      }
       html += '</div>';
     }
   }catch(eMT){}
   // 4) Noch zu verrechnen (Berichte der letzten 45 Tage ohne erledigte Rechnung)
+  var dashReOffen = 0;
   if(istVollsicht()){
     try{
       var grenzeRe = new Date(Date.now() - 45 * 86400000).toISOString().substring(0, 10);
@@ -3030,12 +3112,13 @@ function renderDashboard(){
         if(String(b.datum || '').substring(0, 10) < grenzeRe) return;
         if(tbRechnungStatus(b).w !== 'erledigt') reOffen++;
       });
-      if(reOffen) html += '<button type="button" id="dashRechnungOffen" style="width:100%; text-align:left; background:#fff8e1; color:#8a5a00; border:1px solid #f0c987; border-radius:10px; padding:9px 12px; margin-bottom:8px; font-weight:700; font-size:14px; cursor:pointer;">&#128176; ' + reOffen + ' Bericht' + (reOffen === 1 ? '' : 'e') + ' noch nicht verrechnet &rsaquo;</button>';
+      dashReOffen = reOffen;
+      if(false) html += '<button type="button" id="dashRechnungOffen" style="width:100%; text-align:left; background:#fff8e1; color:#8a5a00; border:1px solid #f0c987; border-radius:10px; padding:9px 12px; margin-bottom:8px; font-weight:700; font-size:14px; cursor:pointer;">&#128176; ' + reOffen + ' Bericht' + (reOffen === 1 ? '' : 'e') + ' noch nicht verrechnet &rsaquo;</button>';
     }catch(eRe){}
   }
   var offeneAuf = aufgabenOffenFuerMich();
   var neueAuf = neueAufgabenFuerMich().length;
-  if(offeneAuf > 0){
+  if(false){
     html += '<button type="button" id="aufgabenBannerBtn" style="width:100%; text-align:left; background:#1d5fa8; color:#fff; border:none; border-radius:10px; padding:14px 16px; margin-bottom:12px; font-size:15px; font-weight:700;">&#9745; ' + offeneAuf + ' offene Aufgabe' + (offeneAuf === 1 ? '' : 'n') + ' &ndash; ansehen' + (neueAuf ? ' <span style="background:#ffd54f; color:#1a1410; border-radius:10px; padding:1px 8px; font-size:12px; margin-left:6px;">' + neueAuf + ' NEU</span>' : '') + '</button>';
   }
   // (Ueberfaellig steht jetzt als Kachel oben)
@@ -3544,7 +3627,7 @@ function renderDashboard(){
   var mz = function(n, eins, mehr){ return n === 1 ? eins : mehr; };
   if(istVollsicht()) rt('heute', (tagOffset === 0 ? 'Heute' : tagTitel) + (ohneBerichtAnz ? ' ⚠' : ''), erledigtTag.length, ohneBerichtAnz ? '#c23f12' : '#2f7a4f', ['heute', 'geplant'], 'erledigt');
   rt('ueber', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12', ['ueber'], mz(ueberfaelligPruefungen.length, 'Gerät', 'Geräte'));
-  rt('monat', 'Rest ' + monatNamen[jetzt.getMonth()], diesenMonat.length, '#b26a00', ['monat'], 'noch offen');
+  rt('monat', 'Rest ' + (monatNamen[jetzt.getMonth()].length > 6 ? monatNamen[jetzt.getMonth()].substring(0, 3) + '.' : monatNamen[jetzt.getMonth()]), diesenMonat.length, '#b26a00', ['monat'], 'noch offen');
   rt('naechst', monatNamen[naechsterMonatIndex] + ' ' + naechsterMonatJahr, bald.length, '#1d5fa8', ['naechst'], 'fällig');
   if(dashZ.termine) rt('termine', 'Termine', dashZ.termine, '#1565c0', ['termine'], 'in 7 Tagen');
   if(dashZ.maengel) rt('maengel', 'Mängel', dashZ.maengel, '#8a5a00', ['maengel'], 'offen');
@@ -3555,28 +3638,61 @@ function renderDashboard(){
   if(!reiter.some(function(r){ return r.id === aktR; })) aktR = reiter[0].id;
   var aktObj = reiter.filter(function(r){ return r.id === aktR; })[0];
   var haupt = ['heute', 'ueber', 'monat', 'naechst', 'termine', 'maengel'];
-  var leiste = '<div class="dashReiter" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin:4px 0 6px;">';
+  // ---- Dunkle Glas-Karten mit farbigem Rand (Hintergrundbild bleibt sichtbar) ----
+  var GLAS = 'background:rgba(16,18,23,.84); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);';
+  var KF = { heute: '#43c46b', ueber: '#ff5a4f', monat: '#e6e8ec', naechst: '#e6e8ec', termine: '#5aa9ff', maengel: '#ff9f2e', lager: '#ff6fa8', innen: '#e6e8ec', alles: '#e6e8ec' };
+  var KR = { heute: '#2f8f4e', ueber: '#c93a32', maengel: '#c9771f' };
+  var KS = { heute: '&#9989;', ueber: '&#9888;&#65039;', monat: '&#128197;', naechst: '&#128198;', termine: '&#128467;&#65039;', maengel: '&#9888;&#65039;', lager: '&#128230;' };
+  var leiste = '';
+  // Kennzahlen-Karte
+  leiste += '<div style="' + GLAS + ' border:1px solid rgba(255,255,255,.13); border-radius:16px; padding:12px; margin:0 0 10px; color:#fff;">';
+  leiste += '<div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); text-align:center;">';
+  var kz = function(n, t, f, rand){ return '<div style="' + (rand ? 'border-left:1px solid rgba(255,255,255,.14);' : '') + '"><div style="font-size:26px; font-weight:800; line-height:1.1; color:' + f + ';">' + n + '</div><div style="font-size:12.5px; color:#b9bec7;">' + t + '</div></div>'; };
+  leiste += kz(kundenSichtbar.length, 'Kunden', '#fff', false) + kz(geraeteSichtbar.length, 'Geräte', '#fff', true) + kz(ueberfaelligGeraete.length, 'überfällig', ueberfaelligGeraete.length ? '#ff5a4f' : '#43c46b', true);
+  leiste += '</div>';
+  if(istVollsicht()){ try{ leiste += monatsVergleichZeile(); }catch(eMV){} }
+  leiste += '</div>';
+  // Hinweis-Balken
+  var balken = function(id, farbe, bg, sym, txt){ return '<button type="button" id="' + id + '" style="width:100%; display:flex; align-items:center; gap:10px; text-align:left; ' + GLAS + ' background-color:' + bg + '; border:1px solid ' + farbe + '; border-radius:14px; padding:12px 14px; margin:0 0 10px; color:' + farbe + '; font-size:15px; font-weight:700; cursor:pointer;"><span style="font-size:18px;">' + sym + '</span><span style="flex:1; min-width:0;">' + txt + '</span><span style="font-size:20px; opacity:.8;">&rsaquo;</span></button>'; };
+  if(dashReOffen) leiste += balken('dashRechnungOffen', '#f2c94c', 'rgba(70,56,12,.86)', '&#128176;', dashReOffen + ' Bericht' + (dashReOffen === 1 ? '' : 'e') + ' noch nicht verrechnet');
+  if(offeneAuf > 0) leiste += balken('aufgabenBannerBtn', '#8fc3ff', 'rgba(14,38,72,.88)', '&#9745;&#65039;', '<span style="color:#fff;">' + offeneAuf + ' offene Aufgabe' + (offeneAuf === 1 ? '' : 'n') + ' &ndash; ansehen</span>' + (neueAuf ? ' <span style="background:#ffd54f; color:#1a1410; border-radius:10px; padding:1px 8px; font-size:12px; margin-left:4px;">' + neueAuf + ' NEU</span>' : ''));
+  if(istVollsicht()){
+    try{
+      var dk = dashKontrolle(14);
+      var dkN = dk.ohneBericht.length + dk.nichtAbgebucht.length + dk.ohneTb.length;
+      if(dkN) leiste += balken('dashKontrolleBtn', '#ff7b72', 'rgba(80,16,14,.88)', '&#9888;&#65039;', '<span style="color:#fff;">' + [dk.ohneBericht.length ? dk.ohneBericht.length + '× ohne Prüfbericht' : '', dk.ohneTb.length ? dk.ohneTb.length + '× ohne Tagesbericht' : '', dk.nichtAbgebucht.length ? dk.nichtAbgebucht.length + '× nicht abgebucht' : ''].filter(Boolean).join(' &middot; ') + '</span><div style="font-size:12px; font-weight:500; color:#ffb4ae;">letzte 14 Tage &ndash; antippen zum Erledigen</div>');
+    }catch(eDk){}
+  }
+  // Kacheln 3 pro Reihe
+  leiste += '<div class="dashReiter" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; margin:0 0 10px;">';
   reiter.forEach(function(r){
     if(haupt.indexOf(r.id) < 0) return;
-    var an = r.id === aktR;
-    var tint = r.f + '1f';
-    leiste += '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:block; text-align:left; border:none; border-left:5px solid ' + r.f + '; border-radius:8px; padding:7px 9px; cursor:pointer; ' + (an ? 'background:' + r.f + '; color:#fff;' : 'background:linear-gradient(135deg, ' + r.f + '26 0%, rgba(251,248,243,0) 75%), #fbf8f3; color:#3b2f26;') + '">';
-    leiste += '<div style="font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.9;">' + (rtSym[r.id] ? '<span style="margin-right:3px;">' + rtSym[r.id] + '</span>' : '') + escapeHtml(r.t) + '</div>';
-    leiste += '<div style="white-space:nowrap;"><span style="font-size:19px; font-weight:800; ' + (an ? '' : 'color:' + r.f + ';') + '">' + (r.n === '' ? '' : r.n) + '</span> <span style="font-size:11.5px; font-weight:600; opacity:.85;">' + escapeHtml(r.e) + '</span></div>';
-    if(r.id === 'monat') leiste += '<div style="margin-top:3px; height:5px; border-radius:3px; background:' + (an ? 'rgba(255,255,255,.35)' : '#e6dccd') + '; overflow:hidden;"><div style="height:100%; width:' + monProz + '%; background:' + (an ? '#fff' : '#2f7a4f') + ';"></div></div><div style="font-size:10.5px; opacity:.85; margin-top:1px;">' + monErl + ' erledigt &middot; ' + monProz + '%</div>';
-    leiste += '</button>';
+    var f = KF[r.id] || '#e6e8ec', rand = KR[r.id], an = r.id === aktR;
+    var bg = rand ? 'background-color:' + rand + (an ? '66' : '33') + ';' : (an ? 'background-color:rgba(255,255,255,.16);' : '');
+    var bd = rand ? rand : (an ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.13)');
+    var h = '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:block; text-align:left; ' + GLAS + bg + ' border:' + (an ? '2px' : '1px') + ' solid ' + bd + '; border-radius:14px; padding:10px 10px; cursor:pointer; color:#fff; min-width:0;">';
+    h += '<div style="font-size:12.5px; color:#c9cdd4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (KS[r.id] || '') + ' ' + escapeHtml(r.t) + '</div>';
+    h += '<div style="margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:' + f + ';"><span style="font-size:22px; font-weight:800;">' + (r.n === '' ? '' : r.n) + '</span> <span style="font-size:14px; font-weight:700;">' + escapeHtml(r.id === 'monat' ? 'offen' : r.e) + '</span></div>';
+    if(r.id === 'ueber' && r.n) h += '<div style="display:inline-block; margin-top:4px; background:rgba(255,90,79,.22); color:#ff7b72; border-radius:6px; padding:1px 6px; font-size:11.5px; font-weight:700;">&#9888; Dringend</div>';
+    if(r.id === 'monat') h += '<div style="margin-top:5px; height:5px; border-radius:3px; background:rgba(255,255,255,.18); overflow:hidden;"><div style="height:100%; width:' + monProz + '%; background:#43c46b;"></div></div><div style="font-size:11px; color:#b9bec7; margin-top:3px; white-space:nowrap;">' + monErl + ' erledigt &middot; ' + monProz + '%</div>';
+    h += '</button>';
+    leiste += h;
   });
   leiste += '</div>';
-  // kleine Zeile fuer den Rest
-  var klein = [];
-  reiter.forEach(function(r){ if(haupt.indexOf(r.id) < 0) klein.push('<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="background:none; border:none; padding:4px 2px; font-size:13px; cursor:pointer; color:' + (r.id === aktR ? '#ffb74d; font-weight:800; text-decoration:underline' : '#e8dccb') + ';">' + escapeHtml(r.t) + (r.n !== '' ? ' (' + r.n + ')' : '') + '</button>'); });
+  // Pillen-Knoepfe
+  var pill = function(attr, txt, an){ return '<button type="button" ' + attr + ' style="flex:0 0 auto; ' + GLAS + ' border:1px solid ' + (an ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.16)') + '; border-radius:20px; padding:7px 14px; color:#fff; font-size:14px; white-space:nowrap; cursor:pointer;">' + txt + '</button>'; };
+  var kleinK = [];
+  kleinK.push('<button type="button" id="dashTagesabschlussBtn" style="flex:0 0 auto; border-radius:20px; padding:7px 14px; font-size:14px; font-weight:700; white-space:nowrap; cursor:pointer; ' + (jetzt.getHours() >= 15 ? 'background:#5b3fd6; color:#fff; border:1px solid #9d8bff;' : GLAS + ' color:#fff; border:1px solid rgba(255,255,255,.16);') + '">&#127769; Tagesabschluss</button>');
+  if(dashZ.lager) kleinK.push(pill('class="dashReiterBtn" data-reiter="lager"', 'Lager (' + dashZ.lager + ')', aktR === 'lager'));
+  kleinK.push(pill('class="dashReiterBtn" data-reiter="innen"', 'Innenrevision', aktR === 'innen'));
+  kleinK.push(pill('class="dashReiterBtn" data-reiter="alles"', 'Alles anzeigen', aktR === 'alles'));
   if(istVollsicht()){
-    klein.push('<button type="button" class="dashReiterAkt" data-aktion="baldDruck" style="background:none; border:none; padding:4px 2px; font-size:13px; color:#e8dccb; cursor:pointer;">&#128424; Bald fällig</button>');
-    klein.push('<button type="button" class="dashReiterAkt" data-aktion="erinnern" style="background:none; border:none; padding:4px 2px; font-size:13px; color:#e8dccb; cursor:pointer;">&#9993; Erinnern</button>');
+    kleinK.push(pill('class="dashReiterAkt" data-aktion="baldDruck"', 'Bald fällig'));
+    kleinK.push(pill('class="dashReiterAkt" data-aktion="erinnern"', 'Erinnern'));
   }
-  leiste += '<div style="display:flex; flex-wrap:wrap; gap:2px 12px; margin:0 2px 8px;">' + klein.join('') + '</div>';
+  leiste += '<div style="display:flex; gap:8px; overflow-x:auto; -webkit-overflow-scrolling:touch; margin:0 0 10px; padding-bottom:2px;">' + kleinK.join('') + '</div>';
   if(istVollsicht() && (Object.keys(personZahl).length || personOhne)){
-    var pchip = function(id, txt, n){ var an = state.dashPerson === id; return '<button type="button" class="dashPersonBtn" data-person="' + escapeHtml(id) + '" style="flex:0 0 auto; border:none; border-radius:16px; padding:5px 10px; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; ' + (an ? 'background:#1565c0; color:#fff;' : 'background:rgba(255,255,255,.12); color:#f5efe6;') + '">' + escapeHtml(txt) + ' <span style="opacity:.8;">' + n + '</span></button>'; };
+    var pchip = function(id, txt, n){ var an = state.dashPerson === id; return '<button type="button" class="dashPersonBtn" data-person="' + escapeHtml(id) + '" style="flex:0 0 auto; border-radius:16px; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; ' + (an ? 'background:#1565c0; color:#fff; border:1px solid #5aa9ff;' : 'background:rgba(16,18,23,.84); color:#fff; border:1px solid rgba(255,255,255,.16);') + ' padding:6px 12px;">' + escapeHtml(txt) + ' (' + n + ')</button>'; };
     leiste += '<div style="display:flex; gap:6px; overflow-x:auto; -webkit-overflow-scrolling:touch; margin:0 0 8px; padding-bottom:2px;"><span style="font-size:11.5px; color:#e8dccb; align-self:center; white-space:nowrap;">Offen pro Person (2 Monate):</span>';
     if(state.dashPerson) leiste += '<button type="button" class="dashPersonBtn" data-person="" style="flex:0 0 auto; border:none; border-radius:16px; padding:5px 10px; font-size:12.5px; font-weight:700; background:#c23f12; color:#fff;">&times; Alle</button>';
     Object.keys(personZahl).sort(function(a, b){ return personZahl[b] - personZahl[a]; }).forEach(function(n){ leiste += pchip(n, zustaendigKurz(n), personZahl[n]); });
@@ -25301,6 +25417,8 @@ function bindDynamic(){
   document.querySelectorAll('.dashOrtBtn').forEach(function(b){ b.onclick = function(){ state.dashNachOrt = b.getAttribute('data-ort') === '1'; render(); }; });
   document.querySelectorAll('.dashPersonBtn').forEach(function(b){ b.onclick = function(){ state.dashPerson = b.getAttribute('data-person') || null; render(); }; });
   if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ modalTagesberichtUebersicht(); };
+  var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
+  var dtaB = document.getElementById('dashTagesabschlussBtn'); if(dtaB) dtaB.onclick = function(){ dashKontrolleModal(1, '&#127769; Tagesabschluss'); };
   var mtk = document.getElementById('meinTagKunde');
   if(mtk) mtk.onclick = function(){ meinTagModal(); };
   var dsu = document.getElementById('dashSuche');
