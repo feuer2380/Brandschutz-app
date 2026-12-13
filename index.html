@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 13:30';
-var APP_VERSION_TEXT = '13.12. 13:30';
+var APP_VERSION = '2026-12-13 13:45';
+var APP_VERSION_TEXT = '13.12. 13:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21406,6 +21406,8 @@ function modalTagesberichtNeu(kundeId, vorgabe){
     var tbFehl = tbFehlendeObjekte(tbObjIds || [kundeId], kundeId, String(heute || '').substring(0, 10));
     if(tbFehl.length){ tbObjIds = (tbObjIds || [kundeId]).concat(tbFehl); html += '<div class="card" style="padding:8px 10px; background:#e8f3ec; font-size:13px; margin:6px 0;">&#10133; Automatisch dazugenommen (heute dort geprüft): <b>' + escapeHtml(objektListeText(tbFehl)) + '</b></div>'; }
   }catch(eTF){}
+  var tbSchonDa = (state.tagesberichte || []).filter(function(x){ return x.kundeId === kundeId && String(x.datum || '').substring(0, 10) === String(heute || '').substring(0, 10); })[0];
+  if(tbSchonDa) html += '<div class="card" style="padding:10px 12px; background:#fff4e5; border:1px solid #f0c987; margin:6px 0;"><b>&#9888; Für diesen Kunden gibt es am ' + fmtDate(heute) + ' schon einen Tagesbericht</b>' + (tbSchonDa.erstelltAm ? ' (erstellt ' + fmtZeit(tbSchonDa.erstelltAm) + ')' : '') + '.<button type="button" class="btn block" id="tbSchonDaOeffnen" style="margin-top:8px;">Vorhandenen öffnen</button><div class="meta" style="margin-top:4px;">Nur weiter ausfüllen, wenn du wirklich einen zweiten brauchst.</div></div>';
   if(tbObjIds) html += '<div class="meta"><b>' + tbObjIds.length + ' Objekte:</b> ' + escapeHtml(objektListeText(tbObjIds)) + '</div>';
   else if(k.objekt) html += '<div class="meta">' + escapeHtml(k.objekt) + '</div>';
 
@@ -21443,6 +21445,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
 
   openModal(html);
   if(tbObjIds) tbObjektZeilenBinden(tbObjIds);
+  if(document.getElementById('tbSchonDaOeffnen')) document.getElementById('tbSchonDaOeffnen').onclick = function(){ modalTagesberichtAnsicht(tbSchonDa.id); };
   // Material / Neukauf aus Lieferschein und Tausch des Tages vorschlagen
   var tbMatFuellen = function(nurWennLeer){
     var mEl = document.getElementById('tbMaterial');
@@ -21833,7 +21836,13 @@ function modalTagesberichtUebersicht(){
     if(gL.length > 1 && !tbuGruppeErster[gKey]){
       tbuGruppeErster[gKey] = true;
       var gOffen = gL.filter(function(x){ return tbRechnungStatus(x.o).w !== 'erledigt'; }).length;
-      h += '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin:12px 0 6px; padding:6px 10px; border-radius:8px; background:rgba(122,63,160,0.12);"><div style="font-size:13px;"><b>' + escapeHtml(k ? kundeAnzeigeName(k) : '') + '</b> &middot; ' + fmtDate(t.datum) + ' &middot; <b>' + gL.length + ' Objekte</b> (kein Doppel)</div>' + (gOffen ? '<button type="button" class="btn small" data-tbugruppe="' + escapeHtml(gKey) + '" style="white-space:nowrap; background:#1e7b34; border-color:#1e7b34; color:#fff;">&#10003; Alle ' + gOffen + ' erledigt</button>' : '') + '</div>';
+      var gKids = {}; gL.forEach(function(x){ gKids[x.o.kundeId] = (gKids[x.o.kundeId] || 0) + 1; });
+      var gDoppel = Object.keys(gKids).some(function(id){ return gKids[id] > 1; });
+      var gObj = Object.keys(gKids).length;
+      var gText = gDoppel
+        ? '<b style="color:#b71c1c;">&#9888; ' + gL.length + ' Berichte' + (gObj === 1 ? ' für dasselbe Objekt' : '') + ' &ndash; wahrscheinlich doppelt!</b> Öffnen, vergleichen und den überzähligen mit &#128465; löschen.'
+        : '<b>' + gL.length + ' Objekte</b> (kein Doppel)';
+      h += '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin:12px 0 6px; padding:6px 10px; border-radius:8px; background:' + (gDoppel ? 'rgba(183,28,28,0.12)' : 'rgba(122,63,160,0.12)') + ';"><div style="font-size:13px;"><b>' + escapeHtml(k ? kundeAnzeigeName(k) : '') + '</b> &middot; ' + fmtDate(t.datum) + ' &middot; ' + gText + '</div>' + (gOffen ? '<button type="button" class="btn small" data-tbugruppe="' + escapeHtml(gKey) + '" style="white-space:nowrap; background:#1e7b34; border-color:#1e7b34; color:#fff;">&#10003; Alle ' + gOffen + ' erledigt</button>' : '') + '</div>';
     }
     var st = tbRechnungStatus(t);
     var was = e.art === 'tb' ? String(t.taetigkeitenAuftrag || t.anlageBereich || t.durchgefuehrt || '').split('\n')[0] : sbKurzText(t);
@@ -21850,6 +21859,9 @@ function modalTagesberichtUebersicht(){
     if(was) h += '<div class="meta" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(was) + '</div>';
     h += '<div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px;">';
     h += '<span style="display:inline-block; padding:2px 10px; border-radius:12px; font-size:12px; font-weight:700; color:' + st.f + '; background:' + st.bg + ';">' + st.t + '</span>';
+    var istDoppelKarte = false;
+    try{ istDoppelKarte = gL.length > 1 && gL.filter(function(x){ return x.o.kundeId === t.kundeId; }).length > 1; }catch(eDK){}
+    if(istDoppelKarte) h += '<button type="button" class="btn small" data-tbuloesch="' + escapeHtml(t.id) + '" data-tbuart3="' + e.art + '" style="white-space:nowrap; background:#b02a2a; border-color:#b02a2a; color:#fff;">&#128465; löschen</button>';
     if(st.w === 'erledigt') h += '<button type="button" class="btn small secondary" data-tbuzurueck="' + escapeHtml(t.id) + '" data-tbuart2="' + e.art + '" style="white-space:nowrap;">Rückgängig</button>';
     else h += '<button type="button" class="btn small" data-tbuerledigt="' + escapeHtml(t.id) + '" data-tbuart2="' + e.art + '" style="white-space:nowrap; background:#1e7b34; border-color:#1e7b34; color:#fff;">&#10003; Rechnung erledigt</button>';
     h += '</div>';
@@ -21882,6 +21894,25 @@ function modalTagesberichtUebersicht(){
     });
   };
   setzKnopf('data-tbuerledigt', true, 'Rechnung als erledigt markiert');
+  document.querySelectorAll('[data-tbuloesch]').forEach(function(b){
+    b.onclick = function(ev){
+      ev.stopPropagation();
+      var art = b.getAttribute('data-tbuart3'), id = b.getAttribute('data-tbuloesch');
+      var o = berFinden(art, id);
+      if(!o) return;
+      var info = (art === 'tb' ? 'Tagesbericht' : 'Prüfbericht') + ' vom ' + fmtDate(o.datum) + ' löschen?' + (o.erstelltAm ? ' (erstellt ' + fmtDate(o.erstelltAm) + ' ' + fmtZeit(o.erstelltAm) + ')' : '') + (art === 'tb' && tbLagerKurz(o) ? ' Das abgebuchte Material kommt wieder ins Lager.' : '');
+      customConfirm(info, function(){
+        var fertigL = function(){
+          var st0 = berStore(art);
+          state[st0] = (state[st0] || []).filter(function(x){ return x.id !== id; });
+          dbDelete(st0, id, function(){});
+          toast('Gelöscht');
+          modalTagesberichtUebersicht();
+        };
+        if(art === 'tb') tbLagerZurueck(o, fertigL); else fertigL();
+      });
+    };
+  });
   document.querySelectorAll('[data-tbugruppe]').forEach(function(b){
     b.onclick = function(ev){
       ev.stopPropagation();
