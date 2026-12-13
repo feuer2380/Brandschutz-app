@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 12:35';
-var APP_VERSION_TEXT = '13.12. 12:35';
+var APP_VERSION = '2026-12-13 13:30';
+var APP_VERSION_TEXT = '13.12. 13:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1051,11 +1051,46 @@ function tsMillis(t){
 function stateEintragSetzen(store, obj){
   stateGeaendert();
   var liste = state[store] || [];
+  var gefunden = false, neu = [];
   for(var i = 0; i < liste.length; i++){
-    if(liste[i] && liste[i].id === obj.id){ liste[i] = obj; state[store] = liste; return; }
+    if(liste[i] && obj && liste[i].id === obj.id){ if(!gefunden){ neu.push(obj); gefunden = true; } } // doppelte gleich mit entfernen
+    else neu.push(liste[i]);
+  }
+  if(!gefunden) neu.push(obj);
+  state[store] = neu;
+}
+// lokal neu angelegten Eintrag dazugeben, ohne Doppel (der Sync kann ihn schon vorher gebracht haben)
+function stateDazu(store, obj){
+  if(!obj) return;
+  var liste = state[store] || (state[store] = []);
+  for(var i = 0; i < liste.length; i++){
+    if(liste[i] && liste[i].id === obj.id){ liste[i] = obj; return; }
   }
   liste.push(obj);
-  state[store] = liste;
+}
+// gleiche id mehrfach in einer Liste -> nur einmal behalten
+function stateDoppelteEntfernen(){
+  try{
+    SYNC_STORES.forEach(function(st){
+      var l = state[st]; if(!l || !l.length) return;
+      var pos = {}, neu = [], doppelt = false;
+      for(var i = 0; i < l.length; i++){
+        var o = l[i];
+        if(o && o.id && pos[o.id] !== undefined){
+          // zusammenfuehren: was nur in einer Kopie steht (z.B. "abgebucht"), bleibt erhalten
+          doppelt = true;
+          var z = neu[pos[o.id]], m = {};
+          for(var a in z) m[a] = z[a];
+          for(var b in o) if(o[b] !== undefined && o[b] !== null) m[b] = o[b];
+          neu[pos[o.id]] = m;
+          continue;
+        }
+        if(o && o.id) pos[o.id] = neu.length;
+        neu.push(o);
+      }
+      if(doppelt) state[st] = neu;
+    });
+  }catch(e){}
 }
 function stateEintragEntfernen(store, id){
   stateGeaendert();
@@ -1120,6 +1155,7 @@ function renderTipptGerade(){
   return ['text', 'search', 'number', 'tel', 'email', 'url', 'password'].indexOf(t) !== -1;
 }
 function renderBald(){
+  stateDoppelteEntfernen();
   if(renderGeplant) return;
   var warte = (Date.now() - appStartZeit < 6000) ? 700 : 250;
   renderGeplant = setTimeout(function(){
@@ -2126,6 +2162,7 @@ function kopfAuffrischen(){
   }catch(e){}
 }
 function render(){
+  stateDoppelteEntfernen();
   kopfAuffrischen();
   try{ if(state.rolle && state.geraete && state.geraete.length) schnellRundeLaden(); schnellRundeSichern(); }catch(eSR){}
   try { treueUmstellungAuto(); } catch(eU){}
@@ -3601,7 +3638,7 @@ function infoStandardOrdnerAnlegen(cb){
   var weiter = function(){
     if(i >= liste.length){ cb(); return; }
     var o = liste[i++];
-    dbPut('infodokumente', o, function(){ if(!state.infodokumente.some(function(x){ return x.id === o.id; })) state.infodokumente.push(o); weiter(); });
+    dbPut('infodokumente', o, function(){ if(!state.infodokumente.some(function(x){ return x.id === o.id; })) stateDazu('infodokumente', o); weiter(); });
   };
   weiter();
 }
@@ -3669,7 +3706,7 @@ function infoDateiSpeichern(ordnerId, file, cb){
       if(i >= teile){
         var meta = { id: id, art: 'datei', ordnerId: ordnerId, name: file.name.replace(/\.pdf$/i, ''), typ: file.type || 'application/pdf', groesse: file.size, teile: teile, am: new Date().toISOString(), von: lagerAktuellerBenutzer() };
         dbPut('infodokumente', meta, function(){
-          if(!state.infodokumente.some(function(x){ return x.id === id; })) state.infodokumente.push(meta);
+          if(!state.infodokumente.some(function(x){ return x.id === id; })) stateDazu('infodokumente', meta);
           cb();
         });
         return;
@@ -3750,7 +3787,7 @@ function bindInfoDok(){
   if(no) no.onclick = function(){
     infoNameModal('Neuer Ordner', '', function(v){
       var o = { id: uid(), art: 'ordner', name: v, sort: infoOrdnerListe().length + 1 };
-      dbPut('infodokumente', o, function(){ state.infodokumente.push(o); closeModal(); render(); });
+      dbPut('infodokumente', o, function(){ stateDazu('infodokumente', o); closeModal(); render(); });
     });
   };
   var fi = document.getElementById('infoFile');
@@ -3871,7 +3908,7 @@ function bindSchnellfuell(){
     dbPut('schnellfuellungen', e, function(){
       if(!state.schnellfuellungen) state.schnellfuellungen = [];
       state.schnellfuellungen = state.schnellfuellungen.filter(function(x){ return x.id !== e.id; });
-      state.schnellfuellungen.push(e);
+      stateDazu('schnellfuellungen', e);
       var tP = (kT && treueAktiv(kT)) ? treueCo2Punkte(posten) : 0;
       if(tP > 0) treueBuchen(kT, tP, sfFlaschen(e) + ' x CO2-F\u00fcllung', 'sf:' + e.id, function(){ toast('+' + tP + ' Treuepunkte f\u00fcr ' + kundeAnzeigeName(kT)); });
       state.sfAnz = {}; state.sfKunde = '';
@@ -5738,7 +5775,7 @@ function modalTreueKunde(kundeId, kAlt){
       var e = { id: uid(), datum: kalHeuteKey() + 'T' + ('0' + jetzt.getHours()).slice(-2) + ':' + ('0' + jetzt.getMinutes()).slice(-2), posten: posten, kundeId: k.id, kundeFrei: '', notiz: 'Treuekarte', erstelltVon: lagerAktuellerBenutzer(), erstelltAm: jetzt.toISOString() };
       dbPut('schnellfuellungen', e, function(){
         if(!state.schnellfuellungen) state.schnellfuellungen = [];
-        state.schnellfuellungen.push(e);
+        stateDazu('schnellfuellungen', e);
         fertig();
       });
     });
@@ -6580,7 +6617,7 @@ function schnellSofortSpeichern(g, mangel){
   if(!p){
     if(!state.schnellAlt[g.id]) state.schnellAlt[g.id] = { l: g.letztePruefung || '', n: g.naechstePruefung || '' };
     p = state.pruefungen.filter(function(x){ return x.geraetId === g.id && !x.erledigt; })[0];
-    if(!p){ p = { id: uid(), kundeId: g.kundeId, geraetId: g.id, typ: g.typ, datum: jetzt.substring(0, 10), erledigt: false }; state.pruefungen.push(p); }
+    if(!p){ p = { id: uid(), kundeId: g.kundeId, geraetId: g.id, typ: g.typ, datum: jetzt.substring(0, 10), erledigt: false }; stateDazu('pruefungen', p); }
     p.erledigt = true;
     p.erledigtAm = jetzt;
     p.erledigtVon = (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || 'Mitarbeiter'));
@@ -6753,7 +6790,7 @@ function schnellBestaetigen(g, vonHand){
     var neuesObj = state.schnellListe.length && !state.schnellListe.some(function(id){ var x = geraetById(id); return x && x.kundeId === g.kundeId; });
     if(!state.schnellKundeId || !state.schnellListe.length) state.schnellKundeId = g.kundeId;
     if(neuesObj){ var kn = kundeById(g.kundeId); setTimeout(function(){ toast('Neues Objekt in der Liste: ' + (kn ? (kn.objekt ? objektKurz(kn) : kundeAnzeigeName(kn)) : '')); }, 1800); }
-    if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
+    if(state.schnellListe.indexOf(g.id) < 0) stateDazu('schnellListe', g.id);
     if(mangel) state.schnellMangel[g.id] = true; else delete state.schnellMangel[g.id];
     try{ schnellSofortSpeichern(g, mangel); }catch(eS){ console.error(eS); }
     closeModal();
@@ -8400,7 +8437,7 @@ function schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride){
       ausscheidenVermerken(g);
       if(window.__schnellTausch && window.__schnellTausch.altId === g.id){
         if(!state.schnellKundeId) state.schnellKundeId = g.kundeId;
-        if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
+        if(state.schnellListe.indexOf(g.id) < 0) stateDazu('schnellListe', g.id);
       }
       dbPut('geraete', g, function(){
         var kid = g.kundeId;
@@ -8576,7 +8613,7 @@ function checkAbschliessenAusfuehren(geraetId, ergebnis){
       ausscheidenVermerken(g);
       if(window.__schnellTausch && window.__schnellTausch.altId === g.id){
         if(!state.schnellKundeId) state.schnellKundeId = g.kundeId;
-        if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
+        if(state.schnellListe.indexOf(g.id) < 0) stateDazu('schnellListe', g.id);
       }
       dbPut('geraete', g, function(){
         var kid = g.kundeId;
@@ -13967,7 +14004,7 @@ function modalErsatzSchnell(alt, altExterneId, altNr){
             closeModal();
             if(window.__schnellTausch && window.__schnellTausch.altId === alt.id){
               if(!state.schnellKundeId) state.schnellKundeId = alt.kundeId;
-              if(state.schnellListe.indexOf(g.id) < 0) state.schnellListe.push(g.id);
+              if(state.schnellListe.indexOf(g.id) < 0) stateDazu('schnellListe', g.id);
               window.__schnellTausch = null;
             }
             loadAll(function(){ render(); toast('Getauscht: Nr. ' + (g.nr || '') + ' ' + typ + ' (nächste Prüfung ' + fmtDate(g.naechstePruefung) + ')'); });
@@ -15174,7 +15211,7 @@ function modalDokumenteListe(kundeId){
     reader.onload = function(){
       var dok = { id: uid(), kundeId: kundeId, name: name, datum: datum, dataUrl: reader.result };
       dbPut('dokumente', dok, function(){
-        state.dokumente.push(dok);
+        stateDazu('dokumente', dok);
         toast('Dokument gespeichert');
         modalDokumenteListe(kundeId);
       });
@@ -15864,7 +15901,7 @@ function zeitStempeln(name, typ, ortWert, notiz, cb, uhrzeit){
   };
   dbPut('zeiten', z, function(){
     if(!state.zeiten) state.zeiten = [];
-    if(!state.zeiten.some(function(x){ return x.id === z.id; })) state.zeiten.push(z);
+    if(!state.zeiten.some(function(x){ return x.id === z.id; })) stateDazu('zeiten', z);
     toast(name + ': ' + ZEIT_TYPEN[typ] + ' ' + zeitUhr(z.zeit));
     if(cb) cb();
   });
@@ -16271,7 +16308,7 @@ function modalZeitUnterschrift(name, jahr, monat){
   var speichern = function(){
     dbPut('zeit_unterschriften', sg, function(){
       state.zeit_unterschriften = (state.zeit_unterschriften || []).filter(function(x){ return x.id !== sg.id; });
-      state.zeit_unterschriften.push(sg);
+      stateDazu('zeit_unterschriften', sg);
       modalZeitUnterschrift(name, jahr, monat);
     });
   };
@@ -16428,7 +16465,7 @@ function modalZeitTagNotiz(name, tagKeyWert, jahr, monat, daten){
       erstelltVon: (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || 'Mitarbeiter')) };
     dbPut('zeiten', z, function(){
       state.zeiten = (state.zeiten || []).filter(function(x){ return x.id !== id; });
-      state.zeiten.push(z);
+      stateDazu('zeiten', z);
       toast('Notiz gespeichert');
       fertig();
     });
@@ -16499,7 +16536,7 @@ function modalZeitNachtragen(name, jahr, monat){
     neueEintraege.forEach(function(z){
       dbPut('zeiten', z, function(){
         if(!state.zeiten) state.zeiten = [];
-        if(!state.zeiten.some(function(x){ return x.id === z.id; })) state.zeiten.push(z);
+        if(!state.zeiten.some(function(x){ return x.id === z.id; })) stateDazu('zeiten', z);
         fertig++;
         if(fertig === neueEintraege.length){
           toast(fertig + ' Eintrag/Einträge gespeichert');
@@ -16568,7 +16605,7 @@ function modalZeitUrlaub(name){
       };
       dbPut('zeiten', z, function(){
         state.zeiten = (state.zeiten || []).filter(function(x){ return x.id !== z.id; });
-        state.zeiten.push(z);
+        stateDazu('zeiten', z);
         fertig++;
         if(fertig === l.length){
           toast(fertig + (fertig === 1 ? ' Tag' : ' Tage') + ' eingetragen');
@@ -16899,7 +16936,7 @@ function bindAufgaben(){
     if(anh.length) add.textContent = 'Speichere Aufgabe und ' + anh.length + (anh.length === 1 ? ' Anhang' : ' Anhänge') + ' …';
     dbPut('aufgaben', a, function(){
       if(!state.aufgaben) state.aufgaben = [];
-      if(!state.aufgaben.some(function(x){ return x.id === a.id; })) state.aufgaben.push(a);
+      if(!state.aufgaben.some(function(x){ return x.id === a.id; })) stateDazu('aufgaben', a);
       state.aufgNeuDateien = [];
       var i = 0, fotoNr = 0;
       var naechste = function(){
@@ -16917,7 +16954,7 @@ function bindAufgaben(){
     var tx = document.getElementById('aufgText');
     state.aufgNeuText = tx ? tx.value : '';
     state.aufgNeuWer = [];
-    document.querySelectorAll('[data-aufgwer]').forEach(function(c){ if(c.checked) state.aufgNeuWer.push(c.getAttribute('data-aufgwer')); });
+    document.querySelectorAll('[data-aufgwer]').forEach(function(c){ if(c.checked) stateDazu('aufgNeuWer', c.getAttribute('data-aufgwer')); });
   };
   if(neuFile) neuFile.onchange = function(){
     aufgFormMerken();
@@ -17536,7 +17573,7 @@ function fehlendeTermineErgaenzen(zeigen){
     if(!liste.length){
       // feste ID: auch wenn zwei Geraete gleichzeitig reparieren, entsteht nur ein Termin
       var pNeu = { id: 'auto_' + g.id + '_' + datum, kundeId: g.kundeId, geraetId: g.id, typ: g.typ, datum: datum, erledigt: false };
-      state.pruefungen.push(pNeu);
+      stateDazu('pruefungen', pNeu);
       dbPut('pruefungen', pNeu, function(){});
       angelegt++;
       return;
@@ -17856,7 +17893,7 @@ function modalFahrzeuge(){
     var f = { id: uid(), name: n, kennzeichen: document.getElementById('fzKz').value.trim().toUpperCase(), inaktiv: false, erstelltAm: new Date().toISOString() };
     dbPut('fahrzeuge', f, function(){
       if(!state.fahrzeuge) state.fahrzeuge = [];
-      if(!state.fahrzeuge.some(function(x){ return x.id === f.id; })) state.fahrzeuge.push(f);
+      if(!state.fahrzeuge.some(function(x){ return x.id === f.id; })) stateDazu('fahrzeuge', f);
       state.fbFahrzeug = f.id;
       closeModal(); render();
     });
@@ -18017,7 +18054,7 @@ function modalFahrt(fahrtId){
     dbPut('fahrten', neu, function(){
       if(!state.fahrten) state.fahrten = [];
       state.fahrten = state.fahrten.filter(function(x){ return x.id !== neu.id; });
-      state.fahrten.push(neu);
+      stateDazu('fahrten', neu);
       fbKetteNachziehen(neu);
       state.fbMonat = datum.substring(0, 7);
       closeModal(); render();
@@ -18824,7 +18861,7 @@ function modalKalenderTermin(terminId, datumVorgabe){
     var neuerKunde = null;
     if(kName && !kTreffer){
       neuerKunde = { id: uid(), name: kName, vorname: '', nachname: '', kundennummer: '', objekt: '', objektAdresse: '', strasse: '', plz: '', ort: '', adresse: '', telefon: '', email: '' };
-      state.kunden.push(neuerKunde);
+      stateDazu('kunden', neuerKunde);
       kTreffer = neuerKunde;
     }
     obj.kundeId = kTreffer ? kTreffer.id : '';
@@ -18850,7 +18887,7 @@ function modalKalenderTermin(terminId, datumVorgabe){
       }
     }
     if(!state.termine) state.termine = [];
-    if(!state.termine.some(function(x){ return x.id === obj.id; })) state.termine.push(obj);
+    if(!state.termine.some(function(x){ return x.id === obj.id; })) stateDazu('termine', obj);
     state.kalTag = datum; state.kalMonat = datum.substring(0, 7);
     var serie = [];
     var wdhArt = wdhSel ? wdhSel.value : '';
@@ -18862,7 +18899,7 @@ function modalKalenderTermin(terminId, datumVorgabe){
       daten.forEach(function(d){
         var kopie = { id: uid(), erstelltAm: obj.erstelltAm, erstelltVon: obj.erstelltVon, titel: obj.titel, datum: d, zeit: obj.zeit, notiz: obj.notiz, personen: obj.personen.slice(), kundeId: obj.kundeId, serieId: obj.serieId, serieArt: wdhArt };
         serie.push(kopie);
-        state.termine.push(kopie);
+        stateDazu('termine', kopie);
       });
     }
     var speichereTermin = function(){
@@ -19268,7 +19305,7 @@ function modalBrandschutzplan(kundeId){
     reader.onload = function(){
       var neuerPlan = { id: uid(), kundeId: kundeId, name: name, dataUrl: reader.result, hochgeladenAm: new Date().toISOString().substring(0,10) };
       dbPut('brandschutzplaene', neuerPlan, function(){
-        state.brandschutzplaene.push(neuerPlan);
+        stateDazu('brandschutzplaene', neuerPlan);
         toast('Brandschutzplan gespeichert');
         modalBrandschutzplan(kundeId);
       });
@@ -20049,7 +20086,7 @@ function modalBegehungsberichtBearbeiten(kundeId, berichtId){
       speichereKopfdaten();
       dbPut('begehungsberichte', bericht, function(){
         var idx = state.begehungsberichte.findIndex(function(x){ return x.id === bericht.id; });
-        if(idx === -1) state.begehungsberichte.push(bericht); else state.begehungsberichte[idx] = bericht;
+        if(idx === -1) stateDazu('begehungsberichte', bericht); else state.begehungsberichte[idx] = bericht;
         toast('Begehungsbericht gespeichert');
         modalBegehungsberichtListe(kundeId);
       });
@@ -20088,7 +20125,7 @@ function modalBegehungEintragBearbeiten(kundeId, bericht, eintragIdx){
   document.getElementById('mClose').onclick = function(){
     dbPut('begehungsberichte', bericht, function(){
       var idx = state.begehungsberichte.findIndex(function(x){ return x.id === bericht.id; });
-      if(idx === -1) state.begehungsberichte.push(bericht); else state.begehungsberichte[idx] = bericht;
+      if(idx === -1) stateDazu('begehungsberichte', bericht); else state.begehungsberichte[idx] = bericht;
       modalBegehungsberichtBearbeiten(kundeId, bericht.id);
     });
   };
@@ -20117,7 +20154,7 @@ function modalBegehungEintragBearbeiten(kundeId, bericht, eintragIdx){
     }
     dbPut('begehungsberichte', bericht, function(){
       var idx = state.begehungsberichte.findIndex(function(x){ return x.id === bericht.id; });
-      if(idx === -1) state.begehungsberichte.push(bericht); else state.begehungsberichte[idx] = bericht;
+      if(idx === -1) stateDazu('begehungsberichte', bericht); else state.begehungsberichte[idx] = bericht;
       modalBegehungsberichtBearbeiten(kundeId, bericht.id);
     });
   };
@@ -21471,7 +21508,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
     };
     if(tbObjIds){ tb.objektIds = tbObjIds; tb.objektZeilen = tbObjektZeilenLesen(); }
     dbPut('tagesberichte', tb, function(){
-      state.tagesberichte.push(tb);
+      stateDazu('tagesberichte', tb);
       var zurAnsicht = function(){ if(tbLagerZeilen(tb.material).length) tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); else modalTagesberichtAnsicht(tb.id); };
       if(tbTermin){
         terminAbhaken(tbTermin, tb.id, function(){
@@ -21670,7 +21707,7 @@ function modalAnSekretariat(art, obj, k, zurueck){
     if(art === 'sb') a.sammelberichtId = obj.id; else a.tagesberichtId = obj.id;
     dbPut('aufgaben', a, function(){
       if(!state.aufgaben) state.aufgaben = [];
-      if(!state.aufgaben.some(function(x){ return x.id === a.id; })) state.aufgaben.push(a);
+      if(!state.aufgaben.some(function(x){ return x.id === a.id; })) stateDazu('aufgaben', a);
       obj.rechnungAufgabeId = a.id;
       try{ dbPut(berStore(art), obj, sekWeiter); }catch(eB){ sekWeiter(); }
     });
@@ -23757,13 +23794,18 @@ function lagerVerbrauchHtml(){
   html += '<div class="section-title" style="margin-top:16px;">&#9989; Kontrolle Tagesberichte</div><div class="card">';
   if(!mitMat.length) html += '<div class="meta">Keine Tagesberichte mit Material in diesem Zeitraum.</div>';
   else html += '<div style="margin-bottom:8px;"><b>' + (mitMat.length - offen.length) + ' von ' + mitMat.length + '</b> Tagesberichten abgebucht' + (offen.length ? ' &middot; <b style="color:#c23f12;">' + offen.length + ' noch nicht</b>' : ' &#10003;') + '</div>';
+  var lvGleich = {};
+  mitMat.forEach(function(tb){ var key = tb.kundeId + '|' + String(tb.datum || '').substring(0, 10); lvGleich[key] = (lvGleich[key] || 0) + 1; });
   mitMat.forEach(function(tb, i){
     var k = kundeById(tb.kundeId);
     var ok = !!tb.lagerGebuchtAm;
+    var lvDoppel = lvGleich[tb.kundeId + '|' + String(tb.datum || '').substring(0, 10)] > 1;
     html += '<div class="lvTb" data-tb="' + escapeHtml(tb.id) + '" style="cursor:pointer; display:flex; align-items:center; gap:8px; ' + (i ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : '') + '">';
     html += '<span style="font-size:18px;">' + (ok ? '&#9989;' : '&#9888;&#65039;') + '</span>';
     html += '<div style="flex:1; min-width:0;"><div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><b>' + fmtDate(tb.datum) + '</b> &middot; ' + escapeHtml(k ? kundeAnzeigeName(k) : '?') + '</div>';
-    html += '<div class="meta">' + escapeHtml(zustaendigKurz(tb.techniker || '')) + (ok ? ' &middot; ' + tbLagerKurz(tb) + ' Teile abgebucht' : ' &middot; <span style="color:#c23f12;">nicht abgebucht &ndash; antippen</span>') + '</div></div></div>';
+    html += '<div class="meta">' + (k && k.objekt ? '&#127970; ' + escapeHtml(objektKurz(k)) + ' &middot; ' : '') + escapeHtml(zustaendigKurz(tb.techniker || '')) + (tb.erstelltAm ? ' &middot; erstellt ' + fmtDate(tb.erstelltAm).substring(0, 6) + ' ' + fmtZeit(tb.erstelltAm) : '') + (ok ? ' &middot; ' + tbLagerKurz(tb) + ' Teile abgebucht' : ' &middot; <span style="color:#c23f12;">nicht abgebucht &ndash; antippen</span>') + '</div>';
+    if(lvDoppel) html += '<div class="meta" style="color:#b36b00;">&#9888; 2 Tagesberichte am selben Tag für dieses Objekt &ndash; vielleicht doppelt? Antippen und vergleichen, den überzähligen beim Kunden löschen (Material kommt dann zurück ins Lager).</div>';
+    html += '</div></div>';
   });
   html += '</div>';
   return html;
