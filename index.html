@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 19:30';
-var APP_VERSION_TEXT = '13.12. 19:30';
+var APP_VERSION = '2026-12-13 19:50';
+var APP_VERSION_TEXT = '13.12. 19:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22875,10 +22875,33 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
       var f;
       try{ f = form.getTextField(name); }catch(e){ return; }
       var w = String(wert === null || wert === undefined ? '' : wert);
-      var breite = 300;
-      try{ breite = f.acroField.getWidgets()[0].getRectangle().width; }catch(eB){}
+      var breite = 300, hoehe = 18;
+      try{ var rr = f.acroField.getWidgets()[0].getRectangle(); breite = rr.width; hoehe = rr.height; }catch(eB){}
+      var maxG = maxGroesse || 9;
+      if(helv && w){
+        // echte Textbreite messen; passt es nicht, auf zwei Zeilen umbrechen statt abschneiden
+        var tw = function(t, g){ try{ return helv.widthOfTextAtSize(t, g); }catch(eW){ return t.length * g * 0.5; } };
+        var platzB = breite - 4;
+        var g1 = maxG;
+        while(g1 > 6 && tw(w, g1) > platzB) g1 -= 0.5;
+        if(tw(w, g1) <= platzB || w.indexOf(' ') < 0 || hoehe < 14){
+          while(g1 > 4.5 && tw(w, g1) > platzB) g1 -= 0.5;
+          f.setFontSize(g1); f.setText(w); return;
+        }
+        var woerter = w.split(' '), beste = null;
+        for(var wi = 1; wi < woerter.length; wi++){
+          var z1 = woerter.slice(0, wi).join(' '), z2 = woerter.slice(wi).join(' ');
+          var mw = Math.max(tw(z1, 10), tw(z2, 10));
+          if(!beste || mw < beste.mw) beste = { z1: z1, z2: z2, mw: mw };
+        }
+        var g2 = Math.min(maxG, 8);
+        while(g2 > 4.5 && (Math.max(tw(beste.z1, g2), tw(beste.z2, g2)) > platzB || g2 * 2.3 > hoehe)) g2 -= 0.5;
+        try{ f.enableMultiline(); }catch(eM){}
+        f.setFontSize(g2); f.setText(beste.z1 + '\n' + beste.z2);
+        return;
+      }
       var groesse = Math.floor((breite - 6) / (Math.max(w.length, 1) * 0.52));
-      if(groesse > (maxGroesse || 9)) groesse = maxGroesse || 9;
+      if(groesse > maxG) groesse = maxG;
       if(groesse < 6) groesse = 6;
       f.setFontSize(groesse);
       f.setText(w);
@@ -23512,6 +23535,18 @@ function modalLieferschein(berichte, k){
     berichte[0].lsOpt = o3;
     dbPut('sammelberichte', berichte[0], function(){ if(cb2) cb2(); });
   };
+  // jede Aenderung im Lieferschein-Fenster gleich speichern (sonst nehmen Paket-PDF usw. die alten Zahlen)
+  var lsAutoTmr = null;
+  var lsAutoSpeichern = function(){ if(lsAutoTmr) clearTimeout(lsAutoTmr); lsAutoTmr = setTimeout(function(){ try{ lsSpeichern(); }catch(eAS){} }, 800); };
+  try{
+    var lsRoot = document.querySelector('.modal');
+    if(lsRoot){ lsRoot.addEventListener('input', lsAutoSpeichern); lsRoot.addEventListener('change', lsAutoSpeichern); lsRoot.addEventListener('click', function(ev){ if(ev.target && /lsPosWeg|×/.test((ev.target.className || '') + (ev.target.textContent || ''))) lsAutoSpeichern(); }); }
+    var lsSchl = document.getElementById('lsSchliessen');
+    if(lsSchl){ lsSchl.onclick = function(){ if(lsAutoTmr){ clearTimeout(lsAutoTmr); lsAutoTmr = null; } try{ lsSpeichern(); }catch(eS3){} closeModal(); }; }
+    var mcLs = document.getElementById('mClose');
+    if(mcLs){ var mcAlt = mcLs.onclick; mcLs.onclick = function(ev){ if(lsAutoTmr){ clearTimeout(lsAutoTmr); lsAutoTmr = null; } try{ lsSpeichern(); }catch(eS2){} if(mcAlt) mcAlt.call(this, ev); }; }
+  }catch(eAuto){}
+  if(lsAlt && lsNeuGezaehlt.length) lsAutoSpeichern(); // neu gezaehltes Material gleich im gespeicherten Lieferschein festhalten
   if(document.getElementById('lsSekretariat')) document.getElementById('lsSekretariat').onclick = function(){
     lsSpeichern(function(){ modalAnSekretariat('sb', berichte[0], k, function(){ modalLieferschein(berichte, k); }); });
   };
