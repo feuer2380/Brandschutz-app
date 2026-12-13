@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 11:05';
-var APP_VERSION_TEXT = '13.12. 11:05';
+var APP_VERSION = '2026-12-13 11:40';
+var APP_VERSION_TEXT = '13.12. 11:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21072,6 +21072,18 @@ function tbNeukaufText(kundeId, datum){
   var k = Object.keys(neu);
   return k.length ? k.map(function(t){ return neu[t] + '× ' + t; }).join(', ') : '';
 }
+// Objekte desselben Kunden (gleicher Name), an denen am Tag geprueft wurde, die aber nicht im Bericht sind
+function tbFehlendeObjekte(ids, kundeId, datum){
+  var k0 = kundeById(kundeId);
+  if(!k0 || !datum) return [];
+  var nm = String(k0.name || '').trim().toLowerCase();
+  if(!nm) return [];
+  return (state.kunden || []).filter(function(k){
+    if(!k || k.geloescht || ids.indexOf(k.id) > -1) return false;
+    if(String(k.name || '').trim().toLowerCase() !== nm) return false;
+    return (state.pruefungen || []).some(function(p){ return p.kundeId === k.id && p.erledigt && String(p.erledigtAm || p.datum || '').substring(0, 10) === datum; });
+  }).map(function(k){ return k.id; });
+}
 function tbObjektAusPruefungen(kundeId, datum){
   var kat = {}, mangel = 0, anz = 0, aus = 0;
   (state.pruefungen || []).forEach(function(p){
@@ -21353,6 +21365,10 @@ function modalTagesberichtNeu(kundeId, vorgabe){
   html += '<div class="modal-head"><h3>Neuer Tagesbericht</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div class="meta">' + escapeHtml(kundeAnzeigeName(k)) + (k.kundennummer ? ' &middot; Nr. ' + escapeHtml(k.kundennummer) : '') + '</div>';
   var tbObjIds = (vorgabe && vorgabe.objektIds && vorgabe.objektIds.length > 1) ? vorgabe.objektIds.slice() : null;
+  try{
+    var tbFehl = tbFehlendeObjekte(tbObjIds || [kundeId], kundeId, String(heute || '').substring(0, 10));
+    if(tbFehl.length){ tbObjIds = (tbObjIds || [kundeId]).concat(tbFehl); html += '<div class="card" style="padding:8px 10px; background:#e8f3ec; font-size:13px; margin:6px 0;">&#10133; Automatisch dazugenommen (heute dort geprüft): <b>' + escapeHtml(objektListeText(tbFehl)) + '</b></div>'; }
+  }catch(eTF){}
   if(tbObjIds) html += '<div class="meta"><b>' + tbObjIds.length + ' Objekte:</b> ' + escapeHtml(objektListeText(tbObjIds)) + '</div>';
   else if(k.objekt) html += '<div class="meta">' + escapeHtml(k.objekt) + '</div>';
 
@@ -21910,6 +21926,9 @@ function modalTagesberichtAnsicht(tbId){
     var norm = function(t){ return String(t || '').replace(/\s+/g, ' ').trim(); };
     if(mNeu && norm(mNeu) !== norm(tb.material)) html += '<div class="card" style="margin-top:10px; background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b>&#9888; Material hat sich geändert</b><div class="meta" style="margin:4px 0 6px; white-space:pre-line;">Neu berechnet wäre:\n' + escapeHtml(mNeu) + '</div><button type="button" class="btn small" id="tbNeuHinweisBtn">Jetzt übernehmen</button></div>';
   }catch(eTbC){}
+  var tbFehltAns = [];
+  try{ tbFehltAns = tbFehlendeObjekte(objektIdsVon(tb) || [tb.kundeId], tb.kundeId, String(tb.datum || '').substring(0, 10)); }catch(eFA){}
+  if(tbFehltAns.length) html += '<div class="card" style="margin-top:10px; background:#ffebee; border:1px solid #e57373; font-size:14px;"><b style="color:#b71c1c;">&#9888; Am ' + fmtDate(tb.datum) + ' auch geprüft, aber NICHT in diesem Tagesbericht:</b><div style="margin-top:4px;">' + escapeHtml(objektListeText(tbFehltAns)) + '</div><button type="button" class="btn block" id="tbObjDazu" style="margin-top:8px; background:#b71c1c;">&#10133; In diesen Tagesbericht aufnehmen</button></div>';
   html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
   if(tb.lagerGebuchtAm) html += '<button class="btn block secondary" id="tbLagerBtn" style="margin-top:10px; color:#1e7b34; border-color:#1e7b34;">&#128230; Lager abgebucht &#10003; (' + fmtDate(tb.lagerGebuchtAm) + ') &ndash; prüfen</button>';
   else if(tbLagerZeilen(tb.material).length) html += '<button class="btn block" id="tbLagerBtn" style="margin-top:10px; background:#b36b00; border-color:#b36b00;">&#128230; Material vom Lager abbuchen</button>';
@@ -21924,10 +21943,11 @@ function modalTagesberichtAnsicht(tbId){
   berRechnungKnoepfeBinden('tb', tb, k);
   // gespeicherten Bericht nachtraeglich aus den Pruefungen / Lieferscheinen des Tages neu fuellen (Unterschriften bleiben)
   if(document.getElementById('tbNeuHinweisBtn')) document.getElementById('tbNeuHinweisBtn').onclick = function(){ document.getElementById('tbNeuRechnen').click(); };
-  document.getElementById('tbNeuRechnen').onclick = function(){
-    var d = String(tb.datum || '').substring(0, 10);
-    var ids = objektIdsVon(tb) || [tb.kundeId];
-    customConfirm('Objekt-Tabelle und Material dieses Berichts aus den Prüfungen vom ' + fmtDate(d) + ' neu berechnen? Unterschriften und deine anderen Texte bleiben.', function(){
+  var tbNeuRechnenJetzt = function(){
+      var d = String(tb.datum || '').substring(0, 10);
+      var ids = objektIdsVon(tb) || [tb.kundeId];
+      var fehl = tbFehlendeObjekte(ids, tb.kundeId, d);
+      if(fehl.length){ ids = ids.concat(fehl); tb.objektIds = ids.slice(); }
       if(objektIdsVon(tb)){
         var alt = tb.objektZeilen || [];
         tb.objektZeilen = ids.map(function(id){
@@ -21938,8 +21958,12 @@ function modalTagesberichtAnsicht(tbId){
       }
       var m = tbMaterialVorschlag(ids, d);
       if(m) tb.material = m;
-      dbPut('tagesberichte', tb, function(){ toast('Bericht neu berechnet'); if(tb.lagerGebuchtAm) tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); else modalTagesberichtAnsicht(tb.id); });
-    });
+      dbPut('tagesberichte', tb, function(){ toast(fehl.length ? fehl.length + ' Objekt(e) dazugenommen, Bericht neu berechnet' : 'Bericht neu berechnet'); if(tb.lagerGebuchtAm) tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); else modalTagesberichtAnsicht(tb.id); });
+  };
+  if(document.getElementById('tbObjDazu')) document.getElementById('tbObjDazu').onclick = tbNeuRechnenJetzt;
+  document.getElementById('tbNeuRechnen').onclick = function(){
+    var d0 = String(tb.datum || '').substring(0, 10);
+    customConfirm('Objekt-Tabelle und Material dieses Berichts aus den Prüfungen vom ' + fmtDate(d0) + ' neu berechnen? Unterschriften und deine anderen Texte bleiben.', tbNeuRechnenJetzt);
   };
   document.getElementById('sendenBtnTb').onclick = function(){
     var btn = document.getElementById('sendenBtnTb');
