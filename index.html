@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 13:45';
-var APP_VERSION_TEXT = '13.12. 13:45';
+var APP_VERSION = '2026-12-13 16:20';
+var APP_VERSION_TEXT = '13.12. 16:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21121,6 +21121,46 @@ function tbFehlendeObjekte(ids, kundeId, datum){
     return (state.pruefungen || []).some(function(p){ return p.kundeId === k.id && p.erledigt && String(p.erledigtAm || p.datum || '').substring(0, 10) === datum; });
   }).map(function(k){ return k.id; });
 }
+// Objekte desselben Kunden, die in den Tagen rund um den Bericht (bis 7 Tage) geprueft wurden,
+// aber in KEINEM Tagesbericht stehen -> [{ id, datum, anz }]
+function tbFehlendeObjekteUmfeld(tb){
+  var ids = objektIdsVon(tb) || [tb.kundeId];
+  var k0 = kundeById(tb.kundeId);
+  var d0 = String(tb.datum || '').substring(0, 10);
+  if(!k0 || !d0) return [];
+  var nm = String(k0.name || '').trim().toLowerCase();
+  var t0 = new Date(d0 + 'T12:00:00').getTime();
+  var abgedeckt = function(kid, d){
+    return (state.tagesberichte || []).some(function(t){
+      var tid = objektIdsVon(t) || [t.kundeId];
+      if(tid.indexOf(kid) < 0) return false;
+      var td = (t.objektDaten && t.objektDaten[kid]) || String(t.datum || '').substring(0, 10);
+      return td === d;
+    });
+  };
+  var erg = [];
+  (state.kunden || []).forEach(function(k){
+    if(!k || k.geloescht || String(k.name || '').trim().toLowerCase() !== nm) return;
+    var tage = {};
+    (state.pruefungen || []).forEach(function(p){
+      if(p.kundeId !== k.id || !p.erledigt) return;
+      var d = String(p.erledigtAm || p.datum || '').substring(0, 10);
+      if(!d) return;
+      var t = new Date(d + 'T12:00:00').getTime();
+      if(Math.abs(t - t0) > 7 * 86400000) return;
+      tage[d] = (tage[d] || 0) + 1;
+    });
+    var beste = null;
+    Object.keys(tage).forEach(function(d){
+      if(abgedeckt(k.id, d)) return;
+      if(ids.indexOf(k.id) > -1 && ((tb.objektDaten && tb.objektDaten[k.id]) || d0) === d) return;
+      var ab = Math.abs(new Date(d + 'T12:00:00').getTime() - t0);
+      if(!beste || ab < beste.ab) beste = { id: k.id, datum: d, anz: tage[d], ab: ab };
+    });
+    if(beste) erg.push(beste);
+  });
+  return erg;
+}
 function tbObjektAusPruefungen(kundeId, datum){
   var kat = {}, mangel = 0, anz = 0, aus = 0;
   (state.pruefungen || []).forEach(function(p){
@@ -21146,7 +21186,8 @@ function tbObjektAusPruefungen(kundeId, datum){
 }
 // Vorschlag fuer "3. Verwendetes Material": alles aus den Lieferscheinen des Tages (bei mehreren Objekten mit Objektname)
 // Vorschlag fuer "3. Verwendetes Material": je Artikel EINE Zeile mit Gesamtmenge, dahinter aufgeteilt nach Objekt
-function tbMaterialVorschlag(ids, datum){
+function tbMaterialVorschlag(ids, datumStd, datumJe){
+  var datum = datumStd;
   var posten = {}, reihe = [];
   var dazu = function(bez, anz, objName){
     if(!(anz > 0)) return;
@@ -21158,6 +21199,7 @@ function tbMaterialVorschlag(ids, datum){
   ids.forEach(function(id){
     var ok = kundeById(id);
     var on = ok ? (objektKurz(ok) || kundeAnzeigeName(ok)) : '';
+    datum = (datumJe && datumJe[id]) || datumStd;
     // Neukauf je Typ
     (state.geraete || []).forEach(function(g){
       if(g.kundeId !== id || !neukaufJahr(g)) return;
@@ -22022,13 +22064,13 @@ function modalTagesberichtAnsicht(tbId){
   html += berRechnungKnoepfeHtml(tb);
   try{
     var tbIdsChk = objektIdsVon(tb) || [tb.kundeId];
-    var mNeu = tbMaterialVorschlag(tbIdsChk, String(tb.datum || '').substring(0, 10));
+    var mNeu = tbMaterialVorschlag(tbIdsChk, String(tb.datum || '').substring(0, 10), tb.objektDaten);
     var norm = function(t){ return String(t || '').replace(/\s+/g, ' ').trim(); };
     if(mNeu && norm(mNeu) !== norm(tb.material)) html += '<div class="card" style="margin-top:10px; background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b>&#9888; Material hat sich geändert</b><div class="meta" style="margin:4px 0 6px; white-space:pre-line;">Neu berechnet wäre:\n' + escapeHtml(mNeu) + '</div><button type="button" class="btn small" id="tbNeuHinweisBtn">Jetzt übernehmen</button></div>';
   }catch(eTbC){}
   var tbFehltAns = [];
-  try{ tbFehltAns = tbFehlendeObjekte(objektIdsVon(tb) || [tb.kundeId], tb.kundeId, String(tb.datum || '').substring(0, 10)); }catch(eFA){}
-  if(tbFehltAns.length) html += '<div class="card" style="margin-top:10px; background:#ffebee; border:1px solid #e57373; font-size:14px;"><b style="color:#b71c1c;">&#9888; Am ' + fmtDate(tb.datum) + ' auch geprüft, aber NICHT in diesem Tagesbericht:</b><div style="margin-top:4px;">' + escapeHtml(objektListeText(tbFehltAns)) + '</div><button type="button" class="btn block" id="tbObjDazu" style="margin-top:8px; background:#b71c1c;">&#10133; In diesen Tagesbericht aufnehmen</button></div>';
+  try{ tbFehltAns = tbFehlendeObjekteUmfeld(tb); }catch(eFA){}
+  if(tbFehltAns.length) html += '<div class="card" style="margin-top:10px; background:#ffebee; border:1px solid #e57373; font-size:14px;"><b style="color:#b71c1c;">&#9888; Bei diesem Kunden geprüft, aber in KEINEM Tagesbericht:</b>' + tbFehltAns.map(function(f){ var kf = kundeById(f.id); return '<div style="margin-top:4px;">&#127970; <b>' + escapeHtml(kf ? (objektKurz(kf) || kundeAnzeigeName(kf)) : '?') + '</b> &ndash; ' + f.anz + ' Gerät' + (f.anz === 1 ? '' : 'e') + ', geprüft am ' + fmtDate(f.datum) + '</div>'; }).join('') + '<button type="button" class="btn block" id="tbObjDazu" style="margin-top:8px; background:#b71c1c;">&#10133; In diesen Tagesbericht aufnehmen</button></div>';
   html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
   if(tb.lagerGebuchtAm) html += '<button class="btn block secondary" id="tbLagerBtn" style="margin-top:10px; color:#1e7b34; border-color:#1e7b34;">&#128230; Lager abgebucht &#10003; (' + fmtDate(tb.lagerGebuchtAm) + ') &ndash; prüfen</button>';
   else if(tbLagerZeilen(tb.material).length) html += '<button class="btn block" id="tbLagerBtn" style="margin-top:10px; background:#b36b00; border-color:#b36b00;">&#128230; Material vom Lager abbuchen</button>';
@@ -22046,17 +22088,26 @@ function modalTagesberichtAnsicht(tbId){
   var tbNeuRechnenJetzt = function(){
       var d = String(tb.datum || '').substring(0, 10);
       var ids = objektIdsVon(tb) || [tb.kundeId];
-      var fehl = tbFehlendeObjekte(ids, tb.kundeId, d);
-      if(fehl.length){ ids = ids.concat(fehl); tb.objektIds = ids.slice(); }
+      var fehlU = tbFehlendeObjekteUmfeld(tb);
+      var fehl = [];
+      fehlU.forEach(function(f){
+        if(ids.indexOf(f.id) < 0){ ids.push(f.id); fehl.push(f.id); }
+        if(f.datum !== d){ if(!tb.objektDaten) tb.objektDaten = {}; tb.objektDaten[f.id] = f.datum; }
+        else if(tb.objektDaten) delete tb.objektDaten[f.id];
+      });
+      if(fehl.length || ids.length > 1){ tb.objektIds = ids.slice(); }
       if(objektIdsVon(tb)){
         var alt = tb.objektZeilen || [];
         tb.objektZeilen = ids.map(function(id){
           var a = alt.filter(function(z){ return z.kundeId === id; })[0] || {};
-          var auto = tbObjektAusPruefungen(id, d);
-          return { kundeId: id, besucht: auto ? true : !!a.besucht, text: auto ? auto.text : (a.text || ''), befund: a.befund || (auto ? auto.befund : '') };
+          var dO = (tb.objektDaten && tb.objektDaten[id]) || d;
+          var auto = tbObjektAusPruefungen(id, dO);
+          var txt = auto ? auto.text : (a.text || '');
+          if(auto && dO !== d) txt = '(geprüft am ' + fmtDate(dO) + ')\n' + txt;
+          return { kundeId: id, besucht: auto ? true : !!a.besucht, text: txt, befund: a.befund || (auto ? auto.befund : '') };
         });
       }
-      var m = tbMaterialVorschlag(ids, d);
+      var m = tbMaterialVorschlag(ids, d, tb.objektDaten);
       if(m) tb.material = m;
       dbPut('tagesberichte', tb, function(){ toast(fehl.length ? fehl.length + ' Objekt(e) dazugenommen, Bericht neu berechnet' : 'Bericht neu berechnet'); if(tb.lagerGebuchtAm) tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); else modalTagesberichtAnsicht(tb.id); });
   };
