@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 20:20';
-var APP_VERSION_TEXT = '13.12. 20:20';
+var APP_VERSION = '2026-12-13 20:35';
+var APP_VERSION_TEXT = '13.12. 20:35';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21058,8 +21058,7 @@ function tbLieferscheinMaterial(kundeId, datum){
       });
     };
     var fehl = [];
-    (state.pruefungen || []).forEach(function(p){
-      if(p.kundeId !== kundeId || !p.erledigt || String(p.erledigtAm || p.datum || '').substring(0, 10) !== datum) return;
+    tbPruefungenDesTages(kundeId, datum).forEach(function(p){
       var g = geraetById(p.geraetId);
       if(!g || g.ausgeschieden || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher' || imBericht(g)) return;
       if(fehl.some(function(x){ return x.id === g.id; })) return;
@@ -21077,8 +21076,7 @@ function tbLieferscheinMaterial(kundeId, datum){
   // ohne Lieferschein: Pruefplaketten, Ventilkappen und CO2-Dichtungen aus den Pruefungen des Tages
   if(!hatLs){
     var gl = [];
-    (state.pruefungen || []).forEach(function(p){
-      if(p.kundeId !== kundeId || !p.erledigt || String(p.erledigtAm || p.datum || '').substring(0, 10) !== datum) return;
+    tbPruefungenDesTages(kundeId, datum).forEach(function(p){
       var g = geraetById(p.geraetId);
       if(!g || String(g.kategorie || 'Feuerlöscher').trim() === 'Brandschutzbegehung') return;
       var c = {}; for(var kk in g) c[kk] = g[kk]; c.ergebnis = p.ergebnis;
@@ -21096,8 +21094,7 @@ function tbLieferscheinMaterial(kundeId, datum){
   }
   // eigene Pruefplaketten fuer Brandschutztueren, Notbeleuchtung, RWA (nicht die Loescher-Plaketten)
   var anlGes = {};
-  (state.pruefungen || []).forEach(function(p){
-    if(p.kundeId !== kundeId || !p.erledigt || String(p.erledigtAm || p.datum || '').substring(0, 10) !== datum) return;
+  tbPruefungenDesTages(kundeId, datum).forEach(function(p){
     var g = geraetById(p.geraetId);
     if(!g || g.ausgeschieden || TB_ANLAGEN_PLAKETTE_KAT.indexOf(String(g.kategorie || '').trim()) < 0) return;
     if(!/^(In Ordnung|OK)$/i.test(String(p.ergebnis || 'In Ordnung'))) return;
@@ -21180,6 +21177,8 @@ function tbFehlendeObjekteUmfeld(tb){
       var t = new Date(d + 'T12:00:00').getTime();
       if(Math.abs(t - t0) > 7 * 86400000) return;
       if(tbGeraetSchonBerichtet(p, d)) return; // Geraet steht schon in einem Tagesbericht ein paar Tage daneben
+      var gU = p.geraetId ? (state.geraete || []).filter(function(x){ return x.id === p.geraetId; })[0] : null;
+      if(gU && (gU.geloescht || (gU.kundeId && gU.kundeId !== k.id))) return;
       if(!tage[d]) tage[d] = {};
       tage[d][p.geraetId || p.id] = 1;
     });
@@ -21212,7 +21211,7 @@ function tbObjektWaehlen(tb, fertig){
     if(!je[key]) je[key] = { id: p.kundeId, datum: d, g: {} };
     je[key].g[p.geraetId || p.id] = 1;
   });
-  var liste = Object.keys(je).map(function(key){ var e = je[key]; e.anz = Object.keys(e.g).length; var k = kundeById(e.id); e.k = k; var n = String((k && k.name) || '').toLowerCase(); e.rang = (n === nm) ? 0 : (wort && n.indexOf(wort) > -1 ? 1 : 2); return e; })
+  var liste = Object.keys(je).map(function(key){ var e = je[key]; var oa = null; try{ oa = tbObjektAusPruefungen(e.id, e.datum); }catch(eOa){} e.anz = tbPruefungenDesTages(e.id, e.datum).length; e.info = oa ? String(oa.text || '').split('\n').filter(function(z){ return !/^Material:/.test(z); }).join(', ') : ''; var k = kundeById(e.id); e.k = k; var n = String((k && k.name) || '').toLowerCase(); e.rang = (n === nm) ? 0 : (wort && n.indexOf(wort) > -1 ? 1 : 2); return e; })
     .filter(function(e){ return e.k && !e.k.geloescht; })
     .sort(function(a, b){ return a.rang - b.rang || Math.abs(new Date(a.datum).getTime() - t0) - Math.abs(new Date(b.datum).getTime() - t0); });
   var wo = function(e){
@@ -21224,9 +21223,9 @@ function tbObjektWaehlen(tb, fertig){
   h += '<input type="text" id="tbOwSuche" placeholder="Suchen (z. B. Laaberhof)" style="width:100%; margin-bottom:8px;">';
   if(!liste.length) h += '<div class="meta">Keine geprüften Objekte in diesem Zeitraum gefunden.</div>';
   h += '<div id="tbOwListe">' + liste.map(function(e, i){
-    return '<label class="tbOwZeile" data-such="' + escapeHtml((kundeAnzeigeName(e.k) + ' ' + objektKurz(e.k) + ' ' + (e.k.adresse || '')).toLowerCase()) + '" style="display:flex; gap:10px; align-items:flex-start; padding:8px 4px; border-bottom:1px solid #eee;"><input type="checkbox" class="tbOwCb" data-i="' + i + '" style="width:22px; height:22px; flex:0 0 auto;"><span><b>' + escapeHtml(objektKurz(e.k) || kundeAnzeigeName(e.k)) + '</b><br><span class="meta">' + escapeHtml(e.k.name || '') + ' &ndash; ' + e.anz + ' Gerät' + (e.anz === 1 ? '' : 'e') + ', geprüft am ' + fmtDate(e.datum) + '</span>' + wo(e) + '</span></label>';
+    return '<label class="tbOwZeile" data-such="' + escapeHtml((kundeAnzeigeName(e.k) + ' ' + objektKurz(e.k) + ' ' + (e.k.adresse || '')).toLowerCase()) + '" style="display:flex; gap:10px; align-items:flex-start; padding:8px 4px; border-bottom:1px solid #eee; opacity:1; color:#222; cursor:pointer;"><input type="checkbox" class="tbOwCb" data-i="' + i + '" style="width:22px; height:22px; flex:0 0 auto;"><span style="color:#222;"><b>' + escapeHtml(objektKurz(e.k) || kundeAnzeigeName(e.k)) + '</b><br><span style="font-size:13px; color:#555;">' + escapeHtml(e.k.name || '') + ', geprüft am ' + fmtDate(e.datum) + (e.info ? '<br>' + escapeHtml(e.info) : ' &ndash; ' + e.anz + ' Gerät' + (e.anz === 1 ? '' : 'e')) + '</span>' + wo(e) + '</span></label>';
   }).join('') + '</div>';
-  h += '<button class="btn block" id="tbOwOk" style="margin-top:10px;">&#10133; Aufnehmen</button></div>';
+  h += '<div style="position:sticky; bottom:0; background:inherit; padding-top:8px;"><button type="button" class="btn block" id="tbOwOk">&#10133; Aufnehmen</button></div></div>';
   openModal(h);
   var zurueck = function(){ modalTagesberichtAnsicht(tb.id); };
   document.getElementById('mClose').onclick = zurueck;
@@ -21243,15 +21242,28 @@ function tbObjektWaehlen(tb, fertig){
       gew.push({ id: e.id, datum: e.datum });
     });
     if(!gew.length){ toast('Bitte ein Objekt anhaken'); return; }
-    fertig(gew);
+    var b = document.getElementById('tbOwOk'); b.disabled = true; b.textContent = 'Wird aufgenommen …';
+    try{ fertig(gew); }catch(eOw){ b.disabled = false; b.innerHTML = '&#10133; Aufnehmen'; alert('Fehler beim Aufnehmen: ' + (eOw && eOw.message)); }
   };
 }
-function tbObjektAusPruefungen(kundeId, datum){
-  var kat = {}, mangel = 0, anz = 0, aus = 0;
+function tbPruefungenDesTages(kundeId, datum){
+  // je Geraet nur die letzte Pruefung des Tages (doppelt erfasste / nachgetragene zaehlen nicht extra)
+  var je = {};
   (state.pruefungen || []).forEach(function(p){
     if(p.kundeId !== kundeId || !p.erledigt) return;
     var d = String(p.erledigtAm || p.datum || '').substring(0, 10);
     if(d !== datum) return;
+    var g = p.geraetId ? (state.geraete || []).filter(function(x){ return x.id === p.geraetId; })[0] : null;
+    if(g && (g.geloescht || (g.kundeId && g.kundeId !== kundeId))) return; // geloeschtes / umgezogenes Geraet
+    var key = p.geraetId || p.id;
+    var zeit = String(p.erledigtAm || p.datum || '') + '|' + (p._ts || 0);
+    if(!je[key] || zeit > je[key].z) je[key] = { p: p, z: zeit };
+  });
+  return Object.keys(je).map(function(k){ return je[k].p; });
+}
+function tbObjektAusPruefungen(kundeId, datum){
+  var kat = {}, mangel = 0, anz = 0, aus = 0;
+  tbPruefungenDesTages(kundeId, datum).forEach(function(p){
     var g = (state.geraete || []).filter(function(x){ return x.id === p.geraetId; })[0];
     var kk = (g && g.kategorie) ? g.kategorie : 'Feuerlöscher';
     var e = String(p.ergebnis || 'In Ordnung');
