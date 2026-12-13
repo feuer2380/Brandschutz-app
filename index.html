@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 20:00';
-var APP_VERSION_TEXT = '13.12. 20:00';
+var APP_VERSION = '2026-12-13 20:20';
+var APP_VERSION_TEXT = '13.12. 20:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21195,6 +21195,57 @@ function tbFehlendeObjekteUmfeld(tb){
   });
   return erg;
 }
+// Objekt per Hand in einen Tagesbericht holen: alle Objekte mit Pruefungen +-21 Tage, gleicher Kunde zuerst
+function tbObjektWaehlen(tb, fertig){
+  var ids = objektIdsVon(tb) || [tb.kundeId];
+  var k0 = kundeById(tb.kundeId);
+  var nm = String((k0 && k0.name) || '').trim().toLowerCase();
+  var wort = nm.replace(/^(markt|stadt)?gemeinde\s+/, '').split(/\s+/)[0] || nm;
+  var d0 = String(tb.datum || '').substring(0, 10);
+  var t0 = new Date(d0 + 'T12:00:00').getTime();
+  var je = {};
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || ids.indexOf(p.kundeId) > -1) return;
+    var d = String(p.erledigtAm || p.datum || '').substring(0, 10);
+    if(!d || Math.abs(new Date(d + 'T12:00:00').getTime() - t0) > 21 * 86400000) return;
+    var key = p.kundeId + '|' + d;
+    if(!je[key]) je[key] = { id: p.kundeId, datum: d, g: {} };
+    je[key].g[p.geraetId || p.id] = 1;
+  });
+  var liste = Object.keys(je).map(function(key){ var e = je[key]; e.anz = Object.keys(e.g).length; var k = kundeById(e.id); e.k = k; var n = String((k && k.name) || '').toLowerCase(); e.rang = (n === nm) ? 0 : (wort && n.indexOf(wort) > -1 ? 1 : 2); return e; })
+    .filter(function(e){ return e.k && !e.k.geloescht; })
+    .sort(function(a, b){ return a.rang - b.rang || Math.abs(new Date(a.datum).getTime() - t0) - Math.abs(new Date(b.datum).getTime() - t0); });
+  var wo = function(e){
+    var t = (state.tagesberichte || []).filter(function(x){ if(x.id === tb.id) return false; var ti = objektIdsVon(x) || [x.kundeId]; return ti.indexOf(e.id) > -1 && ((x.objektDaten && x.objektDaten[e.id]) || String(x.datum || '').substring(0, 10)) === e.datum; })[0];
+    return t ? ' <span style="color:#b36b00;">(steht schon im Tagesbericht vom ' + fmtDate(t.datum) + ')</span>' : '';
+  };
+  var h = '<div class="modal"><div class="modal-header"><h2>Objekt dazunehmen</h2><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Geprüfte Objekte rund um den ' + fmtDate(d0) + ' (±3 Wochen). Anhaken und „Aufnehmen“ tippen. Objekte von einem anderen Tag bekommen den Vermerk „geprüft am …“.</div>';
+  h += '<input type="text" id="tbOwSuche" placeholder="Suchen (z. B. Laaberhof)" style="width:100%; margin-bottom:8px;">';
+  if(!liste.length) h += '<div class="meta">Keine geprüften Objekte in diesem Zeitraum gefunden.</div>';
+  h += '<div id="tbOwListe">' + liste.map(function(e, i){
+    return '<label class="tbOwZeile" data-such="' + escapeHtml((kundeAnzeigeName(e.k) + ' ' + objektKurz(e.k) + ' ' + (e.k.adresse || '')).toLowerCase()) + '" style="display:flex; gap:10px; align-items:flex-start; padding:8px 4px; border-bottom:1px solid #eee;"><input type="checkbox" class="tbOwCb" data-i="' + i + '" style="width:22px; height:22px; flex:0 0 auto;"><span><b>' + escapeHtml(objektKurz(e.k) || kundeAnzeigeName(e.k)) + '</b><br><span class="meta">' + escapeHtml(e.k.name || '') + ' &ndash; ' + e.anz + ' Gerät' + (e.anz === 1 ? '' : 'e') + ', geprüft am ' + fmtDate(e.datum) + '</span>' + wo(e) + '</span></label>';
+  }).join('') + '</div>';
+  h += '<button class="btn block" id="tbOwOk" style="margin-top:10px;">&#10133; Aufnehmen</button></div>';
+  openModal(h);
+  var zurueck = function(){ modalTagesberichtAnsicht(tb.id); };
+  document.getElementById('mClose').onclick = zurueck;
+  document.getElementById('tbOwSuche').oninput = function(){
+    var q = this.value.trim().toLowerCase();
+    document.querySelectorAll('.tbOwZeile').forEach(function(z){ z.style.display = (!q || z.getAttribute('data-such').indexOf(q) > -1) ? 'flex' : 'none'; });
+  };
+  document.getElementById('tbOwOk').onclick = function(){
+    var gew = [], schon = {};
+    document.querySelectorAll('.tbOwCb').forEach(function(cb){
+      if(!cb.checked) return;
+      var e = liste[+cb.getAttribute('data-i')];
+      if(schon[e.id]) return; schon[e.id] = 1;
+      gew.push({ id: e.id, datum: e.datum });
+    });
+    if(!gew.length){ toast('Bitte ein Objekt anhaken'); return; }
+    fertig(gew);
+  };
+}
 function tbObjektAusPruefungen(kundeId, datum){
   var kat = {}, mangel = 0, anz = 0, aus = 0;
   (state.pruefungen || []).forEach(function(p){
@@ -22111,8 +22162,9 @@ function modalTagesberichtAnsicht(tbId){
   if(fGleich.length) html += '<div class="card" style="margin-top:10px; background:#ffebee; border:1px solid #e57373; font-size:14px;"><b style="color:#b71c1c;">&#9888; Am selben Tag geprüft, aber NICHT in diesem Tagesbericht:</b>' + fGleich.map(fZeile).join('') + '<button type="button" class="btn block" id="tbObjDazu" style="margin-top:8px; background:#b71c1c;">&#10133; In diesen Tagesbericht aufnehmen</button></div>';
   var fTage = {}; fAnders.forEach(function(f){ (fTage[f.datum] = fTage[f.datum] || []).push(f); });
   Object.keys(fTage).sort().forEach(function(d){
-    html += '<div class="card" style="margin-top:10px; background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b style="color:#b36b00;">&#9888; Am ' + fmtDate(d) + ' bei diesem Kunden geprüft &ndash; dafür gibt es noch keinen Tagesbericht:</b>' + fTage[d].map(fZeile).join('') + '<button type="button" class="btn block tbNeuAnderTag" data-datum="' + d + '" data-ids="' + escapeHtml(fTage[d].map(function(f){ return f.id; }).join(',')) + '" style="margin-top:8px; background:#b36b00;">&#128221; Tagesbericht für ' + fmtDate(d) + ' anlegen</button></div>';
+    html += '<div class="card" style="margin-top:10px; background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b style="color:#b36b00;">&#9888; Am ' + fmtDate(d) + ' bei diesem Kunden geprüft &ndash; dafür gibt es noch keinen Tagesbericht:</b>' + fTage[d].map(fZeile).join('') + '<button type="button" class="btn block tbNeuAnderTag" data-datum="' + d + '" data-ids="' + escapeHtml(fTage[d].map(function(f){ return f.id; }).join(',')) + '" style="margin-top:8px; background:#b36b00;">&#128221; Tagesbericht für ' + fmtDate(d) + ' anlegen</button><button type="button" class="btn block secondary tbInDiesen" data-datum="' + d + '" data-ids="' + escapeHtml(fTage[d].map(function(f){ return f.id; }).join(',')) + '" style="margin-top:6px;">&#10133; Lieber in DIESEN Tagesbericht aufnehmen</button></div>';
   });
+  html += '<button class="btn block secondary" id="tbObjWaehlen" style="margin-top:10px;">&#10133; Objekt dazunehmen (z. B. Laaberhof)</button>';
   html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
   if(tb.lagerGebuchtAm) html += '<button class="btn block secondary" id="tbLagerBtn" style="margin-top:10px; color:#1e7b34; border-color:#1e7b34;">&#128230; Lager abgebucht &#10003; (' + fmtDate(tb.lagerGebuchtAm) + ') &ndash; prüfen</button>';
   else if(tbLagerZeilen(tb.material).length) html += '<button class="btn block" id="tbLagerBtn" style="margin-top:10px; background:#b36b00; border-color:#b36b00;">&#128230; Material vom Lager abbuchen</button>';
@@ -22127,10 +22179,10 @@ function modalTagesberichtAnsicht(tbId){
   berRechnungKnoepfeBinden('tb', tb, k);
   // gespeicherten Bericht nachtraeglich aus den Pruefungen / Lieferscheinen des Tages neu fuellen (Unterschriften bleiben)
   if(document.getElementById('tbNeuHinweisBtn')) document.getElementById('tbNeuHinweisBtn').onclick = function(){ document.getElementById('tbNeuRechnen').click(); };
-  var tbNeuRechnenJetzt = function(){
+  var tbNeuRechnenJetzt = function(extra){
       var d = String(tb.datum || '').substring(0, 10);
-      var ids = objektIdsVon(tb) || [tb.kundeId];
-      var fehlU = tbFehlendeObjekteUmfeld(tb).filter(function(f){ return f.datum === d; });
+      var ids = (objektIdsVon(tb) || [tb.kundeId]).slice();
+      var fehlU = (extra && extra.length) ? extra : tbFehlendeObjekteUmfeld(tb).filter(function(f){ return f.datum === d; });
       var fehl = [];
       fehlU.forEach(function(f){
         if(ids.indexOf(f.id) < 0){ ids.push(f.id); fehl.push(f.id); }
@@ -22153,14 +22205,19 @@ function modalTagesberichtAnsicht(tbId){
       if(m) tb.material = m;
       dbPut('tagesberichte', tb, function(){ toast(fehl.length ? fehl.length + ' Objekt(e) dazugenommen, Bericht neu berechnet' : 'Bericht neu berechnet'); if(tb.lagerGebuchtAm) tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); else modalTagesberichtAnsicht(tb.id); });
   };
-  if(document.getElementById('tbObjDazu')) document.getElementById('tbObjDazu').onclick = tbNeuRechnenJetzt;
+  if(document.getElementById('tbObjDazu')) document.getElementById('tbObjDazu').onclick = function(){ tbNeuRechnenJetzt(); };
+  document.querySelectorAll('.tbInDiesen').forEach(function(b){ b.onclick = function(){
+    var dd = b.getAttribute('data-datum');
+    tbNeuRechnenJetzt(b.getAttribute('data-ids').split(',').map(function(id){ return { id: id, datum: dd }; }));
+  }; });
+  document.getElementById('tbObjWaehlen').onclick = function(){ tbObjektWaehlen(tb, function(liste){ tbNeuRechnenJetzt(liste); }); };
   document.querySelectorAll('.tbNeuAnderTag').forEach(function(b){ b.onclick = function(){
     var idsN = b.getAttribute('data-ids').split(',');
     modalTagesberichtNeu(idsN[0], { datum: b.getAttribute('data-datum'), techniker: tb.techniker || '', von: '', objektIds: idsN });
   }; });
   document.getElementById('tbNeuRechnen').onclick = function(){
     var d0 = String(tb.datum || '').substring(0, 10);
-    customConfirm('Objekt-Tabelle und Material dieses Berichts aus den Prüfungen vom ' + fmtDate(d0) + ' neu berechnen? Unterschriften und deine anderen Texte bleiben.', tbNeuRechnenJetzt);
+    customConfirm('Objekt-Tabelle und Material dieses Berichts aus den Prüfungen vom ' + fmtDate(d0) + ' neu berechnen? Unterschriften und deine anderen Texte bleiben.', function(){ tbNeuRechnenJetzt(); });
   };
   document.getElementById('sendenBtnTb').onclick = function(){
     var btn = document.getElementById('sendenBtnTb');
