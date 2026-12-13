@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 22:00';
-var APP_VERSION_TEXT = '13.12. 22:00';
+var APP_VERSION = '2026-12-13 22:40';
+var APP_VERSION_TEXT = '13.12. 22:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -24292,16 +24292,19 @@ function lagerVerbrauchHtml(){
 
   var vonT = zr.von.getTime(), bisT = zr.bis.getTime();
   var tbById = {}; (state.tagesberichte || []).forEach(function(tb){ tbById[tb.id] = tb; });
-  var proArt = {}, proMonteur = {}, artNamen = {};
+  var proArt = {}, proMonteur = {}, artNamen = {}, handGes = {};
   (state.lagerartikel || []).forEach(function(a){
     (a.bewegungen || []).forEach(function(b){
-      if(!b.tagesberichtId) return;
+      // Tagesbericht-Abbuchungen UND von Hand ausgebuchte Abgaenge (Inventur/Wareneingang zaehlen nicht)
+      var vonHand = !b.tagesberichtId && b.art === 'abgang';
+      if(!b.tagesberichtId && !vonHand) return;
       var t = new Date(b.datum).getTime();
       if(t < vonT || t >= bisT) return;
       var menge = -(b.delta || 0); // Abgang positiv, Korrektur zurueck negativ
       if(!menge) return;
-      var tb = tbById[b.tagesberichtId];
-      var wer = (tb && tb.techniker) || ((String(b.notiz || '').split(' – ')[1]) || '').replace(/ \(Korrektur\)$/, '') || 'ohne Namen';
+      var tb = b.tagesberichtId ? tbById[b.tagesberichtId] : null;
+      var wer = vonHand ? (b.von || 'ohne Namen') : ((tb && tb.techniker) || ((String(b.notiz || '').split(' – ')[1]) || '').replace(/ \(Korrektur\)$/, '') || 'ohne Namen');
+      if(vonHand){ handGes[a.id] = (handGes[a.id] || 0) + menge; }
       artNamen[a.id] = a.name;
       proArt[a.id] = (proArt[a.id] || 0) + menge;
       if(!proMonteur[wer]) proMonteur[wer] = {};
@@ -24311,7 +24314,9 @@ function lagerVerbrauchHtml(){
   var artIds = Object.keys(proArt).filter(function(id){ return proArt[id]; }).sort(function(a, b){ return proArt[b] - proArt[a]; });
 
   html += '<div class="section-title">&#128230; Abgebucht gesamt</div><div class="card">';
-  if(!artIds.length) html += '<div class="meta">In diesem Zeitraum wurde nichts über Tagesberichte vom Lager abgebucht.</div>';
+  var handIds = Object.keys(handGes).filter(function(id){ return handGes[id] > 0; });
+  if(handIds.length) html += '<div class="meta" style="margin-bottom:6px;">inkl. von Hand ausgebucht: ' + handIds.map(function(id){ return escapeHtml(artNamen[id]) + ' ' + handGes[id]; }).join(', ') + '</div>';
+  if(!artIds.length) html += '<div class="meta">In diesem Zeitraum wurde nichts vom Lager abgebucht.</div>';
   var maxA = artIds.length ? proArt[artIds[0]] : 1;
   artIds.forEach(function(id, i){
     html += '<div style="' + (i ? 'margin-top:7px;' : '') + '"><div style="display:flex; justify-content:space-between; gap:8px;"><span>' + escapeHtml(artNamen[id]) + '</span><b>' + proArt[id] + '</b></div>' + awBalken(Math.round(proArt[id] * 100 / maxA), '#c98a1c') + '</div>';
