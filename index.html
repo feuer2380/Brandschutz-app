@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 11:40';
-var APP_VERSION_TEXT = '13.12. 11:40';
+var APP_VERSION = '2026-12-13 12:35';
+var APP_VERSION_TEXT = '13.12. 12:35';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21779,9 +21779,25 @@ function modalTagesberichtUebersicht(){
   h += '<button type="button" class="btn block" id="tbuPaket" style="background:#2f7a4f; border-color:#2f7a4f;"' + (liste.length ? '' : ' disabled') + '>&#128230; Paket als PDF (' + liste.length + ' Bericht' + (liste.length === 1 ? '' : 'e') + ')</button>';
   h += '<div id="tbuStatus" class="meta" style="text-align:center; margin:4px 0 8px;"></div>';
   if(!liste.length) h += '<div class="empty">Keine Berichte gefunden</div>';
+  // Berichte desselben Kunden (mehrere Objekte) am selben Tag zusammen erkennen
+  var tbuGruppen = {}, tbuGruppeVon = {};
+  liste.forEach(function(e){
+    var kG = kundeById(e.o.kundeId);
+    var key = e.art + '|' + String(kG ? kG.name : e.o.kundeId).trim().toLowerCase() + '|' + String(e.o.datum || '').substring(0, 10);
+    (tbuGruppen[key] = tbuGruppen[key] || []).push(e);
+    tbuGruppeVon[e.o.id] = key;
+  });
+  window.__tbuGruppen = tbuGruppen;
+  var tbuGruppeErster = {};
   liste.forEach(function(e){
     var t = e.o;
     var k = kundeById(t.kundeId);
+    var gKey = tbuGruppeVon[t.id], gL = tbuGruppen[gKey] || [];
+    if(gL.length > 1 && !tbuGruppeErster[gKey]){
+      tbuGruppeErster[gKey] = true;
+      var gOffen = gL.filter(function(x){ return tbRechnungStatus(x.o).w !== 'erledigt'; }).length;
+      h += '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin:12px 0 6px; padding:6px 10px; border-radius:8px; background:rgba(122,63,160,0.12);"><div style="font-size:13px;"><b>' + escapeHtml(k ? kundeAnzeigeName(k) : '') + '</b> &middot; ' + fmtDate(t.datum) + ' &middot; <b>' + gL.length + ' Objekte</b> (kein Doppel)</div>' + (gOffen ? '<button type="button" class="btn small" data-tbugruppe="' + escapeHtml(gKey) + '" style="white-space:nowrap; background:#1e7b34; border-color:#1e7b34; color:#fff;">&#10003; Alle ' + gOffen + ' erledigt</button>' : '') + '</div>';
+    }
     var st = tbRechnungStatus(t);
     var was = e.art === 'tb' ? String(t.taetigkeitenAuftrag || t.anlageBereich || t.durchgefuehrt || '').split('\n')[0] : sbKurzText(t);
     if(e.art === 'tb' && objektIdsVon(t)) was = t.objektIds.length + ' Objekte: ' + objektListeText(t.objektIds) + (was ? ' \u2013 ' + was : '');
@@ -21791,6 +21807,7 @@ function modalTagesberichtUebersicht(){
     h += '<div style="display:flex; justify-content:space-between; gap:8px; align-items:flex-start;">';
     h += '<div style="font-weight:700; min-width:0;">' + escapeHtml(k ? kundeAnzeigeName(k) : 'Kunde gelöscht') + '</div>';
     h += '<div style="white-space:nowrap; font-weight:700;">' + fmtDate(t.datum) + '</div></div>';
+    if(k && k.objekt) h += '<div style="font-weight:700; color:#b36b00;">&#127970; ' + escapeHtml(objektKurz(k)) + '</div>';
     h += '<div class="meta" style="font-weight:700; color:' + artFarbe + ';">' + escapeHtml(artTxt) + '</div>';
     h += '<div class="meta">' + (k && k.kundennummer ? 'Kd.Nr. ' + escapeHtml(k.kundennummer) + (e.art === 'tb' && t.techniker ? ' &middot; ' : '') : '') + (e.art === 'tb' ? escapeHtml(t.techniker || '') : '') + '</div>';
     if(was) h += '<div class="meta" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(was) + '</div>';
@@ -21828,6 +21845,21 @@ function modalTagesberichtUebersicht(){
     });
   };
   setzKnopf('data-tbuerledigt', true, 'Rechnung als erledigt markiert');
+  document.querySelectorAll('[data-tbugruppe]').forEach(function(b){
+    b.onclick = function(ev){
+      ev.stopPropagation();
+      var gl = ((window.__tbuGruppen || {})[b.getAttribute('data-tbugruppe')] || []).filter(function(x){ return tbRechnungStatus(x.o).w !== 'erledigt'; });
+      if(!gl.length) return;
+      b.disabled = true;
+      var i = 0;
+      var weiter = function(){
+        if(i >= gl.length){ toast(gl.length + ' Rechnungen als erledigt markiert'); modalTagesberichtUebersicht(); return; }
+        var x = gl[i++];
+        berRechnungSetzen(x.art, x.o, true, weiter);
+      };
+      weiter();
+    };
+  });
   setzKnopf('data-tbuzurueck', false, 'Wieder auf offen gesetzt');
   document.getElementById('tbuPaket').onclick = function(){
     var btn = this;
