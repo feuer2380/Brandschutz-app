@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 21:00';
-var APP_VERSION_TEXT = '13.12. 21:00';
+var APP_VERSION = '2026-12-13 21:10';
+var APP_VERSION_TEXT = '13.12. 21:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21038,9 +21038,13 @@ var TB_ANLAGEN_PLAKETTE_KAT = ['Brandschutztüren', 'Notbeleuchtung', 'RWA-Anlag
 function tbAnlagenSchluessel(g){
   if(String(g.kategorie || '').trim() === 'RWA-Anlage'){
     // nur echte Gebaeudeteile (Stiege/Haus/Block/Trakt) trennen Anlagen; "Bauteil 1..7" sind Teile EINER Anlage
-    var k = ''; try{ k = rwaGruppeAusStandort(g.standort); }catch(eR){}
-    if(/^Bauteil/i.test(k)) k = '';
-    return 'rwa|' + g.kundeId + '|' + (k || 'RWA');
+    var grp = function(x){ var k = ''; try{ k = rwaGruppeAusStandort(x.standort); }catch(eR){} return /^Bauteil/i.test(k) ? '' : k; };
+    var k = grp(g);
+    // Gibt es beim Kunden hoechstens EINE Stiege/Haus mit RWA, ist alles EINE Anlage (Zentrale, Taster usw. ohne Stiege gehoeren dazu)
+    var alle = {};
+    (state.geraete || []).forEach(function(x){ if(x.kundeId === g.kundeId && !x.geloescht && String(x.kategorie || '').trim() === 'RWA-Anlage'){ var gx = grp(x); if(gx) alle[gx] = 1; } });
+    if(Object.keys(alle).length <= 1 || !k) k = Object.keys(alle).length <= 1 ? 'RWA' : (k || 'RWA');
+    return 'rwa|' + g.kundeId + '|' + k;
   }
   return g.id;
 }
