@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 17:30';
-var APP_VERSION_TEXT = '13.12. 17:30';
+var APP_VERSION = '2026-12-13 18:15';
+var APP_VERSION_TEXT = '13.12. 18:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22594,6 +22594,46 @@ function lsVerschleissZaehlen(geraeteListe){
   return n;
 }
 // Ist dieses Geraet im Bericht ein Neukauf? (neu gekauft bis 14 Tage vor dem Bericht oder am Berichtstag)
+// Altloeschmittel-Entsorgung: Menge und Art aus dem Typ des ausgeschiedenen Loeschers
+function lsLoeschmittelMenge(typ){
+  var t = String(typ || '');
+  var n = 0;
+  var m = t.match(/(\d{1,2}(?:[,.]\d)?)\s*(kg|l|lt|liter)\b/i);
+  if(m) n = parseFloat(m[1].replace(',', '.'));
+  if(!n){ m = t.match(/[a-z]\s?-?\s?(\d{1,2})(?![\d,.])/i); if(m) n = parseInt(m[1], 10); }
+  if(!n || n > 50) return null;
+  var art;
+  if(/kohlendiox|\bco2\b|\bks\s?\d/i.test(t)) art = 'CO2';
+  else if(/pulver|\bp\s?d?\s?\d|\bcpd|\babc\b|\bpg?\s?\d/i.test(t)) art = 'Pulver';
+  else art = 'Schaum';
+  return { n: n, art: art };
+}
+function lsEntsorgungPositionen(berichte){
+  var summe = {}, gesehen = {};
+  berichte.forEach(function(sb){
+    var tag = String(sb.datum || '').substring(0, 10);
+    var dazu = function(gid, typ){
+      if(gid && gesehen[gid]) return;
+      if(gid) gesehen[gid] = 1;
+      var lm = lsLoeschmittelMenge(typ);
+      if(lm) summe[lm.art] = (summe[lm.art] || 0) + lm.n;
+    };
+    (sb.geraeteSnapshot || []).forEach(function(x){
+      if(/aussch|ausgesch/i.test(String(x.ergebnis || '')) && String(x.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher') dazu(x.geraetId, x.typ);
+    });
+    (state.pruefungen || []).forEach(function(p){
+      if(p.kundeId !== sb.kundeId || !p.erledigt || String(p.erledigtAm || '').substring(0, 10) !== tag) return;
+      if(!/aussch|ausgesch/i.test(String(p.ergebnis || ''))) return;
+      var g = geraetById(p.geraetId);
+      if(g && String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher') dazu(g.id, g.typ);
+    });
+  });
+  var l = [];
+  if(summe.Schaum) l.push({ anz: summe.Schaum, bez: 'Liter Altlöschmittel-Entsorgung (Schaum/Wasser)' });
+  if(summe.Pulver) l.push({ anz: summe.Pulver, bez: 'kg Altlöschmittel-Entsorgung (Pulver)' });
+  if(summe.CO2) l.push({ anz: summe.CO2, bez: 'kg Altlöschmittel-Entsorgung (CO2)' });
+  return l;
+}
 function lsSnapIstNeukauf(g, sb){
   if(!g) return false;
   if(g.neukauf === true || g.ergebnis === 'Neukauf') return true;
@@ -22708,7 +22748,11 @@ function lieferscheinDaten(berichte, k){
     anschrift1: adr[0],
     anschrift2: adr[1],
     datum: lsDatum(datum),
-    kdnr: k ? (k.kundennummer || '') : '',
+    kdnr: k ? (k.kundennummer || (function(){
+      var nm = String(k.name || '').trim().toLowerCase();
+      var andere = (state.kunden || []).filter(function(x){ return x && x.id !== k.id && !x.geloescht && x.kundennummer && String(x.name || '').trim().toLowerCase() === nm; });
+      return andere.length ? andere[0].kundennummer : '';
+    })()) : '',
     feuerloescher: feuerloescher,
     gruppen: gruppen,
     plaketten: plaketten,
@@ -22716,6 +22760,7 @@ function lieferscheinDaten(berichte, k){
     neuAnz: neuAnz,
     fehlend: fehlend,
     fehlendInfo: fehlendInfo,
+    entsorgung: lsEntsorgungPositionen(berichte),
     verschleiss: lsVerschleissZaehlen([].concat.apply([], berichte.map(function(b){ return b.geraeteSnapshot || []; }))),
     berichtNummern: nummern,
     begehung: begehung,
@@ -22772,6 +22817,10 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
       f.setFontSize(groesse);
       f.setText(w);
     };
+    var setzeLinks = function(name, wert, maxGroesse){
+      setze(name, wert, maxGroesse);
+      try{ var fL = form.getTextField(name); if(PL.TextAlignment) fL.setAlignment(PL.TextAlignment.Left); }catch(eL){}
+    };
     var seite = doc.getPage(0);
     // Kreuz selbst zeichnen (die Kaestchen im Formular haben kein sauberes Haekchen-Bild)
     var haken = function(name){
@@ -22785,11 +22834,22 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
 
     var rechnung = opt.modus === 'rechnung';
     // Firma: lange Namen nicht winzig machen, sondern auf zwei Zeilen aufteilen (2. Zeile neben "Anschrift:")
+    var objektOben = false;
     (function(){
       var name = String(daten.firma || '').replace(/\s+/g, ' ').trim();
       var gr = 10, BREIT1 = 212, BREIT2 = 200;
       var breite = function(t, g){ return helv ? helv.widthOfTextAtSize(t, g) : t.length * g * 0.5; };
-      if(!name || breite(name, gr) <= BREIT1){ setze('Text11', name, 10); return; }
+      // Objekt oben in die freie Zeile neben "Anschrift:" schreiben
+      var objektObenSchreiben = function(){
+        if(!daten.objektZeile) return;
+        var oT = String(daten.objektZeile).replace(/[^\x20-\x7E\u00A0-\u00FF\u2013\u2014\u20AC]/g, '');
+        var oG = 10;
+        while(oG > 7 && breite(oT, oG) > BREIT2) oG -= 0.5;
+        var oO = { x: 86, y: 640.5, size: oG, color: PL.rgb(0, 0, 0) };
+        if(helv) oO.font = helv;
+        try{ seite.drawText(oT, oO); objektOben = true; }catch(eOO){}
+      };
+      if(!name || breite(name, gr) <= BREIT1){ setze('Text11', name, 10); objektObenSchreiben(); return; }
       var teil1 = name, teil2 = '';
       var m = name.match(/^(.*?)\s+((?:p\.\s?A\.|c\/o\s|z\.\s?H\.|vertreten durch\s|vertr\.\s).*)$/i);
       if(m && breite(m[1], gr) <= BREIT1){ teil1 = m[1]; teil2 = m[2]; }
@@ -22859,7 +22919,7 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
     for(var wj = deviceWide; wj < 4; wj++) frei.push({ anz: breitAnz[wj], txt: breitTxt[wj], preis: breitPreis[wj], betrag: breitBetrag[wj] });
     for(var mj = deviceMain; mj < 5; mj++) frei.push({ anz: anzFelder[mj], txt: 'TYPERow' + (mj + 1), preis: mainPreis[mj], betrag: mainBetrag[mj] });
     // Objekt-Zeile: erste freie Zeile direkt unter den Geraeten, ueber die ganze Breite
-    if(daten.objektZeile && frei.length){
+    if(daten.objektZeile && !objektOben && frei.length){
       var oi = -1;
       for(var fo = 0; fo < frei.length; fo++){ if(frei[fo].txt.indexOf('TYPERow') === 0){ oi = fo; break; } }
       if(oi === -1) oi = 0;
@@ -22907,7 +22967,7 @@ function lieferscheinPdfErzeugen(daten, vorlageBytes, opt){
       var slot = frei.shift();
       var anz = lsNum(pos.anz), pr = lsNum(pos.preis);
       var bet = anz > 0 ? anz * pr : pr;
-      setze(slot.txt, pos.bez || '');
+      setzeLinks(slot.txt, pos.bez || '');
       if(anz > 0) setze(slot.anz, anz);
       if(pr > 0 && anz > 0) setze(slot.preis, lsEur(pr));
       if(pr > 0){ setze(slot.betrag, lsEur(bet)); netto += bet; }
@@ -23308,6 +23368,7 @@ function modalLieferschein(berichte, k){
     // automatisch gezaehltes Material neu rechnen (z.B. Geraet nachgetragen, neue Ventilkappen-Regel)
     var vsN = daten.verschleiss || {};
     var autoAnz = { 'ventilkappen': vsN.ventilkappen || 0, 'kleinmaterial': daten.geraeteAnz || 0, 'co2-dichtung': vsN.co2dichtung || 0, 'manometer-dichtung': vsN.manometer || 0, 'auslieferungspaket': daten.neuAnz || 0 };
+    (daten.entsorgung || []).forEach(function(e){ autoAnz[e.bez.toLowerCase()] = e.anz; });
     var schonDa = {};
     lsAlt.positionen.forEach(function(pz){
       posZeileHinzu(pz.bez || '');
@@ -23325,6 +23386,10 @@ function modalLieferschein(berichte, k){
     [['ventilkappen', 'Ventilkappen'], ['co2-dichtung', 'CO2-Dichtung'], ['manometer-dichtung', 'Manometer-Dichtung'], ['auslieferungspaket', 'Auslieferungspaket']].forEach(function(a){
       if(!schonDa[a[0]] && autoAnz[a[0]]){ posZeileHinzu(a[1]); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = autoAnz[a[0]]; lsNeuGezaehlt.push(a[1] + ': neu ' + autoAnz[a[0]]); }
     });
+    (daten.entsorgung || []).forEach(function(e){
+      if(schonDa[e.bez.toLowerCase()]) return;
+      posZeileHinzu(e.bez); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = e.anz; lsNeuGezaehlt.push(e.anz + ' ' + e.bez + ': neu');
+    });
   } else {
     // Ventilkappen (Dauerdruck) und CO2-Dichtungen werden aus den gepruefften Loeschern vorgezaehlt
     var vsl = daten.verschleiss || { ventilkappen: 0, co2dichtung: 0 };
@@ -23336,6 +23401,7 @@ function modalLieferschein(berichte, k){
     posZeileHinzu('CO2-Dichtung');
     if(vsl.co2dichtung) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.co2dichtung;
     if(vsl.manometer){ posZeileHinzu('Manometer-Dichtung'); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.manometer; }
+    (daten.entsorgung || []).forEach(function(e){ posZeileHinzu(e.bez); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = e.anz; });
   }
   // Gespeicherten Lieferschein wieder einsetzen (z.B. fuer das Sekretariat)
   if(lsAlt){
