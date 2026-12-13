@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 18:50';
-var APP_VERSION_TEXT = '13.12. 18:50';
+var APP_VERSION = '2026-12-13 19:05';
+var APP_VERSION_TEXT = '13.12. 19:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22657,6 +22657,23 @@ function lsEntsorgungPositionen(berichte){
       if(!/aussch|ausgesch/i.test(String(p.ergebnis || ''))) return;
       var g = geraetById(p.geraetId);
       if(g && String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher') dazu(g.id, g.typ);
+    });
+    // Neukauf in diesem Bericht ersetzt einen alten Loescher (auch wenn der an einem anderen Tag ausgeschieden wurde)
+    var neuIds = {};
+    (sb.geraeteSnapshot || []).forEach(function(x){ try{ if(lsSnapIstNeukauf(x, sb)){ var gN = x.geraetId ? geraetById(x.geraetId) : null; if(!gN) gN = (state.geraete || []).filter(function(q){ return q.kundeId === sb.kundeId && String(q.nr) === String(x.nr) && String(q.typ || '') === String(x.typ || '') && !q.ausgeschieden; })[0]; if(gN) neuIds[gN.id] = gN; } }catch(eN){} });
+    var t0 = new Date(tag + 'T12:00:00').getTime();
+    (state.geraete || []).forEach(function(alt){
+      if(!alt.ausgeschieden || alt.kundeId !== sb.kundeId || String(alt.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return;
+      var verknuepft = alt.ersetztDurch && neuIds[alt.ersetztDurch];
+      if(!verknuepft){
+        // ohne Verknuepfung: ausgeschieden bis 14 Tage vor dem Bericht und am selben Tag wie ein Neukauf dieses Berichts eingesetzt
+        var aTag = String(alt.ausgeschiedenAm || '').substring(0, 10);
+        if(!aTag) return;
+        var dTage = (t0 - new Date(aTag + 'T12:00:00').getTime()) / 86400000;
+        if(dTage < 0 || dTage > 14) return;
+        verknuepft = Object.keys(neuIds).some(function(id){ var n = neuIds[id]; return String(n.neukaufAm || n.erstelltAm || '').substring(0, 10) === aTag; });
+      }
+      if(verknuepft) dazu(alt.id, alt.typ);
     });
   });
   var l = [];
