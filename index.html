@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 19:05';
-var APP_VERSION_TEXT = '13.12. 19:05';
+var APP_VERSION = '2026-12-13 19:30';
+var APP_VERSION_TEXT = '13.12. 19:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1061,8 +1061,9 @@ function stateEintragSetzen(store, obj){
 }
 // lokal neu angelegten Eintrag dazugeben, ohne Doppel (der Sync kann ihn schon vorher gebracht haben)
 function stateDazu(store, obj){
-  if(!obj) return;
+  if(obj === undefined || obj === null) return;
   var liste = state[store] || (state[store] = []);
+  if(typeof obj !== 'object' || !obj.id){ liste.push(obj); return; } // einfache Listen (z.B. Scan-Liste mit IDs) wie bisher
   for(var i = 0; i < liste.length; i++){
     if(liste[i] && liste[i].id === obj.id){ liste[i] = obj; return; }
   }
@@ -22640,7 +22641,7 @@ function lsLoeschmittelMenge(typ){
   return { n: n, art: art };
 }
 function lsEntsorgungPositionen(berichte){
-  var summe = {}, gesehen = {};
+  var summe = {}, gesehen = {}, geschaetzt = false;
   berichte.forEach(function(sb){
     var tag = String(sb.datum || '').substring(0, 10);
     var dazu = function(gid, typ){
@@ -22662,9 +22663,12 @@ function lsEntsorgungPositionen(berichte){
     var neuIds = {};
     (sb.geraeteSnapshot || []).forEach(function(x){ try{ if(lsSnapIstNeukauf(x, sb)){ var gN = x.geraetId ? geraetById(x.geraetId) : null; if(!gN) gN = (state.geraete || []).filter(function(q){ return q.kundeId === sb.kundeId && String(q.nr) === String(x.nr) && String(q.typ || '') === String(x.typ || '') && !q.ausgeschieden; })[0]; if(gN) neuIds[gN.id] = gN; } }catch(eN){} });
     var t0 = new Date(tag + 'T12:00:00').getTime();
+    var ersetzteIds = {};
+    Object.keys(neuIds).forEach(function(id){ if(neuIds[id].ersetzt) ersetzteIds[neuIds[id].ersetzt] = 1; });
     (state.geraete || []).forEach(function(alt){
-      if(!alt.ausgeschieden || alt.kundeId !== sb.kundeId || String(alt.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return;
-      var verknuepft = alt.ersetztDurch && neuIds[alt.ersetztDurch];
+      if(neuIds[alt.id] || String(alt.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return;
+      var verknuepft = (alt.ersetztDurch && neuIds[alt.ersetztDurch]) || ersetzteIds[alt.id];
+      if(!verknuepft && (!alt.ausgeschieden || alt.kundeId !== sb.kundeId)) return;
       if(!verknuepft){
         // ohne Verknuepfung: ausgeschieden bis 14 Tage vor dem Bericht und am selben Tag wie ein Neukauf dieses Berichts eingesetzt
         var aTag = String(alt.ausgeschiedenAm || '').substring(0, 10);
@@ -22673,13 +22677,26 @@ function lsEntsorgungPositionen(berichte){
         if(dTage < 0 || dTage > 14) return;
         verknuepft = Object.keys(neuIds).some(function(id){ var n = neuIds[id]; return String(n.neukaufAm || n.erstelltAm || '').substring(0, 10) === aTag; });
       }
-      if(verknuepft) dazu(alt.id, alt.typ);
+      if(verknuepft){
+        dazu(alt.id, alt.typ);
+        if(alt.ersetztDurch && neuIds[alt.ersetztDurch]) neuIds[alt.ersetztDurch].__altGefunden = true;
+        Object.keys(neuIds).forEach(function(id){ if(neuIds[id].ersetzt === alt.id) neuIds[id].__altGefunden = true; });
+      }
+    });
+    // Neukauf ohne gefundenen Altloescher: Entsorgung in gleicher Groesse annehmen (am Lieferschein pruefen / loeschen)
+    Object.keys(neuIds).forEach(function(id){
+      var n = neuIds[id];
+      if(n.__altGefunden){ delete n.__altGefunden; return; }
+      if(n.neukaufOhneAltgeraet) return;
+      dazu('ers_' + n.id, n.typ);
+      geschaetzt = true;
     });
   });
   var l = [];
   if(summe.Schaum) l.push({ anz: summe.Schaum, bez: 'Liter Altlöschmittel-Entsorgung (Schaum/Wasser)' });
   if(summe.Pulver) l.push({ anz: summe.Pulver, bez: 'kg Altlöschmittel-Entsorgung (Pulver)' });
   if(summe.CO2) l.push({ anz: summe.CO2, bez: 'kg Altlöschmittel-Entsorgung (CO2)' });
+  l.geschaetzt = geschaetzt;
   return l;
 }
 function lsSnapIstNeukauf(g, sb){
@@ -23468,6 +23485,7 @@ function modalLieferschein(berichte, k){
     var plEl = document.getElementById('lsPlakAnz');
     if(plEl && daten.plaketten !== (parseFloat(plEl.value) || 0)){ lsNeuGezaehlt.push('Prüfplakette: ' + (plEl.value || 0) + ' → ' + daten.plaketten + (daten.neuAnz ? ' (Neukauf bekommt keine Prüfplakette)' : '')); plEl.value = daten.plaketten; }
   }
+  if(daten.entsorgung && daten.entsorgung.geschaetzt) lsNeuGezaehlt.push('Altlöschmittel-Entsorgung: beim Neukauf wurde kein alter Löscher gefunden – Menge wie der neue Löscher angenommen. Bitte prüfen (Zeile mit × löschen, wenn nichts entsorgt wurde).');
   if(lsNeuGezaehlt.length){
     var hinw = document.createElement('div');
     hinw.className = 'card';
