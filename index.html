@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 10:50';
-var APP_VERSION_TEXT = '13.12. 10:50';
+var APP_VERSION = '2026-12-13 11:05';
+var APP_VERSION_TEXT = '13.12. 11:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16610,7 +16610,7 @@ function neueAufgabenFuerMich(){
     if(a.erledigt) return false;
     var fuerMich = state.rolle === 'chef' ? aufgGiltFuer(a, CHEF_NAME, false) : aufgGiltFuer(a, ich, true);
     if(!fuerMich) return false;
-    if(a.erstelltVon && (a.erstelltVon === ich || (state.rolle === 'chef' && /chef|janiba wolfgang$/i.test(String(a.erstelltVon)) && !aufgGiltFuer(a, CHEF_NAME, false)))) return false;
+    if(a.erstelltVon && (a.erstelltVon === ich || (state.rolle === 'chef' && /^(chef|janiba wolfgang)$/i.test(String(a.erstelltVon))))) return false;
     // nur neuere Aufgaben (letzte 14 Tage), damit alte Aufgaben nicht alle auf einmal aufpoppen
     if(!a.erstelltAm || (Date.now() - new Date(a.erstelltAm).getTime()) > 14 * 86400000) return false;
     return !(a.gesehen && a.gesehen[ich]);
@@ -16710,7 +16710,8 @@ function renderAufgaben(){
   var aktuell = aufgMonatKey(new Date());
   if(!state.aufgMonat) state.aufgMonat = aktuell;
   var mon = state.aufgMonat;
-  var alle = (state.aufgaben || []).filter(aufgFuerMich);
+  var aufgIdGesehen = {};
+  var alle = (state.aufgaben || []).filter(function(a){ if(!a || aufgIdGesehen[a.id]) return false; aufgIdGesehen[a.id] = 1; return true; }).filter(aufgFuerMich);
   var html = '';
   html += '<input type="file" id="aufgFile" accept="image/*,application/pdf" style="display:none;">';
   html += '<div class="section-title">Aufgaben</div>';
@@ -16944,15 +16945,20 @@ function bindAufgaben(){
     };
   });
   document.querySelectorAll('[data-aufgcheck]').forEach(function(cb){
-    cb.onchange = function(){
+    var aufgHaken = function(){
       var id = cb.getAttribute('data-aufgcheck');
-      var a = (state.aufgaben || []).filter(function(x){ return x.id === id; })[0];
-      if(!a) return;
-      a.erledigt = cb.checked;
-      a.erledigtAm = cb.checked ? new Date().toISOString() : null;
-      a.erledigtVon = cb.checked ? (state.rolle === 'chef' ? CHEF_NAME : (state.mitarbeiterName || 'Mitarbeiter')) : null;
-      dbPut('aufgaben', a, function(){ render(); });
+      var alle = (state.aufgaben || []).filter(function(x){ return x.id === id; });
+      if(!alle.length) return;
+      var neu = cb.checked;
+      alle.forEach(function(a){
+        a.erledigt = neu;
+        a.erledigtAm = neu ? new Date().toISOString() : null;
+        a.erledigtVon = neu ? (state.rolle === 'chef' ? CHEF_NAME : (state.mitarbeiterName || 'Mitarbeiter')) : null;
+      });
+      render();
+      dbPut('aufgaben', alle[0], function(){ toast(neu ? 'Aufgabe erledigt' : 'Aufgabe wieder offen'); });
     };
+    cb.onchange = aufgHaken;
   });
   var fileEl = document.getElementById('aufgFile');
   var upZiel = null;
@@ -16973,10 +16979,10 @@ function bindAufgaben(){
   document.querySelectorAll('[data-aufgdel]').forEach(function(b){
     b.onclick = function(){
       var id = b.getAttribute('data-aufgdel');
-      if(!confirm('Aufgabe löschen?')) return;
-      dbDelete('aufgaben', id, function(){
+      customConfirm('Aufgabe löschen?', function(){
         state.aufgaben = (state.aufgaben || []).filter(function(x){ return x.id !== id; });
         render();
+        dbDelete('aufgaben', id, function(){ toast('Aufgabe gelöscht'); });
       });
     };
   });
