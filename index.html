@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 16:30';
-var APP_VERSION_TEXT = '13.12. 16:30';
+var APP_VERSION = '2026-12-13 17:00';
+var APP_VERSION_TEXT = '13.12. 17:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21118,11 +21118,30 @@ function tbFehlendeObjekte(ids, kundeId, datum){
   return (state.kunden || []).filter(function(k){
     if(!k || k.geloescht || ids.indexOf(k.id) > -1) return false;
     if(String(k.name || '').trim().toLowerCase() !== nm) return false;
-    return (state.pruefungen || []).some(function(p){ return p.kundeId === k.id && p.erledigt && String(p.erledigtAm || p.datum || '').substring(0, 10) === datum; });
+    return (state.pruefungen || []).some(function(p){ return p.kundeId === k.id && p.erledigt && String(p.erledigtAm || p.datum || '').substring(0, 10) === datum && !tbGeraetSchonBerichtet(p, datum); });
   }).map(function(k){ return k.id; });
 }
 // Objekte desselben Kunden, die in den Tagen rund um den Bericht (bis 7 Tage) geprueft wurden,
 // aber in KEINEM Tagesbericht stehen -> [{ id, datum, anz }]
+// Ist dieses Geraet rund um den Tag (bis 7 Tage) schon in einem Tagesbericht? (dann ist ein weiterer Pruef-Eintrag nur eine Wiederholung)
+function tbTagAbgedeckt(kid, d, ohneTb){
+  return (state.tagesberichte || []).some(function(t){
+    if(ohneTb && t.id === ohneTb) return false;
+    var tid = objektIdsVon(t) || [t.kundeId];
+    if(tid.indexOf(kid) < 0) return false;
+    return ((t.objektDaten && t.objektDaten[kid]) || String(t.datum || '').substring(0, 10)) === d;
+  });
+}
+function tbGeraetSchonBerichtet(p, d){
+  var t0 = new Date(d + 'T12:00:00').getTime();
+  return (state.pruefungen || []).some(function(q){
+    if(q === p || q.geraetId !== p.geraetId || !q.erledigt) return false;
+    var dq = String(q.erledigtAm || q.datum || '').substring(0, 10);
+    if(!dq || dq === d) return false;
+    if(Math.abs(new Date(dq + 'T12:00:00').getTime() - t0) > 7 * 86400000) return false;
+    return tbTagAbgedeckt(q.kundeId, dq);
+  });
+}
 function tbFehlendeObjekteUmfeld(tb){
   var ids = objektIdsVon(tb) || [tb.kundeId];
   var k0 = kundeById(tb.kundeId);
@@ -21141,6 +21160,7 @@ function tbFehlendeObjekteUmfeld(tb){
   var erg = [];
   (state.kunden || []).forEach(function(k){
     if(!k || k.geloescht || String(k.name || '').trim().toLowerCase() !== nm) return;
+    if(ids.indexOf(k.id) > -1) return; // steht schon in diesem Bericht
     var tage = {};
     (state.pruefungen || []).forEach(function(p){
       if(p.kundeId !== k.id || !p.erledigt) return;
@@ -21148,8 +21168,11 @@ function tbFehlendeObjekteUmfeld(tb){
       if(!d) return;
       var t = new Date(d + 'T12:00:00').getTime();
       if(Math.abs(t - t0) > 7 * 86400000) return;
-      tage[d] = (tage[d] || 0) + 1;
+      if(tbGeraetSchonBerichtet(p, d)) return; // Geraet steht schon in einem Tagesbericht ein paar Tage daneben
+      if(!tage[d]) tage[d] = {};
+      tage[d][p.geraetId || p.id] = 1;
     });
+    Object.keys(tage).forEach(function(d){ tage[d] = Object.keys(tage[d]).length; });
     var beste = null;
     Object.keys(tage).forEach(function(d){
       if(abgedeckt(k.id, d)) return;
@@ -22070,7 +22093,15 @@ function modalTagesberichtAnsicht(tbId){
   }catch(eTbC){}
   var tbFehltAns = [];
   try{ tbFehltAns = tbFehlendeObjekteUmfeld(tb); }catch(eFA){}
-  if(tbFehltAns.length) html += '<div class="card" style="margin-top:10px; background:#ffebee; border:1px solid #e57373; font-size:14px;"><b style="color:#b71c1c;">&#9888; Bei diesem Kunden geprüft, aber in KEINEM Tagesbericht:</b>' + tbFehltAns.map(function(f){ var kf = kundeById(f.id); return '<div style="margin-top:4px;">&#127970; <b>' + escapeHtml(kf ? (objektKurz(kf) || kundeAnzeigeName(kf)) : '?') + '</b> &ndash; ' + f.anz + ' Gerät' + (f.anz === 1 ? '' : 'e') + ', geprüft am ' + fmtDate(f.datum) + '</div>'; }).join('') + '<button type="button" class="btn block" id="tbObjDazu" style="margin-top:8px; background:#b71c1c;">&#10133; In diesen Tagesbericht aufnehmen</button></div>';
+  var tbDat0 = String(tb.datum || '').substring(0, 10);
+  var fGleich = tbFehltAns.filter(function(f){ return f.datum === tbDat0; });
+  var fAnders = tbFehltAns.filter(function(f){ return f.datum !== tbDat0; });
+  var fZeile = function(f){ var kf = kundeById(f.id); return '<div style="margin-top:4px;">&#127970; <b>' + escapeHtml(kf ? (objektKurz(kf) || kundeAnzeigeName(kf)) : '?') + '</b> &ndash; ' + f.anz + ' Gerät' + (f.anz === 1 ? '' : 'e') + ', geprüft am ' + fmtDate(f.datum) + '</div>'; };
+  if(fGleich.length) html += '<div class="card" style="margin-top:10px; background:#ffebee; border:1px solid #e57373; font-size:14px;"><b style="color:#b71c1c;">&#9888; Am selben Tag geprüft, aber NICHT in diesem Tagesbericht:</b>' + fGleich.map(fZeile).join('') + '<button type="button" class="btn block" id="tbObjDazu" style="margin-top:8px; background:#b71c1c;">&#10133; In diesen Tagesbericht aufnehmen</button></div>';
+  var fTage = {}; fAnders.forEach(function(f){ (fTage[f.datum] = fTage[f.datum] || []).push(f); });
+  Object.keys(fTage).sort().forEach(function(d){
+    html += '<div class="card" style="margin-top:10px; background:#fff4e5; border:1px solid #f0c987; font-size:14px;"><b style="color:#b36b00;">&#9888; Am ' + fmtDate(d) + ' bei diesem Kunden geprüft &ndash; dafür gibt es noch keinen Tagesbericht:</b>' + fTage[d].map(fZeile).join('') + '<button type="button" class="btn block tbNeuAnderTag" data-datum="' + d + '" data-ids="' + escapeHtml(fTage[d].map(function(f){ return f.id; }).join(',')) + '" style="margin-top:8px; background:#b36b00;">&#128221; Tagesbericht für ' + fmtDate(d) + ' anlegen</button></div>';
+  });
   html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
   if(tb.lagerGebuchtAm) html += '<button class="btn block secondary" id="tbLagerBtn" style="margin-top:10px; color:#1e7b34; border-color:#1e7b34;">&#128230; Lager abgebucht &#10003; (' + fmtDate(tb.lagerGebuchtAm) + ') &ndash; prüfen</button>';
   else if(tbLagerZeilen(tb.material).length) html += '<button class="btn block" id="tbLagerBtn" style="margin-top:10px; background:#b36b00; border-color:#b36b00;">&#128230; Material vom Lager abbuchen</button>';
@@ -22088,7 +22119,7 @@ function modalTagesberichtAnsicht(tbId){
   var tbNeuRechnenJetzt = function(){
       var d = String(tb.datum || '').substring(0, 10);
       var ids = objektIdsVon(tb) || [tb.kundeId];
-      var fehlU = tbFehlendeObjekteUmfeld(tb);
+      var fehlU = tbFehlendeObjekteUmfeld(tb).filter(function(f){ return f.datum === d; });
       var fehl = [];
       fehlU.forEach(function(f){
         if(ids.indexOf(f.id) < 0){ ids.push(f.id); fehl.push(f.id); }
@@ -22112,6 +22143,10 @@ function modalTagesberichtAnsicht(tbId){
       dbPut('tagesberichte', tb, function(){ toast(fehl.length ? fehl.length + ' Objekt(e) dazugenommen, Bericht neu berechnet' : 'Bericht neu berechnet'); if(tb.lagerGebuchtAm) tbLagerFenster(tb, function(){ modalTagesberichtAnsicht(tb.id); }); else modalTagesberichtAnsicht(tb.id); });
   };
   if(document.getElementById('tbObjDazu')) document.getElementById('tbObjDazu').onclick = tbNeuRechnenJetzt;
+  document.querySelectorAll('.tbNeuAnderTag').forEach(function(b){ b.onclick = function(){
+    var idsN = b.getAttribute('data-ids').split(',');
+    modalTagesberichtNeu(idsN[0], { datum: b.getAttribute('data-datum'), techniker: tb.techniker || '', von: '', objektIds: idsN });
+  }; });
   document.getElementById('tbNeuRechnen').onclick = function(){
     var d0 = String(tb.datum || '').substring(0, 10);
     customConfirm('Objekt-Tabelle und Material dieses Berichts aus den Prüfungen vom ' + fmtDate(d0) + ' neu berechnen? Unterschriften und deine anderen Texte bleiben.', tbNeuRechnenJetzt);
