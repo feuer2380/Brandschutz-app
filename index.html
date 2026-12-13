@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 21:30';
-var APP_VERSION_TEXT = '13.12. 21:30';
+var APP_VERSION = '2026-12-13 21:45';
+var APP_VERSION_TEXT = '13.12. 21:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21127,13 +21127,28 @@ function tbLieferscheinMaterial(kundeId, datum){
 }
 // Neukauf / ausgeschieden an diesem Tag
 // Neukauf wie im Lieferschein: im Pruefbericht als Neukauf markiert, oder bis 14 Tage vorher gekauft und nie vorher geprueft
-function tbGeraetIstNeukauf(g, kundeId, datum){
-  if(!g) return false;
-  var snap = null;
+// Neukauf-Geraete laut Pruefbericht(en) des Tages - genau wie am Lieferschein
+function tbNeukaufAusBerichten(kundeId, datum){
+  var erg = [];
   (state.sammelberichte || []).forEach(function(sb){
     if(sb.kundeId !== kundeId || String(sb.datum || '').substring(0, 10) !== datum) return;
-    (sb.geraeteSnapshot || []).forEach(function(x){ if(x.geraetId === g.id || (String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''))) snap = x; });
+    (sb.geraeteSnapshot || []).forEach(function(x){
+      var kat = String(x.kategorie || 'Feuerlöscher').trim();
+      if(kat === 'Brandschutzbegehung' || x.ergebnis === 'Ausgeschieden') return;
+      var neu = false; try{ neu = lsSnapIstNeukauf(x, sb); }catch(eS){}
+      if(neu && !erg.some(function(y){ return String(y.nr) === String(x.nr) && String(y.typ || '') === String(x.typ || ''); })) erg.push(x);
+    });
   });
+  return erg;
+}
+function tbGeraetIstNeukauf(g, kundeId, datum){
+  if(!g) return false;
+  var snap = null, snapSb = null;
+  (state.sammelberichte || []).forEach(function(sb){
+    if(sb.kundeId !== kundeId || String(sb.datum || '').substring(0, 10) !== datum) return;
+    (sb.geraeteSnapshot || []).forEach(function(x){ if((x.geraetId && x.geraetId === g.id) || (String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''))){ snap = x; snapSb = sb; } });
+  });
+  if(snap){ try{ return lsSnapIstNeukauf(snap, snapSb); }catch(eS2){} }
   try{ return lsSnapIstNeukauf({ geraetId: g.id, nr: g.nr, typ: g.typ, art: snap ? snap.art : undefined, neukauf: snap ? snap.neukauf : undefined, ergebnis: snap ? snap.ergebnis : undefined, neukaufAm: g.neukaufAm }, { kundeId: kundeId, datum: datum }); }catch(eN){ return false; }
 }
 function tbNeukaufText(kundeId, datum){
@@ -21149,6 +21164,11 @@ function tbNeukaufText(kundeId, datum){
   tbPruefungenDesTages(kundeId, datum).forEach(function(p){
     var g = geraetById(p.geraetId);
     if(g && tbGeraetIstNeukauf(g, kundeId, datum)) dazu(g);
+  });
+  // Neukauf laut Pruefbericht (auch ohne eigenen Pruef-Eintrag)
+  tbNeukaufAusBerichten(kundeId, datum).forEach(function(x){
+    var g = (state.geraete || []).filter(function(y){ return y.kundeId === kundeId && ((x.geraetId && y.id === x.geraetId) || (String(y.nr) === String(x.nr) && String(y.typ || '') === String(x.typ || ''))); })[0];
+    dazu(g || { id: 'snap|' + x.nr + '|' + x.typ, typ: x.typ, kategorie: x.kategorie });
   });
   var k = Object.keys(neu);
   return k.length ? k.map(function(t){ return neu[t] + '× ' + t; }).join(', ') : '';
