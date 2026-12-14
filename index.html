@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-14 07:50';
-var APP_VERSION_TEXT = '14.12. 07:50';
+var APP_VERSION = '2026-12-14 09:40';
+var APP_VERSION_TEXT = '14.12. 09:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10717,7 +10717,7 @@ function maengelberichtVorbereiten(kundeId){
         var cap = (ent && ent.caps[did] !== undefined) ? ent.caps[did] : (f.text || '');
         h += '<div style="width:96px;"><img class="mbFoto mangelFotoThumbMb" data-pid="' + e.p.id + '" data-did="' + escapeHtml(did) + '" data-an="' + (an ? '1' : '0') + '" style="width:96px; height:96px; object-fit:cover; border-radius:8px; background:#2c231f; box-sizing:border-box; border:4px solid ' + (an ? '#2f7a4f' : '#d8cfc4') + '; opacity:' + (an ? '1' : '.45') + ';">';
         h += '<div class="meta" style="font-size:10px; text-align:center;">' + (f.am ? fmtDate(f.am) : '') + '</div>';
-        h += '<input type="text" class="mbFotoText" data-gid="' + e.g.id + '" data-did="' + escapeHtml(did) + '" value="' + escapeHtml(cap) + '" placeholder="Text zum Foto" style="font-size:12px; padding:5px 6px; margin:0; width:96px; box-sizing:border-box;"></div>';
+        h += '<input type="text" class="mbFotoText" data-gid="' + e.g.id + '" data-did="' + escapeHtml(did) + '" value="' + escapeHtml(cap) + '" placeholder="Text zum Foto" style="font-size:12px; padding:5px 6px; margin:0; width:96px; box-sizing:border-box;"><button type="button" class="mbFotoWeg" data-gid="' + e.g.id + '" data-did="' + escapeHtml(did) + '" data-pid="' + e.p.id + '" style="margin-top:4px; width:96px; background:#fdecea; color:#b02a2a; border:1px solid #f0b6ae; border-radius:8px; padding:4px 0; font-size:12px; font-weight:700; cursor:pointer;">&#128465; Löschen</button></div>';
       });
       h += '</div>';
     }
@@ -10745,6 +10745,21 @@ function maengelberichtVorbereiten(kundeId){
     document.querySelectorAll('.mbFotoText').forEach(function(t){ e2.caps[t.getAttribute('data-did')] = t.value; });
     return e2;
   };
+  document.querySelectorAll('.mbFotoWeg').forEach(function(b){ b.onclick = function(){
+    var gid = b.getAttribute('data-gid'), did = b.getAttribute('data-did'), pid = b.getAttribute('data-pid');
+    var e2 = entwurfLesen();
+    customConfirm('Dieses Foto beim Gerät löschen? Es ist dann auch in späteren Berichten nicht mehr da.', function(){
+      var g = geraetById(gid);
+      if(g){
+        g.mangelFotos = (g.mangelFotos || []).filter(function(f){ return (f.dateiId || ('foto_' + f.id)) !== did; });
+        dbPut('geraete', g, function(){});
+      }
+      if(e2.sel[pid]) e2.sel[pid] = e2.sel[pid].filter(function(x){ return x !== did; });
+      delete e2.caps[did];
+      toast('Foto gelöscht');
+      mbEntwurf = e2; maengelberichtVorbereiten(kundeId);
+    });
+  }; });
   document.querySelectorAll('.mbFotoDazu').forEach(function(b){ b.onclick = function(){
     var e2 = entwurfLesen(); var pid = b.getAttribute('data-pid');
     fotoAnGeraet(b.getAttribute('data-gid'), function(neuDid){
