@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-13 23:45';
-var APP_VERSION_TEXT = '13.12. 23:45';
+var APP_VERSION = '2026-12-14 06:30';
+var APP_VERSION_TEXT = '14.12. 06:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2919,12 +2919,14 @@ function monatsVergleichModal(){
 }
 // Kontrolle: Pruefungen ohne Pruefbericht und Tagesberichte, deren Material nicht vom Lager abgebucht ist
 function dashKontrolle(tage){
-  var grenze = new Date(Date.now() - (tage - 1) * 86400000).toISOString().substring(0, 10);
-  var heute = new Date().toISOString().substring(0, 10);
+  var lok = function(iso){ var x = new Date(iso); if(isNaN(x)) return String(iso || '').substring(0, 10); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); };
+  var grenze = lok(new Date(Date.now() - (tage - 1) * 86400000).toISOString());
+  var heute = lok(new Date().toISOString());
   var ohne = {}, ohneListe = [], geprueft = {}, gepruefListe = [];
+  var lokMinus1 = function(d){ return lok(new Date(new Date(d + 'T12:00:00').getTime() - 86400000).toISOString()); };
   (state.pruefungen || []).forEach(function(p){
     if(!p.erledigt || !p.erledigtAm) return;
-    var d = String(p.erledigtAm).substring(0, 10);
+    var d = lok(p.erledigtAm);
     if(d < grenze || d > heute) return;
     var g = geraetById(p.geraetId);
     if(!g || g.geloescht) return;
@@ -2933,9 +2935,10 @@ function dashKontrolle(tage){
     if(!geprueft[gk]){ geprueft[gk] = { kundeId: g.kundeId, datum: d, n: 0, ids: {} }; gepruefListe.push(geprueft[gk]); }
     if(!geprueft[gk].ids[g.id]){ geprueft[gk].ids[g.id] = 1; geprueft[gk].n++; }
     if(kat === 'Brandschutzbegehung' || p.unterschriftTechniker || p.unterschriftKunde || p.imSammelbericht) return;
+    // Bericht zaehlt, wenn ein Pruefbericht dieses Kunden das Geraet enthaelt und am selben Tag oder danach gemacht wurde
     var drin = (state.sammelberichte || []).some(function(sb){
-      if(sb.kundeId !== g.kundeId || String(sb.datum || '').substring(0, 10) !== d) return false;
-      return (sb.geraeteSnapshot || []).some(function(x){ return x.geraetId ? x.geraetId === g.id : (String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || '')); });
+      if(sb.kundeId !== g.kundeId || lok(sb.datum || sb.erstelltAm || '') < lokMinus1(d)) return false;
+      return (sb.geraeteSnapshot || []).some(function(x){ return (x.geraetId && x.geraetId === g.id) || (String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || '')); });
     });
     if(drin) return;
     var k = g.kundeId + '|' + d;
@@ -2943,7 +2946,7 @@ function dashKontrolle(tage){
     if(!ohne[k].ids[g.id]){ ohne[k].ids[g.id] = 1; ohne[k].n++; }
   });
   var nichtAb = (state.tagesberichte || []).filter(function(tb){
-    var d = String(tb.datum || '').substring(0, 10);
+    var d = String(tb.datum || '').length > 10 ? lok(tb.datum) : String(tb.datum || '');
     if(d < grenze || d > heute || tb.lagerGebuchtAm) return false;
     try{ return tbLagerZeilen(tb.material).length > 0; }catch(e){ return false; }
   });
@@ -2961,7 +2964,7 @@ function dashKontrolle(tage){
 function dashKontrolleModal(tage, titel){
   var k = dashKontrolle(tage);
   var nm = function(id){ var kk = kundeById(id); return kk ? kundeAnzeigeName(kk) + (kk.objekt ? ' &middot; ' + escapeHtml(objektKurz(kk)) : '') : '?'; };
-  var h = '<div class="modal"><div class="modal-header"><h2>' + titel + '</h2><button class="close" id="mClose">&times;</button></div>';
+  var h = '<div class="modal-head"><h3>' + titel + '</h3><button class="close" id="mClose">&times;</button></div>';
   if(tage === 1){
     var nG = 0; k.geprueft.forEach(function(e){ nG += e.n; });
     h += '<div class="card" style="margin-bottom:10px;"><b>&#9989; Heute geprüft: ' + nG + ' Gerät' + (nG === 1 ? '' : 'e') + '</b>' + (k.geprueft.length ? k.geprueft.map(function(e){ return '<div class="meta">' + nm(e.kundeId) + ' &ndash; ' + e.n + '</div>'; }).join('') : '<div class="meta">Heute wurde noch nichts geprüft.</div>') + '</div>';
@@ -2982,9 +2985,10 @@ function dashKontrolleModal(tage, titel){
     h += '<button type="button" class="btn block secondary dkTb" data-tb="' + tb.id + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(tb.kundeId) + '<br><span class="meta">Tagesbericht ' + fmtDate(tb.datum) + ' &ndash; jetzt abbuchen &rsaquo;</span></button>';
   });
   if(tage === 1) h += '<button type="button" class="btn block secondary" id="dk14" style="margin-top:4px;">Die letzten 14 Tage prüfen</button>';
-  h += '</div>';
+  h += '<button type="button" class="btn block" id="dkZu" style="margin-top:10px;">Schließen</button>';
   openModal(h);
   document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('dkZu').onclick = closeModal;
   var d14 = document.getElementById('dk14'); if(d14) d14.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
   document.querySelectorAll('.dkKunde').forEach(function(b){ b.onclick = function(){ closeModal(); state.activeKundeId = b.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   document.querySelectorAll('.dkTb').forEach(function(b){ b.onclick = function(){ var tb = (state.tagesberichte || []).filter(function(x){ return x.id === b.getAttribute('data-tb'); })[0]; if(tb) tbLagerFenster(tb, function(){ dashKontrolleModal(tage, titel); }); }; });
@@ -21392,7 +21396,7 @@ function tbNeukaufFenster(tb, fertig){
       zeilen.push({ kid: id, d: dO, g: g, neu: tbGeraetIstNeukauf(g, id, dO), ohneP: true });
     });
   });
-  var h = '<div class="modal"><div class="modal-header"><h2>Neukauf / Überprüfung</h2><button class="close" id="mClose">&times;</button></div>';
+  var h = '<div class="modal-head"><h3>Neukauf / Überprüfung</h3><button class="close" id="mClose">&times;</button></div>';
   h += '<div class="meta" style="margin-bottom:8px;">Alle Feuerlöscher in diesem Tagesbericht. Bei neu gekauften <b>Neukauf</b> anhaken, dann <b>Speichern</b>. Das gilt auch für Prüfbericht und Lieferschein.</div>';
   var letzt = '';
   zeilen.forEach(function(z, i){
@@ -21400,7 +21404,7 @@ function tbNeukaufFenster(tb, fertig){
     h += '<label style="display:flex; gap:10px; align-items:center; padding:8px 4px; border-bottom:1px solid #eee; color:#222;"><input type="checkbox" class="tbNkCb" data-i="' + i + '"' + (z.neu ? ' checked' : '') + ' style="width:22px; height:22px; flex:0 0 auto;"><span><b>Neukauf</b> &ndash; Nr. ' + escapeHtml(String(z.g.nr || '?')) + ' ' + escapeHtml(z.g.typ || '') + (z.g.standort ? '<br><span style="font-size:13px; color:#555;">' + escapeHtml(z.g.standort) + '</span>' : '') + (z.ohneP ? '<br><span style="font-size:13px; color:#b36b00;">neu angelegt, aber keine Prüfung eingetragen</span>' : '') + '</span></label>';
   });
   if(!zeilen.length) h += '<div class="meta">Keine Feuerlöscher gefunden.</div>';
-  h += '<div style="position:sticky; bottom:0; background:inherit; padding-top:8px;"><button type="button" class="btn block" id="tbNkOk">Speichern &amp; neu berechnen</button></div></div>';
+  h += '<div style="position:sticky; bottom:0; background:inherit; padding-top:8px;"><button type="button" class="btn block" id="tbNkOk">Speichern &amp; neu berechnen</button></div>';
   openModal(h);
   document.getElementById('mClose').onclick = function(){ modalTagesberichtAnsicht(tb.id); };
   document.getElementById('tbNkOk').onclick = function(){
@@ -21449,7 +21453,7 @@ function tbObjektWaehlen(tb, fertig){
     var t = (state.tagesberichte || []).filter(function(x){ if(x.id === tb.id) return false; var ti = objektIdsVon(x) || [x.kundeId]; return ti.indexOf(e.id) > -1 && ((x.objektDaten && x.objektDaten[e.id]) || String(x.datum || '').substring(0, 10)) === e.datum; })[0];
     return t ? ' <span style="color:#b36b00;">(steht schon im Tagesbericht vom ' + fmtDate(t.datum) + ')</span>' : '';
   };
-  var h = '<div class="modal"><div class="modal-header"><h2>Objekt dazunehmen</h2><button class="close" id="mClose">&times;</button></div>';
+  var h = '<div class="modal-head"><h3>Objekt dazunehmen</h3><button class="close" id="mClose">&times;</button></div>';
   h += '<div class="meta" style="margin-bottom:8px;">Geprüfte Objekte rund um den ' + fmtDate(d0) + ' (±3 Wochen). Anhaken und „Aufnehmen“ tippen. Objekte von einem anderen Tag bekommen den Vermerk „geprüft am …“.</div>';
   h += '<input type="text" id="tbOwSuche" placeholder="Suchen (z. B. Laaberhof)" style="width:100%; margin-bottom:8px;">';
   if(!liste.length) h += '<div class="meta">Keine geprüften Objekte in diesem Zeitraum gefunden.</div>';
@@ -21457,7 +21461,7 @@ function tbObjektWaehlen(tb, fertig){
   h += '<div id="tbOwListe">' + liste.map(function(e, i){
     return '<label class="tbOwZeile" data-such="' + escapeHtml((kundeAnzeigeName(e.k) + ' ' + objektKurz(e.k) + ' ' + (e.k.adresse || '')).toLowerCase()) + '" style="display:flex; gap:10px; align-items:flex-start; padding:8px 4px; border-bottom:1px solid #eee; opacity:1; color:#222; cursor:pointer;"><input type="checkbox" class="tbOwCb" data-i="' + i + '" style="width:22px; height:22px; flex:0 0 auto;"><span style="color:#222;"><b>' + escapeHtml(objektKurz(e.k) || kundeAnzeigeName(e.k)) + '</b><br><span style="font-size:13px; color:#555;">' + escapeHtml(e.k.name || '') + ', geprüft am ' + fmtDate(e.datum) + (e.info ? '<br>' + escapeHtml(e.info) : ' &ndash; ' + e.anz + ' Gerät' + (e.anz === 1 ? '' : 'e')) + '</span>' + wo(e) + '</span></label>';
   }).join('') + '</div>';
-  h += '<div style="position:sticky; bottom:0; background:inherit; padding-top:8px;"><button type="button" class="btn block" id="tbOwOk">&#10133; Aufnehmen</button></div></div>';
+  h += '<div style="position:sticky; bottom:0; background:inherit; padding-top:8px;"><button type="button" class="btn block" id="tbOwOk">&#10133; Aufnehmen</button></div>';
   openModal(h);
   var zurueck = function(){ modalTagesberichtAnsicht(tb.id); };
   document.getElementById('mClose').onclick = zurueck;
