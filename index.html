@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-14 06:30';
-var APP_VERSION_TEXT = '14.12. 06:30';
+var APP_VERSION = '2026-12-14 06:40';
+var APP_VERSION_TEXT = '14.12. 06:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22436,6 +22436,7 @@ function modalTagesberichtAnsicht(tbId){
   html += '<button class="btn block secondary" id="tbNkPruefen" style="margin-top:10px;">&#128269; Geräte prüfen: Neukauf / Überprüfung</button>';
   html += '<button class="btn block secondary" id="tbObjWaehlen" style="margin-top:10px;">&#10133; Objekt dazunehmen (z. B. Laaberhof)</button>';
   html += '<button class="btn block secondary" id="tbNeuRechnen" style="margin-top:10px;">&#8635; Objekte &amp; Material neu berechnen</button>';
+  if(istVollsicht()) html += '<button type="button" class="btn block" id="tbAnsLoeschen" style="margin-top:18px; background:#b02a2a; border-color:#b02a2a; color:#fff;">&#128465; Tagesbericht löschen</button>';
   if(tb.lagerGebuchtAm) html += '<button class="btn block secondary" id="tbLagerBtn" style="margin-top:10px; color:#1e7b34; border-color:#1e7b34;">&#128230; Lager abgebucht &#10003; (' + fmtDate(tb.lagerGebuchtAm) + ') &ndash; prüfen</button>';
   else if(tbLagerZeilen(tb.material).length) html += '<button class="btn block" id="tbLagerBtn" style="margin-top:10px; background:#b36b00; border-color:#b36b00;">&#128230; Material vom Lager abbuchen</button>';
   html += '</div>';
@@ -22482,6 +22483,20 @@ function modalTagesberichtAnsicht(tbId){
     tbNeuRechnenJetzt(b.getAttribute('data-ids').split(',').map(function(id){ return { id: id, datum: dd }; }));
   }; });
   document.getElementById('tbNkPruefen').onclick = function(){ tbNeukaufFenster(tb, function(){ tbNeuRechnenJetzt(); }); };
+  var tbLb = document.getElementById('tbAnsLoeschen');
+  if(tbLb) tbLb.onclick = function(){
+    var kz = kundeById(tb.kundeId);
+    var lagerTxt = (function(){ try{ return tbLagerKurz(tb) ? ' Das abgebuchte Material kommt wieder ins Lager zurück.' : ''; }catch(e){ return ''; } })();
+    customConfirm('Tagesbericht vom ' + fmtDate(tb.datum) + (kz ? ' (' + kundeAnzeigeName(kz) + ')' : '') + ' wirklich löschen? Das kann man nicht rückgängig machen.' + lagerTxt, function(){
+      try{ tbLagerZurueck(tb, function(){}); }catch(eLz){}
+      var tid = tb.id;
+      dbDelete('tagesberichte', tid, function(){});
+      state.tagesberichte = (state.tagesberichte || []).filter(function(x){ return x.id !== tid; });
+      closeModal();
+      toast('Tagesbericht gelöscht');
+      render();
+    });
+  };
   document.getElementById('tbObjWaehlen').onclick = function(){ tbObjektWaehlen(tb, function(liste){ tbNeuRechnenJetzt(liste); }); };
   document.querySelectorAll('.tbNeuAnderTag').forEach(function(b){ b.onclick = function(){
     var idsN = b.getAttribute('data-ids').split(',');
