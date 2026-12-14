@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-14 09:40';
-var APP_VERSION_TEXT = '14.12. 09:40';
+var APP_VERSION = '2026-12-14 12:30';
+var APP_VERSION_TEXT = '14.12. 12:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -18575,11 +18575,26 @@ function renderKalender(){
       var kt = t.kundeId ? kundeById(t.kundeId) : null;
       var pers = (t.personen || []).indexOf('alle') >= 0 ? 'Alle Mitarbeiter' : (t.personen || []).map(zustaendigKurz).join(', ');
       var tf = kalFarbe(kalEintragFarben(e)[0]);
-      html += '<div class="card"' + (voll ? ' data-kaltermin="' + t.id + '" style="cursor:pointer; border-left:6px solid ' + tf + ';"' : ' style="border-left:6px solid ' + tf + ';"') + '>';
-      html += '<div class="row"><h3' + (t.erledigt ? ' style="text-decoration:line-through;"' : '') + '>' + escapeHtml(t.titel || 'Termin') + '</h3>' + (t.erledigt ? '<span class="badge ok">&#10003; Erledigt</span>' : (t.zeit ? '<span class="badge blau">' + escapeHtml(t.zeit) + ' Uhr</span>' : '')) + '</div>';
-      if(kt) html += '<div class="meta">' + escapeHtml(kt.name) + '</div>';
+      var tRand = (t.dringend && !t.erledigt) ? 'border:2px solid #c23f12; border-left:6px solid #c23f12;' : 'border-left:6px solid ' + tf + ';';
+      html += '<div class="card"' + (voll ? ' data-kaltermin="' + t.id + '" style="cursor:pointer; ' + tRand + (t.erledigt ? ' opacity:.6;' : '') + '"' : ' style="' + tRand + (t.erledigt ? ' opacity:.6;' : '') + '"') + '>';
+      if(t.dringend && !t.erledigt) html += '<div style="color:#c23f12; font-weight:800; font-size:12px; margin-bottom:2px;">&#9888; DRINGEND</div>';
+      html += '<div class="row"><h3' + (t.erledigt ? ' style="text-decoration:line-through;"' : '') + '>' + escapeHtml(t.titel || 'Termin') + '</h3>' + (t.erledigt ? '<span class="badge ok">&#10003; Erledigt</span>' : (t.zeit ? '<span class="badge blau">' + escapeHtml(t.zeit) + ' Uhr' + (t.dauer ? ' &middot; ' + escapeHtml(t.dauer) : '') + '</span>' : (t.dauer ? '<span class="badge blau">' + escapeHtml(t.dauer) + '</span>' : ''))) + '</div>';
+      if(kt || t.geraeteCa) html += '<div class="meta" style="color:var(--ink); font-weight:600;">' + (kt ? escapeHtml(kundeAnzeigeName(kt)) + (kt.objekt ? ' &middot; ' + escapeHtml(objektKurz(kt)) : '') : '') + (t.geraeteCa ? (kt ? ' &middot; ' : '') + 'ca. ' + t.geraeteCa + ' Geräte' : '') + '</div>';
+      var tAdr = t.adresse || (kt ? routeAdresse(kt) : '');
+      var tTel = String(t.telefon || (kt && kt.telefon) || '').replace(/[^\d+]/g, '');
+      if(tAdr) html += '<div class="meta">&#128205; ' + escapeHtml(tAdr) + '</div>';
+      if(t.ansprech || t.ansprechTel) html += '<div class="meta">&#128100; vor Ort: ' + escapeHtml(t.ansprech || '') + (t.ansprechTel ? ' <a href="tel:' + escapeHtml(String(t.ansprechTel).replace(/[^\d+]/g, '')) + '" onclick="event.stopPropagation();">' + escapeHtml(t.ansprechTel) + '</a>' : '') + '</div>';
       html += '<div class="meta" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' + kalEintragFarben(e).map(function(n){ return kalPunkt(kalFarbe(n), true) + '<span>' + (n === 'alle' ? 'Alle Mitarbeiter' : escapeHtml(zustaendigKurz(n))) + '</span>'; }).join(' ') + '</div>';
       if(t.notiz) html += terminNotizHtml(t);
+      if(!t.erledigt && (tTel || tAdr || kt)){
+        var kb = 'flex:1; text-align:center; text-decoration:none; border-radius:10px; padding:8px 4px; font-weight:700; font-size:13px;';
+        html += '<div style="display:flex; gap:6px; margin-top:10px;">';
+        if(tTel) html += '<a href="tel:' + escapeHtml(tTel) + '" onclick="event.stopPropagation();" style="' + kb + ' background:#e6f4ea; color:#1e6b34;">&#128222; Anrufen</a>';
+        if(tAdr) html += '<a href="' + routeNaviLink(tAdr) + '" target="_blank" onclick="event.stopPropagation();" style="' + kb + ' background:#e3effc; color:#1d5fa8;">&#129517; Navi</a>';
+        if(kt) html += '<a href="#" onclick="event.stopPropagation(); event.preventDefault(); kalTerminPruefung(\'' + t.id + '\');" style="' + kb + ' background:#fff4e5; color:#8a5a00;">&#128203; Prüfung</a>';
+        html += '</div>';
+      }
+      if(voll) html += '<label onclick="event.stopPropagation();" style="display:flex; align-items:center; gap:8px; margin-top:10px; font-size:14px; color:#6b5a3a;"><input type="checkbox" onclick="event.stopPropagation();" onchange="kalTerminErledigt(\'' + t.id + '\', this.checked);" style="width:22px; height:22px; margin:0;"' + (t.erledigt ? ' checked' : '') + '> Erledigt</label>';
       html += '</div>';
     } else if(e.art === 'abwesenheit'){
       var abwName = ZEIT_TYPEN[e.a.typ] || 'Abwesend';
@@ -18916,6 +18931,16 @@ document.addEventListener('click', function(ev){
   });
   dbPut('termine', t, function(){});
 }, true);
+var TERMIN_ARTEN = ['Löscher-Überprüfung', 'Reparatur', 'Neukauf', 'Füllung', 'Begehung', 'Notbeleuchtung', 'RWA', 'Brandschutztüren', 'Schulung'];
+function kalTerminErledigt(id, an){
+  var t = dashTerminFinden(id); if(!t) return;
+  t.erledigt = !!an; t.erledigtAm = an ? new Date().toISOString() : null;
+  dbPut('termine', t, function(){}); render();
+}
+function kalTerminPruefung(id){
+  var t = dashTerminFinden(id); if(!t || !t.kundeId){ toast('Kein Kunde beim Termin'); return; }
+  state.activeKundeId = t.kundeId; state.tab = 'kundeDetail'; render();
+}
 function modalKalenderTermin(terminId, datumVorgabe){
   var t = terminId ? (state.termine || []).filter(function(x){ return x.id === terminId; })[0] : null;
   var emp = t ? (t.personen || []) : [];
@@ -18923,9 +18948,19 @@ function modalKalenderTermin(terminId, datumVorgabe){
   var zeilenStil = 'display:flex; align-items:center; gap:10px; padding:6px 0; font-weight:400;';
   var html = '';
   html += '<div class="modal-head"><h3>' + (t ? 'Termin bearbeiten' : 'Neuer Termin') + '</h3><button class="close" id="mClose">&times;</button></div>';
-  html += '<label>Titel</label><input id="ktTitel" type="text" placeholder="z.B. Begehung, Besprechung" value="' + escapeHtml(t ? (t.titel || '') : '') + '">';
-  html += '<label>Datum</label><input id="ktDatum" type="date" value="' + escapeHtml(t ? String(t.datum).substring(0, 10) : (datumVorgabe || kalHeuteKey())) + '">';
-  html += '<label>Uhrzeit (optional)</label><input id="ktZeit" type="time" value="' + escapeHtml(t ? (t.zeit || '') : '') + '">';
+  var ktArtenAn = t ? (t.arten || []) : [];
+  var chipSt = function(an){ return 'display:inline-block; margin:0 6px 6px 0; padding:7px 12px; border-radius:18px; font-size:14px; cursor:pointer; user-select:none; ' + (an ? 'background:#1d5fa8; color:#fff; border:1px solid #1d5fa8;' : 'background:#fff; color:#3a2f28; border:1px solid #d8cfc4;'); };
+  html += '<label>Was ist zu tun? (antippen)</label><div id="ktArten">';
+  TERMIN_ARTEN.forEach(function(a){ var an = ktArtenAn.indexOf(a) > -1; html += '<span class="ktArt" data-art="' + escapeHtml(a) + '" data-an="' + (an ? '1' : '0') + '" style="' + chipSt(an) + '">' + escapeHtml(a) + '</span>'; });
+  html += '</div>';
+  html += '<div style="display:flex; gap:8px;"><div style="flex:1;"><label>ca. Geräte</label><input id="ktGeraete" type="number" inputmode="numeric" min="0" placeholder="z.B. 6" value="' + escapeHtml(t && t.geraeteCa ? String(t.geraeteCa) : '') + '"></div>';
+  html += '<div style="flex:1;"><label>Dauer</label><select id="ktDauer">' + ['', '30 Min.', '1 Std.', '2 Std.', '3 Std.', 'halber Tag', 'ganzer Tag'].map(function(d){ return '<option value="' + d + '"' + (t && t.dauer === d ? ' selected' : '') + '>' + (d || '–') + '</option>'; }).join('') + '</select></div></div>';
+  html += '<label>Titel</label><input id="ktTitel" type="text" placeholder="wird aus den Knöpfen ausgefüllt" value="' + escapeHtml(t ? (t.titel || '') : '') + '">';
+  html += '<div style="display:flex; gap:8px;"><div style="flex:1;"><label>Datum</label><input id="ktDatum" type="date" value="' + escapeHtml(t ? String(t.datum).substring(0, 10) : (datumVorgabe || kalHeuteKey())) + '"></div>';
+  html += '<div style="flex:1;"><label>Uhrzeit</label><input id="ktZeit" type="time" value="' + escapeHtml(t ? (t.zeit || '') : '') + '"></div></div>';
+  html += '<label style="display:flex; align-items:center; gap:10px; margin:10px 0 4px; color:#c23f12; font-weight:700;"><input type="checkbox" id="ktDringend" style="' + cbStil + '"' + (t && t.dringend ? ' checked' : '') + '> Dringend</label>';
+  html += '<label>Telefon</label><input id="ktTel" type="tel" placeholder="z.B. 0664 123 45 67" value="' + escapeHtml(t ? (t.telefon || '') : '') + '">';
+  html += '<div id="ktTelTreffer" style="display:none; margin-top:4px; padding:8px 10px; border-radius:10px; background:#e6f4ea; color:#1e6b34; font-size:14px;"></div>';
   var ktKundeName = '';
   if(t && t.kundeId){ var ktk = kundeById(t.kundeId); if(ktk) ktKundeName = ktk.name || ''; }
   var ktKundeIdVor = (t && t.kundeId) ? t.kundeId : '';
@@ -18933,7 +18968,10 @@ function modalKalenderTermin(terminId, datumVorgabe){
   html += '<input type="hidden" id="ktKundeId" value="' + escapeHtml(ktKundeIdVor) + '">';
   html += '<input id="ktKunde" type="text" autocomplete="off" placeholder="Name oder Kundennummer" value="' + escapeHtml(ktKundeName) + '">';
   html += '<div id="ktKundeTreffer" style="display:none; border:1px solid #e0d5c3; border-radius:10px; margin-top:4px; max-height:240px; overflow-y:auto; background:#fff;"></div>';
-  html += '<div class="meta" style="margin-top:4px;">Tippe Name oder Kundennummer und wähle den Kunden aus der Liste. Ein noch nicht vorhandener Kunde wird beim Speichern neu angelegt.</div>';
+  html += '<div class="meta" style="margin-top:4px;">Neuer Kunde? Einfach Namen eintippen &ndash; wird beim Speichern mit Telefon und Adresse angelegt.</div>';
+  html += '<label>Adresse (Einsatzort)</label><input id="ktAdresse" type="text" placeholder="Straße Nr., PLZ Ort" value="' + escapeHtml(t ? (t.adresse || '') : '') + '">';
+  html += '<div style="display:flex; gap:8px;"><div style="flex:1;"><label>Ansprechpartner vor Ort</label><input id="ktAnsprech" type="text" placeholder="z.B. Hausmeister" value="' + escapeHtml(t ? (t.ansprech || '') : '') + '"></div>';
+  html += '<div style="flex:1;"><label>Telefon vor Ort</label><input id="ktAnsprechTel" type="tel" placeholder="optional" value="' + escapeHtml(t ? (t.ansprechTel || '') : '') + '"></div></div>';
   html += '<label>Notiz / Punkte (optional)</label><textarea id="ktNotiz" rows="5" placeholder="Jeden Punkt in eine eigene Zeile, z.B.&#10;Begehung&#10;Schl\u00f6sser&#10;Notbeleuchtung" style="width:100%; min-height:110px; font-size:16px; line-height:1.4;">' + escapeHtml(t ? (t.notiz || '') : '') + '</textarea>';
   html += '<div class="meta" style="margin-top:2px;">Jede Zeile wird ein Punkt zum Abhaken.</div>';
   html += '<label>Für wen? (mehrere möglich)</label><div style="margin-bottom:10px;">';
@@ -18998,6 +19036,35 @@ function modalKalenderTermin(terminId, datumVorgabe){
     inp.oninput = function(){ if(hid) hid.value = ''; if(ktTmr) clearTimeout(ktTmr); var v = inp.value; ktTmr = setTimeout(function(){ zeige(v); }, 130); };
     inp.onfocus = function(){ if(inp.value) zeige(inp.value); };
   })();
+  // Schnellknoepfe -> Titel
+  var ktTitelAuto = !t || !t.titel || (t.arten && t.titel === t.arten.join(' + '));
+  document.getElementById('ktTitel').oninput = function(){ ktTitelAuto = false; };
+  document.querySelectorAll('.ktArt').forEach(function(c){ c.onclick = function(){
+    var an = c.getAttribute('data-an') !== '1';
+    c.setAttribute('data-an', an ? '1' : '0'); c.setAttribute('style', chipSt(an));
+    if(ktTitelAuto){ var l = []; document.querySelectorAll('.ktArt').forEach(function(x){ if(x.getAttribute('data-an') === '1') l.push(x.getAttribute('data-art')); }); document.getElementById('ktTitel').value = l.join(' + '); }
+  }; });
+  var ktFuelle = function(k){
+    if(!k) return;
+    var a = document.getElementById('ktAdresse'), tl = document.getElementById('ktTel');
+    if(a && !a.value.trim()) a.value = routeAdresse(k);
+    if(tl && !tl.value.trim() && k.telefon) tl.value = k.telefon;
+  };
+  (function(){
+    var inp = document.getElementById('ktKunde');
+    document.getElementById('ktKundeTreffer').addEventListener('click', function(){ setTimeout(function(){ var hid = document.getElementById('ktKundeId'); if(hid && hid.value) ktFuelle(kundeById(hid.value)); }, 0); });
+    var tel = document.getElementById('ktTel'), box = document.getElementById('ktTelTreffer');
+    var nur = function(x){ return String(x || '').replace(/\D/g, '').replace(/^0043/, '0').replace(/^43/, '0'); };
+    tel.oninput = function(){
+      var q = nur(tel.value);
+      if(q.length < 6){ box.style.display = 'none'; return; }
+      var tr = state.kunden.filter(function(k){ return !k.geloescht && [k.telefon, k.telefon2, k.mobil, k.handy].some(function(n){ var nn = nur(n); return nn && nn.length >= 6 && (nn.indexOf(q) > -1 || q.indexOf(nn) > -1); }); }).slice(0, 3);
+      if(!tr.length){ box.style.display = 'block'; box.style.background = '#fff4e5'; box.style.color = '#8a5a00'; box.innerHTML = 'Unbekannte Nummer &ndash; neuer Kunde wird beim Speichern angelegt.'; return; }
+      box.style.display = 'block'; box.style.background = '#e6f4ea'; box.style.color = '#1e6b34';
+      box.innerHTML = tr.map(function(k){ return '<div style="display:flex; align-items:center; gap:8px; margin:2px 0;"><span style="flex:1;">&#9989; Bekannt: <b>' + escapeHtml(kundeAnzeigeName(k)) + '</b>' + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') + '</span><button type="button" class="btn small ktTelUeb" data-kid="' + k.id + '" style="white-space:nowrap;">Übernehmen</button></div>'; }).join('');
+      box.querySelectorAll('.ktTelUeb').forEach(function(b){ b.onclick = function(){ var k = kundeById(b.getAttribute('data-kid')); if(!k) return; inp.value = kundeAnzeigeName(k); document.getElementById('ktKundeId').value = k.id; ktFuelle(k); box.style.display = 'none'; }; });
+    };
+  })();
   var wdhSel = document.getElementById('ktWdh');
   if(wdhSel) wdhSel.onchange = function(){ document.getElementById('ktBisBox').style.display = wdhSel.value ? '' : 'none'; };
   document.querySelectorAll('[data-ktwer]').forEach(function(c){
@@ -19011,9 +19078,10 @@ function modalKalenderTermin(terminId, datumVorgabe){
     };
   });
   document.getElementById('ktSpeichern').onclick = function(){
-    var titel = document.getElementById('ktTitel').value.trim();
+    var ktArtenL = []; document.querySelectorAll('.ktArt').forEach(function(x){ if(x.getAttribute('data-an') === '1') ktArtenL.push(x.getAttribute('data-art')); });
+    var titel = document.getElementById('ktTitel').value.trim() || ktArtenL.join(' + ');
     var datum = document.getElementById('ktDatum').value;
-    if(!titel){ toast('Bitte Titel eingeben'); return; }
+    if(!titel){ toast('Bitte antippen, was zu tun ist, oder einen Titel eingeben'); return; }
     if(!datum){ toast('Bitte Datum wählen'); return; }
     var gew = [];
     document.querySelectorAll('[data-ktwer]').forEach(function(c){ if(c.checked) gew.push(c.getAttribute('data-ktwer')); });
@@ -19023,6 +19091,14 @@ function modalKalenderTermin(terminId, datumVorgabe){
     obj.titel = titel; obj.datum = datum; obj.zeit = document.getElementById('ktZeit').value || '';
     obj.notiz = document.getElementById('ktNotiz').value.trim();
     obj.personen = gew;
+    obj.arten = ktArtenL;
+    obj.geraeteCa = parseInt(document.getElementById('ktGeraete').value, 10) || 0;
+    obj.dauer = document.getElementById('ktDauer').value || '';
+    obj.dringend = document.getElementById('ktDringend').checked;
+    obj.telefon = document.getElementById('ktTel').value.trim();
+    obj.adresse = document.getElementById('ktAdresse').value.trim();
+    obj.ansprech = document.getElementById('ktAnsprech').value.trim();
+    obj.ansprechTel = document.getElementById('ktAnsprechTel').value.trim();
     var kName = document.getElementById('ktKunde').value.trim();
     var kIdSel = (document.getElementById('ktKundeId') || {}).value || '';
     var kTreffer = kIdSel ? (function(){ var x = kundeById(kIdSel); return (x && !x.geloescht) ? x : undefined; })() : null;
@@ -19035,11 +19111,13 @@ function modalKalenderTermin(terminId, datumVorgabe){
     }
     var neuerKunde = null;
     if(kName && !kTreffer){
-      neuerKunde = { id: uid(), name: kName, vorname: '', nachname: '', kundennummer: '', objekt: '', objektAdresse: '', strasse: '', plz: '', ort: '', adresse: '', telefon: '', email: '' };
+      var adrT = obj.adresse || '', mA = adrT.match(/^(.*?),\s*(\d{4})\s+(.+)$/);
+      neuerKunde = { id: uid(), name: kName, vorname: '', nachname: '', kundennummer: '', objekt: '', objektAdresse: '', strasse: mA ? mA[1].trim() : '', plz: mA ? mA[2] : '', ort: mA ? mA[3].trim() : '', adresse: mA ? '' : adrT, telefon: obj.telefon || '', email: '' };
       stateDazu('kunden', neuerKunde);
       kTreffer = neuerKunde;
     }
     obj.kundeId = kTreffer ? kTreffer.id : '';
+    if(kTreffer && !neuerKunde && obj.telefon && !kTreffer.telefon){ kTreffer.telefon = obj.telefon; dbPut('kunden', kTreffer, function(){}); }
     // Hat der Kunde schon einen offenen Termin? Dann im Fenster warnen, bevor ein zweiter entsteht
     if(!t && obj.kundeId && !window.__ktDoppeltOk){
       var heuteK = kalHeuteKey();
@@ -19072,7 +19150,7 @@ function modalKalenderTermin(terminId, datumVorgabe){
       obj.serieId = uid(); obj.serieArt = wdhArt;
       var daten = kalSerieDaten(datum, wdhArt, bis);
       daten.forEach(function(d){
-        var kopie = { id: uid(), erstelltAm: obj.erstelltAm, erstelltVon: obj.erstelltVon, titel: obj.titel, datum: d, zeit: obj.zeit, notiz: obj.notiz, personen: obj.personen.slice(), kundeId: obj.kundeId, serieId: obj.serieId, serieArt: wdhArt };
+        var kopie = { id: uid(), erstelltAm: obj.erstelltAm, erstelltVon: obj.erstelltVon, titel: obj.titel, datum: d, zeit: obj.zeit, notiz: obj.notiz, personen: obj.personen.slice(), kundeId: obj.kundeId, serieId: obj.serieId, serieArt: wdhArt, arten: obj.arten, geraeteCa: obj.geraeteCa, dauer: obj.dauer, telefon: obj.telefon, adresse: obj.adresse, ansprech: obj.ansprech, ansprechTel: obj.ansprechTel };
         serie.push(kopie);
         stateDazu('termine', kopie);
       });
