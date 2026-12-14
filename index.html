@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-14 07:00';
-var APP_VERSION_TEXT = '14.12. 07:00';
+var APP_VERSION = '2026-12-14 07:50';
+var APP_VERSION_TEXT = '14.12. 07:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16821,9 +16821,28 @@ function aufgFuerMich(a){
   if(kannAufgabenVergeben()) return true;
   return aufgGiltFuer(a, state.mitarbeiterName, true);
 }
+// Doppelte Aufgaben erkennen: gleiche Rechnung (gleicher Bericht) oder gleicher Text fuer dieselbe Person im selben Monat
+function aufgDoppelte(){
+  var gr = {}, doppelt = {};
+  (state.aufgaben || []).forEach(function(a){
+    if(!a || !a.id) return;
+    var bez = a.tagesberichtId || a.sammelberichtId;
+    var key = (a.art === 'rechnung' && bez) ? 'r|' + bez : 't|' + String(a.text || '').trim().toLowerCase() + '|' + (a.mitarbeiterListe || [a.mitarbeiter]).join(',') + '|' + (a.monat || '');
+    (gr[key] = gr[key] || []).push(a);
+  });
+  Object.keys(gr).forEach(function(k){
+    var l = gr[k]; if(l.length < 2) return;
+    // behalten: zuerst eine erledigte, sonst die aelteste
+    l.sort(function(a, b){ return (b.erledigt ? 1 : 0) - (a.erledigt ? 1 : 0) || String(a.erstelltAm || '').localeCompare(String(b.erstelltAm || '')); });
+    l.slice(1).forEach(function(a){ if(!a.erledigt) doppelt[a.id] = l[0].id; });
+  });
+  return doppelt;
+}
 function aufgabenOffenFuerMich(){
   var aktuell = aufgMonatKey(new Date());
+  var dpl = aufgDoppelte();
   return (state.aufgaben || []).filter(function(a){
+    if(dpl[a.id]) return false;
     if(a.erledigt || !a.monat || a.monat > aktuell) return false;
     if(state.rolle === 'chef') return aufgGiltFuer(a, CHEF_NAME, false);
     return aufgGiltFuer(a, state.mitarbeiterName, true);
@@ -16876,8 +16895,11 @@ function renderAufgaben(){
   if(!state.aufgMonat) state.aufgMonat = aktuell;
   var mon = state.aufgMonat;
   var aufgIdGesehen = {};
-  var alle = (state.aufgaben || []).filter(function(a){ if(!a || aufgIdGesehen[a.id]) return false; aufgIdGesehen[a.id] = 1; return true; }).filter(aufgFuerMich);
+  var aufgDpl = aufgDoppelte();
+  var aufgDplIds = Object.keys(aufgDpl);
+  var alle = (state.aufgaben || []).filter(function(a){ if(!a || aufgIdGesehen[a.id] || aufgDpl[a.id]) return false; aufgIdGesehen[a.id] = 1; return true; }).filter(aufgFuerMich);
   var html = '';
+  if(aufgDplIds.length && istChef) html += '<div class="card" style="border-left:5px solid #b02a2a; background:#fdecea;"><b style="color:#b02a2a;">&#9888; ' + aufgDplIds.length + ' doppelte Aufgabe' + (aufgDplIds.length === 1 ? '' : 'n') + ' gefunden</b><div class="meta">Werden schon nicht mehr angezeigt. Mit dem Knopf endgültig löschen.</div><button type="button" class="btn block" id="aufgDplLoeschen" style="margin-top:8px; background:#b02a2a; border-color:#b02a2a; color:#fff;">&#128465; Doppelte löschen</button></div>';
   html += '<input type="file" id="aufgFile" accept="image/*,application/pdf" style="display:none;">';
   html += '<div class="section-title">Aufgaben</div>';
   html += '<div class="row" style="align-items:center; margin-bottom:12px;"><button class="btn small secondary" id="aufgZurueck">&lsaquo;</button><b>' + aufgMonatText(mon) + '</b><button class="btn small secondary" id="aufgVor">&rsaquo;</button></div>';
@@ -17045,6 +17067,16 @@ function bindAufgaben(){
       modalTagesberichtAnsicht(id);
     };
   });
+  var dplB = document.getElementById('aufgDplLoeschen');
+  if(dplB) dplB.onclick = function(){
+    var ids = Object.keys(aufgDoppelte());
+    customConfirm(ids.length + ' doppelte Aufgabe' + (ids.length === 1 ? '' : 'n') + ' löschen? Von jeder bleibt eine erhalten.', function(){
+      ids.forEach(function(id){ dbDelete('aufgaben', id, function(){}); });
+      state.aufgaben = (state.aufgaben || []).filter(function(a){ return ids.indexOf(a.id) < 0; });
+      toast(ids.length + ' doppelte gelöscht');
+      render();
+    });
+  };
   var z = document.getElementById('aufgZurueck');
   if(z) z.onclick = function(){ state.aufgMonat = aufgMonatVerschieben(state.aufgMonat, -1); render(); };
   var v = document.getElementById('aufgVor');
@@ -22087,6 +22119,11 @@ function modalAnSekretariat(art, obj, k, zurueck){
     document.querySelectorAll('[data-tbsek]').forEach(function(c){ if(c.checked) gew.push(c.getAttribute('data-tbsek')); });
     if(!gew.length){ toast('Bitte jemanden ankreuzen'); return; }
     if(sekBtn.disabled) return;
+    var schonDa = (state.aufgaben || []).filter(function(x){ return x.art === 'rechnung' && !x.erledigt && (art === 'sb' ? x.sammelberichtId === obj.id : x.tagesberichtId === obj.id); })[0];
+    if(schonDa && !sekBtn.__trotzdem){
+      customConfirm('Für diesen Bericht gibt es schon eine offene Rechnungs-Aufgabe (an ' + escapeHtml((schonDa.mitarbeiterListe || [schonDa.mitarbeiter]).join(', ')) + '). Trotzdem noch einmal senden?', function(){ sekBtn.__trotzdem = true; sekBtn.onclick(); });
+      return;
+    }
     sekBtn.disabled = true; sekBtn.textContent = 'Wird gesendet …';
     var sekFertig = false;
     var sekWeiter = function(){ if(sekFertig) return; sekFertig = true; toast('Aufgabe an ' + gew.join(', ') + ' gesendet'); try{ zurueckFn(); }catch(eZ){ closeModal(); render(); } };
