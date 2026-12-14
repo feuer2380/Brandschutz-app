@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-14 06:40';
-var APP_VERSION_TEXT = '14.12. 06:40';
+var APP_VERSION = '2026-12-14 07:00';
+var APP_VERSION_TEXT = '14.12. 07:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3111,12 +3111,18 @@ function renderDashboard(){
   if(istVollsicht()){
     try{
       var grenzeRe = new Date(Date.now() - 45 * 86400000).toISOString().substring(0, 10);
-      var reOffen = 0;
+      // je AUFTRAG (Kunde + Tag) zaehlen, nicht je Bericht; beim Sekretariat extra
+      var reAuftr = {};
       (state.tagesberichte || []).concat(state.sammelberichte || []).forEach(function(b){
         if(String(b.datum || '').substring(0, 10) < grenzeRe) return;
-        if(tbRechnungStatus(b).w !== 'erledigt') reOffen++;
+        var kB = kundeById(b.kundeId); if(!kB || kB.geloescht) return;
+        var key = tbAuftragKey(b), w = tbRechnungStatus(b).w;
+        var alt = reAuftr[key];
+        if(!alt || w === 'erledigt' || (w === 'sekretariat' && alt === 'offen')) reAuftr[key] = (alt === 'erledigt') ? 'erledigt' : w;
       });
-      dashReOffen = reOffen;
+      var reOffen = 0, reSek = 0;
+      Object.keys(reAuftr).forEach(function(k){ if(reAuftr[k] === 'offen') reOffen++; else if(reAuftr[k] === 'sekretariat') reSek++; });
+      dashReOffen = reOffen; window.__dashReSek = reSek;
       if(false) html += '<button type="button" id="dashRechnungOffen" style="width:100%; text-align:left; background:#fff8e1; color:#8a5a00; border:1px solid #f0c987; border-radius:10px; padding:9px 12px; margin-bottom:8px; font-weight:700; font-size:14px; cursor:pointer;">&#128176; ' + reOffen + ' Bericht' + (reOffen === 1 ? '' : 'e') + ' noch nicht verrechnet &rsaquo;</button>';
     }catch(eRe){}
   }
@@ -3658,7 +3664,7 @@ function renderDashboard(){
   leiste += '</div>';
   // Hinweis-Balken
   var balken = function(id, farbe, bg, sym, txt){ return '<button type="button" id="' + id + '" style="width:100%; display:flex; align-items:center; gap:10px; text-align:left; ' + GLAS + ' background-color:' + bg + '; border:1px solid ' + farbe + '; border-radius:14px; padding:12px 14px; margin:0 0 10px; color:' + farbe + '; font-size:15px; font-weight:700; cursor:pointer;"><span style="font-size:18px;">' + sym + '</span><span style="flex:1; min-width:0;">' + txt + '</span><span style="font-size:20px; opacity:.8;">&rsaquo;</span></button>'; };
-  if(dashReOffen) leiste += balken('dashRechnungOffen', '#f2c94c', 'rgba(70,56,12,.86)', '&#128176;', dashReOffen + ' Bericht' + (dashReOffen === 1 ? '' : 'e') + ' noch nicht verrechnet');
+  if(dashReOffen || window.__dashReSek) leiste += balken('dashRechnungOffen', '#f2c94c', 'rgba(70,56,12,.86)', '&#128176;', (dashReOffen ? dashReOffen + ' Auftr' + (dashReOffen === 1 ? 'ag' : 'äge') + ' noch nicht verrechnet' : 'Alles verrechnet') + (window.__dashReSek ? '<div style="font-size:12px; font-weight:500; color:#e9d48a;">' + window.__dashReSek + ' beim Sekretariat &middot; letzte 45 Tage</div>' : '<div style="font-size:12px; font-weight:500; color:#e9d48a;">letzte 45 Tage</div>'));
   if(offeneAuf > 0) leiste += balken('aufgabenBannerBtn', '#8fc3ff', 'rgba(14,38,72,.88)', '&#9745;&#65039;', '<span style="color:#fff;">' + offeneAuf + ' offene Aufgabe' + (offeneAuf === 1 ? '' : 'n') + ' &ndash; ansehen</span>' + (neueAuf ? ' <span style="background:#ffd54f; color:#1a1410; border-radius:10px; padding:1px 8px; font-size:12px; margin-left:4px;">' + neueAuf + ' NEU</span>' : ''));
   if(istVollsicht()){
     try{
@@ -22125,9 +22131,22 @@ function berRechnungKnoepfeBinden(art, obj, k){
   };
 }
 // ---------- Uebersicht aller Tagesberichte + Pruefberichte + Monats-Paket ----------
+// Auftrag = alle Berichte (Tages- und Pruefberichte) desselben Kunden (Name) am selben Tag
+function tbAuftragKey(b){
+  var k = kundeById(b.kundeId);
+  return String(k ? k.name : b.kundeId).trim().toLowerCase() + '|' + String(b.datum || '').substring(0, 10);
+}
+function tbAuftragVerrechnet(b){
+  var key = tbAuftragKey(b);
+  return (state.tagesberichte || []).concat(state.sammelberichte || []).some(function(x){
+    if(x === b || !x.rechnungErledigt) return false;
+    return tbAuftragKey(x) === key;
+  });
+}
 function tbRechnungStatus(tb){
   var a = tb.rechnungAufgabeId ? (state.aufgaben || []).filter(function(x){ return x.id === tb.rechnungAufgabeId; })[0] : null;
   if(tb.rechnungErledigt) return { t: 'Rechnung erledigt', f: '#1e7b34', bg: 'rgba(30,123,52,0.15)', w: 'erledigt' };
+  if(!(a && a.erledigt) && tbAuftragVerrechnet(tb)) return { t: 'Rechnung erledigt (über anderen Bericht vom selben Tag)', f: '#1e7b34', bg: 'rgba(30,123,52,0.15)', w: 'erledigt', mit: true };
   if(!a) return { t: 'Rechnung offen', f: '#b26a00', bg: 'rgba(230,150,0,0.15)', w: 'offen' };
   if(a.erledigt) return { t: 'Rechnung erledigt', f: '#1e7b34', bg: 'rgba(30,123,52,0.15)', w: 'erledigt' };
   return { t: 'beim Sekretariat', f: '#1565c0', bg: 'rgba(21,101,192,0.15)', w: 'sekretariat' };
@@ -25435,7 +25454,7 @@ function bindDynamic(){
   if(agBox) agBox.addEventListener('toggle', function(){ state.alleGeraeteBoxOffen = agBox.open; });
   document.querySelectorAll('.dashOrtBtn').forEach(function(b){ b.onclick = function(){ state.dashNachOrt = b.getAttribute('data-ort') === '1'; render(); }; });
   document.querySelectorAll('.dashPersonBtn').forEach(function(b){ b.onclick = function(){ state.dashPerson = b.getAttribute('data-person') || null; render(); }; });
-  if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ modalTagesberichtUebersicht(); };
+  if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ if(!window.__tbUeb) window.__tbUeb = { monat: 'alle', such: '', status: 'offen', art: 'alle' }; else { window.__tbUeb.status = 'offen'; window.__tbUeb.monat = 'alle'; } modalTagesberichtUebersicht(); };
   var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
   var dtaB = document.getElementById('dashTagesabschlussBtn'); if(dtaB) dtaB.onclick = function(){ dashKontrolleModal(1, '&#127769; Tagesabschluss'); };
   var mtk = document.getElementById('meinTagKunde');
