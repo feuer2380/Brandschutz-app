@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-14 12:30';
-var APP_VERSION_TEXT = '14.12. 12:30';
+var APP_VERSION = '2026-12-15 17:30';
+var APP_VERSION_TEXT = '15.12. 17:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -7123,6 +7123,48 @@ function zeigeAusgeschiedenScanDialog(g, gescannterCode){
   };
 }
 
+// Reihenfolge der Geraete einer Kategorie beim Kunden aendern: die vorhandenen Nummern werden in neuer Reihenfolge vergeben
+function geraeteKatListe(g){
+  var kat = (g.kategorie || 'Feuerlöscher').trim();
+  return (state.geraete || []).filter(function(x){ return x.kundeId === g.kundeId && !x.ausgeschieden && !x.geloescht && (x.kategorie || 'Feuerlöscher').trim() === kat; }).sort(geraeteSortierVergleich);
+}
+function geraeteNeuNummerieren(liste){
+  // Nummern-Vorrat: die bisherigen Nummern (fehlende = Position), aufsteigend
+  var nrs = liste.map(function(x, i){ return x.nr || geraeteNummerWert(x) || (i + 1); }).map(function(n){ return parseInt(n, 10) || 0; }).sort(function(a, b){ return a - b; });
+  for(var i = 1; i < nrs.length; i++){ if(nrs[i] <= nrs[i - 1]) nrs[i] = nrs[i - 1] + 1; }
+  return nrs;
+}
+function geraeteReihenfolgeSetzen(alt, neu){
+  var nrs = geraeteNeuNummerieren(alt);
+  var geaendert = 0;
+  neu.forEach(function(x, i){ if(x.nr !== nrs[i]){ x.nr = nrs[i]; x.aktualisiertAm = new Date().toISOString(); dbPut('geraete', x, function(){}); geaendert++; } });
+  return geaendert;
+}
+function geraetVerschieben(gid, richtung){
+  var g = geraetById(gid); if(!g) return;
+  var l = geraeteKatListe(g), i = l.indexOf(g), j = i + richtung;
+  if(i < 0 || j < 0 || j >= l.length){ toast(richtung < 0 ? 'Ist schon ganz oben' : 'Ist schon ganz unten'); return; }
+  var neu = l.slice(); neu[i] = l[j]; neu[j] = g;
+  geraeteReihenfolgeSetzen(l, neu);
+  render();
+  setTimeout(function(){ var el = document.querySelector('.device-item[data-gid="' + gid + '"]'); if(el) try{ el.scrollIntoView({ block: 'center' }); }catch(e){} }, 50);
+}
+function geraetAnStelle(gid){
+  var g = geraetById(gid); if(!g) return;
+  var l = geraeteKatListe(g);
+  var nrs = geraeteNeuNummerieren(l);
+  var ein = prompt('An welche Nummer soll „' + (g.typ || 'Gerät') + (g.standort ? ' – ' + g.standort : '') + '“?\n(' + nrs[0] + ' bis ' + nrs[nrs.length - 1] + ')', String(g.nr || ''));
+  if(ein === null) return;
+  var ziel = parseInt(ein, 10);
+  if(!ziel){ toast('Bitte eine Nummer eingeben'); return; }
+  var pos = 0; while(pos < nrs.length - 1 && nrs[pos] < ziel) pos++;
+  var neu = l.filter(function(x){ return x !== g; });
+  neu.splice(pos, 0, g);
+  geraeteReihenfolgeSetzen(l, neu);
+  toast('Verschoben auf Nr. ' + nrs[pos]);
+  render();
+  setTimeout(function(){ var el = document.querySelector('.device-item[data-gid="' + gid + '"]'); if(el) try{ el.scrollIntoView({ block: 'center' }); }catch(e){} }, 50);
+}
 function geraeteSortierVergleich(a, b){
   var an = a.nr, bn = b.nr;
   if(an && bn && an !== bn) return an - bn;
@@ -9159,6 +9201,9 @@ function renderKundeDetail(kundeId){
       html += '</div>';
     }
     if(nurFaellig) geraeteGefiltert = geraeteGefiltert.filter(istFaelligG);
+    var kdRfModus = state.kdReihenfolge === kundeId;
+    html += '<button type="button" class="btn small ' + (kdRfModus ? '' : 'secondary') + '" onclick="state.kdReihenfolge = (state.kdReihenfolge === \'' + kundeId + '\') ? null : \'' + kundeId + '\'; render();" style="margin:8px 0 4px;">' + (kdRfModus ? '&#10003; Fertig mit Verschieben' : '&#8597; Reihenfolge ändern') + '</button>';
+    if(kdRfModus) html += '<div class="meta" style="margin:2px 0 6px; color:#1d5fa8;">Mit &#9650; &#9660; ein Gerät nach oben oder unten schieben, oder mit &bdquo;An Stelle&ldquo; direkt an eine Nummer setzen. Die Nummern werden dabei neu vergeben.</div>';
     var geraeteNachNr = geraeteGefiltert.slice().sort(function(a,b){ return geraeteSortierVergleich(a, b); });
     var katReihenfolge1 = [];
     geraeteNachNr.forEach(function(g){
@@ -9199,6 +9244,10 @@ function renderKundeDetail(kundeId){
       var st = istFuellKategorie(katKey) ? statusFuerAbfuellAlter(g.abfuelldatum, g.leer) : statusForDate(g.naechstePruefung);
       var bj = (istInnenrevisionspflichtig(g) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null);
       html += '<div class="device-item" data-gid="' + g.id + '" style="flex-direction:column; align-items:stretch;">';
+      if(kdRfModus && !g.ausgeschieden){
+        var rfB = 'border:1px solid #1d5fa8; background:#e3effc; color:#1d5fa8; border-radius:10px; font-weight:800; cursor:pointer;';
+        html += '<div style="display:flex; gap:6px; margin-bottom:6px;" onclick="event.stopPropagation();"><button type="button" onclick="event.stopPropagation(); geraetVerschieben(\'' + g.id + '\', -1);" style="' + rfB + ' flex:1; padding:8px; font-size:16px;">&#9650; rauf</button><button type="button" onclick="event.stopPropagation(); geraetVerschieben(\'' + g.id + '\', 1);" style="' + rfB + ' flex:1; padding:8px; font-size:16px;">&#9660; runter</button><button type="button" onclick="event.stopPropagation(); geraetAnStelle(\'' + g.id + '\');" style="' + rfB + ' flex:1; padding:8px; font-size:14px;">An Stelle &hellip;</button></div>';
+      }
       html += '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">';
       var katBadgeZeigen = g.kategorie && g.kategorie !== 'Feuerlöscher' && state.kundeGeraeteKatFilter !== katKey;
       html += '<div style="flex:1 1 52%; min-width:0;"><strong>Nr. ' + katNr + ' &middot; ' + escapeHtml(g.typ) + '</strong>' + (bioJetzt(g) ? '' : bioHinweisHtml(g)) + (katBadgeZeigen ? ' <span class="badge blau" style="font-size:9px; padding:1px 6px;">' + escapeHtml(g.kategorie) + '</span>' : '') + '<br><span class="meta">' + escapeHtml(g.standort || '') + (g.baujahr ? ' &middot; ' + ((new Date().getFullYear() - g.baujahr) >= 20 ? '<b style="color:#c23f12;">Bj. ' + g.baujahr + ' (' + (new Date().getFullYear() - g.baujahr) + ' J.)</b>' : 'Bj. ' + g.baujahr) : '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + (g.notiz ? '<br>Notiz: ' + escapeHtml(g.notiz) : '') + '</span></div>';
