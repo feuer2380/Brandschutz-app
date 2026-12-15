@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-15 20:45';
-var APP_VERSION_TEXT = '15.12. 20:45';
+var APP_VERSION = '2026-12-15 21:30';
+var APP_VERSION_TEXT = '15.12. 21:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2456,7 +2456,8 @@ function kundeAufgabeKarteHtml(k, eintraege, statusFn){
   var zusammen = katReihe.map(function(kt){ return kats[kt] + '&times; ' + escapeHtml(kt); }).join(' &middot; ');
   if(k && k.objekt) zusammen += ' &middot; ' + escapeHtml(objektKurz(k));
   // Verschiedene Termine beim selben Kunden: jede Pruefung mit eigenem Datum auflisten (sonst geht z.B. die Begehung unter)
-  var tageVerschieden = liste.some(function(p){ return String(p.datum).substring(0, 10) !== String(erste.datum).substring(0, 10); });
+  var alleUeber = liste.every(function(p){ return daysUntil(p.datum) < 0; });
+  var tageVerschieden = !alleUeber && liste.some(function(p){ return String(p.datum).substring(0, 10) !== String(erste.datum).substring(0, 10); });
   var detailHtml = '';
   if(tageVerschieden){
     var proTag = {}, tagReihe = [];
@@ -2888,7 +2889,7 @@ function monatsVergleichZeile(){
   var h = '<div id="monatsVergleichBtn" style="cursor:pointer; background:rgba(255,255,255,.07); border-radius:10px; padding:8px 12px; margin:10px 0 0; color:#e6e8ec; font-size:12.5px; display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline;">';
   h += '<span>&#128200; <b style="font-size:15px;">' + MON_LANG[j.getMonth()] + ': ' + nJ + '</b> geprüft</span>';
   h += '<span style="opacity:.85;">' + MON_KURZ[vm.getMonth()] + ' ' + nVm + ' ' + pfeil(nJ, nVm) + '</span>';
-  h += '<span style="opacity:.85;">Vorjahr ' + (nVj ? nVj + ' ' + pfeil(nJ, nVj) : '<i>noch keine Daten</i>') + '</span>';
+  if(nVj >= 10) h += '<span style="opacity:.85;">Vorjahr ' + nVj + ' ' + pfeil(nJ, nVj) + '</span>';
   h += '<span style="margin-left:auto; opacity:.7;">&rsaquo;</span></div>';
   return h;
 }
@@ -3068,7 +3069,7 @@ function renderDashboard(){
   var termB = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) === heuteKeyB; }).length;
   html += '<div style="display:flex; align-items:center; gap:10px; margin:-2px 0 10px;"><div style="width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; flex-shrink:0;"><svg width="22" height="22" viewBox="0 0 24 24" fill="#cfd3da"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c0-4.6 3.8-7.5 8.5-7.5s8.5 2.9 8.5 7.5z"/></svg></div><div style="flex:1; color:#fff; font-size:17px; font-weight:700; text-shadow:0 1px 3px rgba(0,0,0,.8); min-width:0;">' + gruss + ', ' + escapeHtml(werB) + '<div style="font-size:12.5px; font-weight:500; color:#d6d9df;">Heute ' + heuteErlB + ' erledigt' + (termB ? ' &middot; ' + termB + ' Termin' + (termB === 1 ? '' : 'e') : '') + '</div></div><button id="logoutBtn" aria-label="Abmelden" title="Abmelden" style="flex-shrink:0; width:40px; height:40px; border-radius:10px; background:rgba(17,19,24,.8); border:1px solid rgba(255,255,255,.18); color:#e6e8ec; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg></button></div>';
   // 2) Suche direkt in der Uebersicht
-  html += '<div style="position:relative; margin-bottom:8px;"><input id="dashSuche" type="search" autocomplete="off" placeholder="&#128269; Kunde, Objekt oder Kundennummer suchen" style="margin:0;"><div id="dashSucheTreffer" style="position:absolute; left:0; right:0; top:100%; z-index:30;"></div></div>';
+  html += '<div style="position:sticky; top:0; z-index:25; margin:0 0 8px; padding:6px 0; background:rgba(20,15,12,.92); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);"><input id="dashSuche" type="search" autocomplete="off" placeholder="&#128269; Kunde, Objekt oder Kundennummer suchen" style="margin:0;"><div id="dashSucheTreffer" style="position:absolute; left:0; right:0; top:100%; z-index:30;"></div></div>';
   // 1) Naechster Termin (heute oder die naechsten 7 Tage) mit Anrufen + Navi
   try{
     var heuteKeyMT = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
@@ -3631,7 +3632,7 @@ function renderDashboard(){
   var rtSym = { heute: '&#10003;', ueber: '&#9888;', monat: '&#128197;', naechst: '&#128198;', termine: '&#128467;', maengel: '&#128295;' };
   var rt = function(id, titel, anz, farbe, sek, einheit){ reiter.push({ id: id, t: titel, n: anz, f: farbe, sek: sek, e: einheit || '' }); };
   // Fortschritt des Monats: diesen Monat erledigt vs. noch offen (inkl. ueberfaellig)
-  var monErl = state.pruefungen.filter(function(p){ if(!p.erledigt || !p.erledigtAm) return false; var d = new Date(p.erledigtAm); return d.getMonth() === jetzt.getMonth() && d.getFullYear() === jetzt.getFullYear() && pruefungFuerMich(p); }).length;
+  var monErl = state.pruefungen.filter(function(p){ if(!p.erledigt || !p.erledigtAm) return false; var d = new Date(p.erledigtAm); if(/aussch|ausgesch/i.test(String(p.ergebnis || ''))) return false; return d.getMonth() === jetzt.getMonth() && d.getFullYear() === jetzt.getFullYear() && pruefungFuerMich(p); }).length;
   var monOffen = diesenMonat.length + ueberfaelligPruefungen.length;
   var monProz = (monErl + monOffen) ? Math.round(monErl * 100 / (monErl + monOffen)) : 100;
   var mz = function(n, eins, mehr){ return n === 1 ? eins : mehr; };
@@ -3641,17 +3642,17 @@ function renderDashboard(){
   rt('naechst', monatNamen[naechsterMonatIndex] + ' ' + naechsterMonatJahr, bald.length, '#1d5fa8', ['naechst'], 'fällig');
   if(dashZ.termine) rt('termine', 'Termine', dashZ.termine, '#1565c0', ['termine'], 'in 7 Tagen');
   if(dashZ.maengel) rt('maengel', 'Mängel', dashZ.maengel, '#8a5a00', ['maengel'], 'offen');
-  if(dashZ.lager) rt('lager', 'Lager', dashZ.lager, '#c23f12', ['lager']);
+  if(dashZ.lager) rt('lager', 'Lager', dashZ.lager, '#c23f12', ['lager'], 'Artikel knapp');
   rt('innen', 'Innenrevision', '', '#555', ['innen']);
   rt('alles', 'Alles anzeigen', '', '#555', null);
   var aktR = state.dashReiter;
   if(!reiter.some(function(r){ return r.id === aktR; })) aktR = reiter[0].id;
   var aktObj = reiter.filter(function(r){ return r.id === aktR; })[0];
-  var haupt = ['heute', 'ueber', 'monat', 'naechst', 'termine', 'maengel'];
+  var haupt = ['heute', 'ueber', 'monat', 'naechst', 'termine', 'maengel', 'lager'];
   // ---- Dunkle Glas-Karten mit farbigem Rand (Hintergrundbild bleibt sichtbar) ----
   var GLAS = 'background:rgba(16,18,23,.84); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);';
-  var KF = { heute: '#43c46b', ueber: '#ff5a4f', monat: '#e6e8ec', naechst: '#e6e8ec', termine: '#5aa9ff', maengel: '#ff9f2e', lager: '#ff6fa8', innen: '#e6e8ec', alles: '#e6e8ec' };
-  var KR = { heute: '#2f8f4e', ueber: '#c93a32', maengel: '#c9771f' };
+  var KF = { heute: '#43c46b', ueber: '#ff5a4f', monat: '#e6e8ec', naechst: '#e6e8ec', termine: '#5aa9ff', maengel: '#ff9f2e', lager: '#ff5a4f', innen: '#e6e8ec', alles: '#e6e8ec' };
+  var KR = { heute: '#2f8f4e', ueber: '#c93a32', maengel: '#c9771f', lager: '#c93a32' };
   var KS = { heute: '&#9989;', ueber: '&#9888;&#65039;', monat: '&#128197;', naechst: '&#128198;', termine: '&#128467;&#65039;', maengel: '&#9888;&#65039;', lager: '&#128230;' };
   var leiste = '';
   // Kennzahlen-Karte
@@ -3675,12 +3676,15 @@ function renderDashboard(){
   }
   // Kacheln 3 pro Reihe
   leiste += '<div class="dashReiter" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; margin:0 0 10px;">';
+  var kachelIds = reiter.filter(function(r){ return haupt.indexOf(r.id) > -1; }).map(function(r){ return r.id; });
+  var kachelRest = kachelIds.length % 3, kachelLetzte = kachelIds[kachelIds.length - 1];
   reiter.forEach(function(r){
     if(haupt.indexOf(r.id) < 0) return;
     var f = KF[r.id] || '#e6e8ec', rand = KR[r.id], an = r.id === aktR;
+    var spanK = (r.id === kachelLetzte && kachelRest) ? ' grid-column:span ' + (4 - kachelRest) + ';' : '';
     var bg = rand ? 'background-color:' + rand + (an ? '66' : '33') + ';' : (an ? 'background-color:rgba(255,255,255,.16);' : '');
     var bd = rand ? rand : (an ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.13)');
-    var h = '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:block; text-align:left; ' + GLAS + bg + ' border:' + (an ? '2px' : '1px') + ' solid ' + bd + '; border-radius:14px; padding:10px 10px; cursor:pointer; color:#fff; min-width:0;">';
+    var h = '<button type="button" class="dashReiterBtn" data-reiter="' + r.id + '" style="display:block; text-align:left; ' + GLAS + bg + ' border:' + (an ? '2px' : '1px') + ' solid ' + bd + '; border-radius:14px; padding:10px 10px; cursor:pointer; color:#fff; min-width:0;' + spanK + '">';
     h += '<div style="font-size:12.5px; color:#c9cdd4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (KS[r.id] || '') + ' ' + escapeHtml(r.t) + '</div>';
     h += '<div style="margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:' + f + ';"><span style="font-size:22px; font-weight:800;">' + (r.n === '' ? '' : r.n) + '</span> <span style="font-size:14px; font-weight:700;">' + escapeHtml(r.id === 'monat' ? 'offen' : r.e) + '</span></div>';
     if(r.id === 'ueber' && r.n) h += '<div style="display:inline-block; margin-top:4px; background:rgba(255,90,79,.22); color:#ff7b72; border-radius:6px; padding:1px 6px; font-size:11.5px; font-weight:700;">&#9888; Dringend</div>';
@@ -3694,7 +3698,6 @@ function renderDashboard(){
   var kleinK = [];
   kleinK.push('<button type="button" id="dashTagesabschlussBtn" style="flex:0 0 auto; border-radius:20px; padding:7px 14px; font-size:14px; font-weight:700; white-space:nowrap; cursor:pointer; ' + (jetzt.getHours() >= 15 ? 'background:#5b3fd6; color:#fff; border:1px solid #9d8bff;' : GLAS + ' color:#fff; border:1px solid rgba(255,255,255,.16);') + '">&#127769; Tagesabschluss</button>');
   kleinK.push('<button type="button" onclick="state.tab = \'kalender\'; render(); window.scrollTo(0, 0);" style="flex:0 0 auto; border-radius:20px; padding:7px 14px; font-size:14px; font-weight:700; white-space:nowrap; cursor:pointer; background:#1d5fa8; color:#fff; border:1px solid #5aa9ff;">&#128197; Kalender</button>');
-  if(dashZ.lager) kleinK.push(pill('class="dashReiterBtn" data-reiter="lager"', 'Lager (' + dashZ.lager + ')', aktR === 'lager'));
   kleinK.push(pill('class="dashReiterBtn" data-reiter="innen"', 'Innenrevision', aktR === 'innen'));
   kleinK.push(pill('class="dashReiterBtn" data-reiter="alles"', 'Alles anzeigen', aktR === 'alles'));
   if(istVollsicht()){
@@ -3706,8 +3709,8 @@ function renderDashboard(){
     var pchip = function(id, txt, n){ var an = state.dashPerson === id; return '<button type="button" class="dashPersonBtn" data-person="' + escapeHtml(id) + '" style="flex:0 0 auto; border-radius:16px; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; ' + (an ? 'background:#1565c0; color:#fff; border:1px solid #5aa9ff;' : 'background:rgba(16,18,23,.84); color:#fff; border:1px solid rgba(255,255,255,.16);') + ' padding:6px 12px;">' + escapeHtml(txt) + ' (' + n + ')</button>'; };
     leiste += '<div style="display:flex; gap:6px; overflow-x:auto; -webkit-overflow-scrolling:touch; margin:0 0 8px; padding-bottom:2px;"><span style="font-size:11.5px; color:#e8dccb; align-self:center; white-space:nowrap;">Offen pro Person (2 Monate):</span>';
     if(state.dashPerson) leiste += '<button type="button" class="dashPersonBtn" data-person="" style="flex:0 0 auto; border:none; border-radius:16px; padding:5px 10px; font-size:12.5px; font-weight:700; background:#c23f12; color:#fff;">&times; Alle</button>';
+    if(personOhne){ var anO = state.dashPerson === '__ohne'; leiste += '<button type="button" class="dashPersonBtn" data-person="__ohne" style="flex:0 0 auto; border-radius:16px; font-size:13px; font-weight:700; white-space:nowrap; cursor:pointer; padding:6px 12px; ' + (anO ? 'background:#1565c0; color:#fff; border:1px solid #5aa9ff;' : 'background:rgba(90,66,8,.9); color:#ffd54f; border:1px solid #e0a800;') + '">&#9888;&#65039; nicht zugeteilt (' + personOhne + ')</button>'; }
     Object.keys(personZahl).sort(function(a, b){ return personZahl[b] - personZahl[a]; }).forEach(function(n){ leiste += pchip(n, zustaendigKurz(n), personZahl[n]); });
-    if(personOhne) leiste += pchip('__ohne', 'nicht zugeteilt', personOhne);
     leiste += '</div>';
   }
   // Abschnitte bilden: jede Marke beginnt einen neuen Abschnitt
