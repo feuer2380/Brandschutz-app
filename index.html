@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-15 17:40';
-var APP_VERSION_TEXT = '15.12. 17:40';
+var APP_VERSION = '2026-12-15 18:00';
+var APP_VERSION_TEXT = '15.12. 18:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -18991,6 +18991,53 @@ function kalTerminPruefung(id){
   var t = dashTerminFinden(id); if(!t || !t.kundeId){ toast('Kein Kunde beim Termin'); return; }
   state.activeKundeId = t.kundeId; state.tab = 'kundeDetail'; render();
 }
+// Artikel aus dem Lager / Produkten schnell in ein Textfeld einfuegen (eigenes Fenster ueber dem Formular)
+function artikelWaehlen(zielId, art){
+  var ziel = document.getElementById(zielId); if(!ziel) return;
+  var alt = document.getElementById('awOverlay'); if(alt) alt.remove();
+  var arts = (state.lagerartikel || []).filter(function(a){ return a && a.name && !a.geloescht; }).slice().sort(function(a, b){ return String(a.name).localeCompare(String(b.name)); });
+  var anz = {};
+  var nameOhneNr = function(n){ return String(n || '').replace(/^\s*\d{3,6}\s+/, '').trim(); };
+  var ov = document.createElement('div');
+  ov.id = 'awOverlay';
+  ov.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; justify-content:center;';
+  var h = '<div style="background:#faf6f0; width:100%; max-width:640px; max-height:88vh; border-radius:18px 18px 0 0; display:flex; flex-direction:column; color:#2b211b;">';
+  h += '<div style="padding:14px 16px 8px; display:flex; align-items:center; gap:8px;"><b style="font-size:18px; flex:1;">&#128230; Artikel auswählen</b><button type="button" id="awZu" style="border:none; background:none; font-size:26px; cursor:pointer; color:#6b5a4a;">&times;</button></div>';
+  h += '<div style="padding:0 16px 8px;"><input id="awSuche" type="text" placeholder="Suchen (z. B. SD6, P2, CO2)" style="width:100%; box-sizing:border-box; font-size:16px; padding:10px 12px; border:1px solid #d8cfc4; border-radius:10px;">';
+  if(art === 'termin') h += '<label style="display:flex; align-items:center; gap:8px; margin-top:8px; font-size:15px;"><input type="checkbox" id="awNeukauf" checked style="width:20px; height:20px;"> als <b>Neukauf</b> eintragen</label>';
+  h += '</div><div id="awListe" style="overflow-y:auto; padding:0 16px; flex:1;">';
+  if(!arts.length) h += '<div style="padding:20px 0; color:#8a7d70;">Noch keine Artikel im Lager angelegt.</div>';
+  arts.forEach(function(a, i){
+    h += '<div class="awZeile" data-i="' + i + '" data-such="' + escapeHtml(String(a.name).toLowerCase()) + '" style="display:flex; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid #eadfd2;">';
+    h += '<div style="flex:1; min-width:0;"><div style="font-size:15px; font-weight:600;">' + escapeHtml(nameOhneNr(a.name)) + '</div><div style="font-size:12px; color:#8a7d70;">Lager: ' + (a.bestand != null ? a.bestand : '–') + ' Stk</div></div>';
+    h += '<button type="button" class="awMinus" data-i="' + i + '" style="width:40px; height:40px; border-radius:50%; border:1px solid #d8cfc4; background:#fff; font-size:22px; cursor:pointer;">&minus;</button>';
+    h += '<span class="awAnz" data-i="' + i + '" style="width:28px; text-align:center; font-size:18px; font-weight:800;">0</span>';
+    h += '<button type="button" class="awPlus" data-i="' + i + '" style="width:40px; height:40px; border-radius:50%; border:none; background:#e8541e; color:#fff; font-size:22px; cursor:pointer;">+</button></div>';
+  });
+  h += '</div><div style="padding:10px 16px calc(12px + env(safe-area-inset-bottom));"><button type="button" id="awOk" style="width:100%; border:none; border-radius:12px; background:#e8541e; color:#fff; font-size:17px; font-weight:800; padding:14px; cursor:pointer;">Einfügen</button></div></div>';
+  ov.innerHTML = h;
+  document.body.appendChild(ov);
+  var zu = function(){ ov.remove(); };
+  ov.onclick = function(e){ if(e.target === ov) zu(); };
+  document.getElementById('awZu').onclick = zu;
+  var setz = function(i, d){ anz[i] = Math.max(0, (anz[i] || 0) + d); var el = ov.querySelector('.awAnz[data-i="' + i + '"]'); el.textContent = anz[i]; el.style.color = anz[i] ? '#e8541e' : '#2b211b'; var n = 0; Object.keys(anz).forEach(function(k){ n += anz[k]; }); document.getElementById('awOk').textContent = n ? 'Einfügen (' + n + ' Stück)' : 'Einfügen'; };
+  ov.querySelectorAll('.awPlus').forEach(function(b){ b.onclick = function(){ setz(+b.getAttribute('data-i'), 1); }; });
+  ov.querySelectorAll('.awMinus').forEach(function(b){ b.onclick = function(){ setz(+b.getAttribute('data-i'), -1); }; });
+  document.getElementById('awSuche').oninput = function(){ var q = this.value.trim().toLowerCase(); ov.querySelectorAll('.awZeile').forEach(function(z){ z.style.display = (!q || z.getAttribute('data-such').indexOf(q) > -1) ? 'flex' : 'none'; }); };
+  document.getElementById('awOk').onclick = function(){
+    var nk = art === 'termin' && document.getElementById('awNeukauf') && document.getElementById('awNeukauf').checked;
+    var zeilen = [];
+    Object.keys(anz).forEach(function(i){ if(!anz[i]) return; var a = arts[+i];
+      zeilen.push(art === 'termin' ? anz[i] + ' Stück ' + (nk ? 'Neukauf ' : '') + nameOhneNr(a.name) : anz[i] + 'x ' + a.name);
+    });
+    if(!zeilen.length){ toast('Bitte mit + die Anzahl wählen'); return; }
+    var v = String(ziel.value || '').replace(/\s+$/, '');
+    ziel.value = (v ? v + '\n' : '') + zeilen.join('\n');
+    try{ ziel.dispatchEvent(new Event('input', { bubbles: true })); }catch(e){}
+    zu();
+    toast(zeilen.length + ' Zeile' + (zeilen.length === 1 ? '' : 'n') + ' eingefügt');
+  };
+}
 function modalKalenderTermin(terminId, datumVorgabe){
   var t = terminId ? (state.termine || []).filter(function(x){ return x.id === terminId; })[0] : null;
   var emp = t ? (t.personen || []) : [];
@@ -19023,6 +19070,7 @@ function modalKalenderTermin(terminId, datumVorgabe){
   html += '<div style="display:flex; gap:8px;"><div style="flex:1;"><label>Ansprechpartner vor Ort</label><input id="ktAnsprech" type="text" placeholder="z.B. Hausmeister" value="' + escapeHtml(t ? (t.ansprech || '') : '') + '"></div>';
   html += '<div style="flex:1;"><label>Telefon vor Ort</label><input id="ktAnsprechTel" type="tel" placeholder="optional" value="' + escapeHtml(t ? (t.ansprechTel || '') : '') + '"></div></div>';
   html += '<label>Notiz / Punkte (optional)</label><textarea id="ktNotiz" rows="5" placeholder="Jeden Punkt in eine eigene Zeile, z.B.&#10;Begehung&#10;Schl\u00f6sser&#10;Notbeleuchtung" style="width:100%; min-height:110px; font-size:16px; line-height:1.4;">' + escapeHtml(t ? (t.notiz || '') : '') + '</textarea>';
+  html += '<button type="button" class="btn small secondary" onclick="artikelWaehlen(\'ktNotiz\', \'termin\');" style="margin-top:6px;">&#128230; Geräte / Artikel aus Lager auswählen</button>';
   html += '<div class="meta" style="margin-top:2px;">Jede Zeile wird ein Punkt zum Abhaken.</div>';
   html += '<label>Für wen? (mehrere möglich)</label><div style="margin-bottom:10px;">';
   html += '<label style="' + zeilenStil + '"><input type="checkbox" data-ktwer="alle" style="' + cbStil + '"' + (emp.indexOf('alle') > -1 ? ' checked' : '') + '> <b>Alle Mitarbeiter</b></label>';
@@ -21993,6 +22041,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
 
   html += '<label>3. Verwendetes Material / Ersatzteile</label>';
   html += '<textarea id="tbMaterial" rows="3" placeholder="Je Zeile z.B.: 2x Löscherplombe, Art.Nr. 123, ..."></textarea>';
+  html += '<button type="button" class="btn small secondary" onclick="artikelWaehlen(\'tbMaterial\', \'tb\');" style="margin-top:4px;">&#128230; Aus Lager auswählen</button>';
   html += '<button type="button" class="btn small secondary" id="tbKontrolleBtn" style="margin-top:4px;">&#128269; Kontrolle: welche Geräte, welche Plaketten?</button>';
 
   html += '<label>4. Feststellungen / Hinweise / offene Punkte</label>';
