@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-15 18:10';
-var APP_VERSION_TEXT = '15.12. 18:10';
+var APP_VERSION = '2026-12-15 20:45';
+var APP_VERSION_TEXT = '15.12. 20:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2975,21 +2975,21 @@ function dashKontrolleModal(tage, titel){
     liste.forEach(zeile);
     h += '</div>';
   };
-  abschnitt('&#128196; Geprüft, aber kein Prüfbericht', '#c23f12', k.ohneBericht, function(e){
+  if(false) abschnitt('&#128196; Geprüft, aber kein Prüfbericht', '#c23f12', k.ohneBericht, function(e){
     h += '<button type="button" class="btn block secondary dkKunde" data-kid="' + e.kundeId + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(e.kundeId) + '<br><span class="meta">' + fmtDate(e.datum) + ' &ndash; ' + e.n + ' Gerät' + (e.n === 1 ? '' : 'e') + ' ohne Bericht &rsaquo;</span></button>';
   });
-  abschnitt('&#128221; Geprüft, aber kein Tagesbericht', '#b36b00', k.ohneTb, function(e){
+  if(false) abschnitt('&#128221; Geprüft, aber kein Tagesbericht', '#b36b00', k.ohneTb, function(e){
     h += '<button type="button" class="btn block secondary dkTbNeu" data-kid="' + e.kundeId + '" data-datum="' + e.datum + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(e.kundeId) + '<br><span class="meta">' + fmtDate(e.datum) + ' &ndash; Tagesbericht anlegen &rsaquo;</span></button>';
   });
   abschnitt('&#128230; Material nicht vom Lager abgebucht', '#8a5a00', k.nichtAbgebucht, function(tb){
     h += '<button type="button" class="btn block secondary dkTb" data-tb="' + tb.id + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(tb.kundeId) + '<br><span class="meta">Tagesbericht ' + fmtDate(tb.datum) + ' &ndash; jetzt abbuchen &rsaquo;</span></button>';
   });
-  if(tage === 1) h += '<button type="button" class="btn block secondary" id="dk14" style="margin-top:4px;">Die letzten 14 Tage prüfen</button>';
+  if(tage === 1) h += '<button type="button" class="btn block secondary" id="dk14" style="margin-top:4px;">Abbuchungen der letzten 14 Tage</button>';
   h += '<button type="button" class="btn block" id="dkZu" style="margin-top:10px;">Schließen</button>';
   openModal(h);
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('dkZu').onclick = closeModal;
-  var d14 = document.getElementById('dk14'); if(d14) d14.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
+  var d14 = document.getElementById('dk14'); if(d14) d14.onclick = function(){ dashKontrolleModal(14, '&#128230; Lager-Abbuchung letzte 14 Tage'); };
   document.querySelectorAll('.dkKunde').forEach(function(b){ b.onclick = function(){ closeModal(); state.activeKundeId = b.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   document.querySelectorAll('.dkTb').forEach(function(b){ b.onclick = function(){ var tb = (state.tagesberichte || []).filter(function(x){ return x.id === b.getAttribute('data-tb'); })[0]; if(tb) tbLagerFenster(tb, function(){ dashKontrolleModal(tage, titel); }); }; });
   document.querySelectorAll('.dkTbNeu').forEach(function(b){ b.onclick = function(){ modalTagesberichtNeu(b.getAttribute('data-kid'), { datum: b.getAttribute('data-datum'), techniker: '', von: '' }); }; });
@@ -3669,8 +3669,8 @@ function renderDashboard(){
   if(istVollsicht()){
     try{
       var dk = dashKontrolle(14);
-      var dkN = dk.ohneBericht.length + dk.nichtAbgebucht.length + dk.ohneTb.length;
-      if(dkN) leiste += balken('dashKontrolleBtn', '#ff7b72', 'rgba(80,16,14,.88)', '&#9888;&#65039;', '<span style="color:#fff;">' + [dk.ohneBericht.length ? dk.ohneBericht.length + '× ohne Prüfbericht' : '', dk.ohneTb.length ? dk.ohneTb.length + '× ohne Tagesbericht' : '', dk.nichtAbgebucht.length ? dk.nichtAbgebucht.length + '× nicht abgebucht' : ''].filter(Boolean).join(' &middot; ') + '</span><div style="font-size:12px; font-weight:500; color:#ffb4ae;">letzte 14 Tage &ndash; antippen zum Erledigen</div>');
+      var dkN = dk.nichtAbgebucht.length;
+      if(dkN) leiste += balken('dashKontrolleBtn', '#ff7b72', 'rgba(80,16,14,.88)', '&#128230;', '<span style="color:#fff;">' + dkN + '× Material nicht vom Lager abgebucht</span><div style="font-size:12px; font-weight:500; color:#ffb4ae;">letzte 14 Tage &ndash; antippen zum Abbuchen</div>');
     }catch(eDk){}
   }
   // Kacheln 3 pro Reihe
@@ -25709,7 +25709,7 @@ function bindDynamic(){
   document.querySelectorAll('.dashOrtBtn').forEach(function(b){ b.onclick = function(){ state.dashNachOrt = b.getAttribute('data-ort') === '1'; render(); }; });
   document.querySelectorAll('.dashPersonBtn').forEach(function(b){ b.onclick = function(){ state.dashPerson = b.getAttribute('data-person') || null; render(); }; });
   if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ if(!window.__tbUeb) window.__tbUeb = { monat: 'alle', such: '', status: 'offen', art: 'alle' }; else { window.__tbUeb.status = 'offen'; window.__tbUeb.monat = 'alle'; } modalTagesberichtUebersicht(); };
-  var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
+  var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#128230; Lager-Abbuchung letzte 14 Tage'); };
   var dtaB = document.getElementById('dashTagesabschlussBtn'); if(dtaB) dtaB.onclick = function(){ dashKontrolleModal(1, '&#127769; Tagesabschluss'); };
   var mtk = document.getElementById('meinTagKunde');
   if(mtk) mtk.onclick = function(){ meinTagModal(); };
