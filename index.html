@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-15 18:00';
-var APP_VERSION_TEXT = '15.12. 18:00';
+var APP_VERSION = '2026-12-15 18:10';
+var APP_VERSION_TEXT = '15.12. 18:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -18991,6 +18991,28 @@ function kalTerminPruefung(id){
   var t = dashTerminFinden(id); if(!t || !t.kundeId){ toast('Kein Kunde beim Termin'); return; }
   state.activeKundeId = t.kundeId; state.tab = 'kundeDetail'; render();
 }
+// Zeilen eines Textfelds einzeln loeschen (Liste mit Muelleimer unter dem Feld)
+function zeilenLoeschenLeiste(zielId){
+  var ziel = document.getElementById(zielId); if(!ziel) return;
+  var box = document.getElementById(zielId + '_zl');
+  if(!box){
+    box = document.createElement('div'); box.id = zielId + '_zl'; box.style.marginTop = '4px';
+    ziel.parentNode.insertBefore(box, ziel.nextSibling);
+    ziel.addEventListener('input', function(){ zeilenLoeschenLeiste(zielId); });
+  }
+  var zl = String(ziel.value || '').split('\n');
+  var h = '';
+  zl.forEach(function(z, i){
+    if(!z.trim()) return;
+    h += '<div style="display:flex; align-items:center; gap:8px; padding:5px 8px; margin-top:4px; background:#fff; border:1px solid #eadfd2; border-radius:8px; font-size:14px;"><span style="flex:1; min-width:0;">' + escapeHtml(z) + '</span><button type="button" data-zi="' + i + '" style="flex:0 0 auto; border:1px solid #f0b6ae; background:#fdecea; color:#b02a2a; border-radius:8px; padding:5px 10px; font-size:13px; font-weight:700; cursor:pointer;">&#128465; Löschen</button></div>';
+  });
+  box.innerHTML = h;
+  box.querySelectorAll('button[data-zi]').forEach(function(b){ b.onclick = function(){
+    var l = String(ziel.value || '').split('\n'); l.splice(+b.getAttribute('data-zi'), 1);
+    ziel.value = l.join('\n').replace(/^\n+|\n+$/g, '');
+    zeilenLoeschenLeiste(zielId);
+  }; });
+}
 // Artikel aus dem Lager / Produkten schnell in ein Textfeld einfuegen (eigenes Fenster ueber dem Formular)
 function artikelWaehlen(zielId, art){
   var ziel = document.getElementById(zielId); if(!ziel) return;
@@ -19034,6 +19056,7 @@ function artikelWaehlen(zielId, art){
     var v = String(ziel.value || '').replace(/\s+$/, '');
     ziel.value = (v ? v + '\n' : '') + zeilen.join('\n');
     try{ ziel.dispatchEvent(new Event('input', { bubbles: true })); }catch(e){}
+    zeilenLoeschenLeiste(zielId);
     zu();
     toast(zeilen.length + ' Zeile' + (zeilen.length === 1 ? '' : 'n') + ' eingefügt');
   };
@@ -19163,6 +19186,7 @@ function modalKalenderTermin(terminId, datumVorgabe){
       box.querySelectorAll('.ktTelUeb').forEach(function(b){ b.onclick = function(){ var k = kundeById(b.getAttribute('data-kid')); if(!k) return; inp.value = kundeAnzeigeName(k); document.getElementById('ktKundeId').value = k.id; ktFuelle(k); box.style.display = 'none'; }; });
     };
   })();
+  zeilenLoeschenLeiste('ktNotiz');
   var wdhSel = document.getElementById('ktWdh');
   if(wdhSel) wdhSel.onchange = function(){ document.getElementById('ktBisBox').style.display = wdhSel.value ? '' : 'none'; };
   document.querySelectorAll('[data-ktwer]').forEach(function(c){
@@ -22058,6 +22082,7 @@ function modalTagesberichtNeu(kundeId, vorgabe){
   html += '<button type="button" class="btn block" id="tbSpeichernBtn" style="margin-top:18px;">Speichern &amp; Drucken</button>';
 
   openModal(html);
+  try{ zeilenLoeschenLeiste('tbMaterial'); }catch(eZl){}
   if(tbObjIds) tbObjektZeilenBinden(tbObjIds);
   if(document.getElementById('tbSchonDaOeffnen')) document.getElementById('tbSchonDaOeffnen').onclick = function(){ modalTagesberichtAnsicht(tbSchonDa.id); };
   // Material / Neukauf aus Lieferschein und Tausch des Tages vorschlagen
