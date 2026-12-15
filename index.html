@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-15 17:30';
-var APP_VERSION_TEXT = '15.12. 17:30';
+var APP_VERSION = '2026-12-15 17:40';
+var APP_VERSION_TEXT = '15.12. 17:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3693,6 +3693,7 @@ function renderDashboard(){
   var pill = function(attr, txt, an){ return '<button type="button" ' + attr + ' style="flex:0 0 auto; ' + GLAS + ' border:1px solid ' + (an ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.16)') + '; border-radius:20px; padding:7px 14px; color:#fff; font-size:14px; white-space:nowrap; cursor:pointer;">' + txt + '</button>'; };
   var kleinK = [];
   kleinK.push('<button type="button" id="dashTagesabschlussBtn" style="flex:0 0 auto; border-radius:20px; padding:7px 14px; font-size:14px; font-weight:700; white-space:nowrap; cursor:pointer; ' + (jetzt.getHours() >= 15 ? 'background:#5b3fd6; color:#fff; border:1px solid #9d8bff;' : GLAS + ' color:#fff; border:1px solid rgba(255,255,255,.16);') + '">&#127769; Tagesabschluss</button>');
+  kleinK.push('<button type="button" onclick="state.tab = \'kalender\'; render(); window.scrollTo(0, 0);" style="flex:0 0 auto; border-radius:20px; padding:7px 14px; font-size:14px; font-weight:700; white-space:nowrap; cursor:pointer; background:#1d5fa8; color:#fff; border:1px solid #5aa9ff;">&#128197; Kalender</button>');
   if(dashZ.lager) kleinK.push(pill('class="dashReiterBtn" data-reiter="lager"', 'Lager (' + dashZ.lager + ')', aktR === 'lager'));
   kleinK.push(pill('class="dashReiterBtn" data-reiter="innen"', 'Innenrevision', aktR === 'innen'));
   kleinK.push(pill('class="dashReiterBtn" data-reiter="alles"', 'Alles anzeigen', aktR === 'alles'));
