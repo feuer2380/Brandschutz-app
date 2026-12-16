@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 11:25';
-var APP_VERSION_TEXT = '16.12. 11:25';
+var APP_VERSION = '2026-12-16 12:15';
+var APP_VERSION_TEXT = '16.12. 12:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2996,7 +2996,8 @@ function dashKontrolleModal(tage, titel){
   document.querySelectorAll('.dkTbNeu').forEach(function(b){ b.onclick = function(){ modalTagesberichtNeu(b.getAttribute('data-kid'), { datum: b.getAttribute('data-datum'), techniker: '', von: '' }); }; });
 }
 function renderDashboard(){
-  var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p); });
+  setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} }, 800);
+  var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p) && !reparaturMangelGemeldet(p); });
   var jetztFuerMonatslaenge = new Date();
   var naechsterMonatDatum = new Date(jetztFuerMonatslaenge.getFullYear(), jetztFuerMonatslaenge.getMonth() + 1, 1);
   var naechsterMonatIndex = naechsterMonatDatum.getMonth();
@@ -8271,6 +8272,58 @@ function neuenOffenenTerminAnlegen(g, cb, altSchonGeschlossen){
     try{ dbPut('geraete', g, function(){}); }catch(eZ){}
   }
   dbPut('pruefungen', pNeu, function(){ if(cb) cb(); });
+}
+
+// Rueckgaengig: Version 16.12. 11:45 hatte bei "Reparatur noetig" das Pruefdatum nachgezogen -> wieder herstellen
+var reparaturUndoFertig = false;
+function reparaturNachziehenRueckgaengig(){
+  if(reparaturUndoFertig || !state.rolle) return;
+  reparaturUndoFertig = true;
+  var marker = state.pruefungen.filter(function(p){ return p.erledigt && /Reparatur nötig\)$/.test(String(p.erledigtVon || '')) && /^automatisch \(geprüft am/.test(String(p.erledigtVon || '')); });
+  if(!marker.length) return;
+  var jobs = [];
+  var geraeteIds = {};
+  marker.forEach(function(p){
+    geraeteIds[p.geraetId] = geraeteIds[p.geraetId] || [];
+    geraeteIds[p.geraetId].push(p);
+  });
+  Object.keys(geraeteIds).forEach(function(gid){
+    var g = geraetById(gid);
+    var ps = geraeteIds[gid];
+    var aeltesteFaellig = ps.map(function(p){ return String(p.datum || '').substring(0, 10); }).sort()[0];
+    // neu angelegter offener Termin (nach der Aenderung) wieder loeschen
+    state.pruefungen.forEach(function(x){ if(x.geraetId === gid && !x.erledigt && g && String(x.datum || '').substring(0, 10) === String(g.naechstePruefung || '').substring(0, 10)) jobs.push(['del', 'pruefungen', x.id]); });
+    ps.forEach(function(p){
+      p.erledigt = false; delete p.erledigtAm; delete p.erledigtVon; delete p.mitErledigt; delete p.ergebnis;
+      jobs.push(['put', 'pruefungen', p]);
+    });
+    if(g){
+      // letzte gueltige Pruefung (nicht "Reparatur noetig") wieder als Pruefdatum
+      var gueltig = state.pruefungen.filter(function(x){ return x.geraetId === gid && x.erledigt && x.ergebnis !== 'Reparatur nötig' && ps.indexOf(x) < 0; }).sort(function(a, b){ return String(b.erledigtAm || b.datum).localeCompare(String(a.erledigtAm || a.datum)); })[0];
+      g.letztePruefung = gueltig ? String(gueltig.erledigtAm || gueltig.datum).substring(0, 10) : g.letztePruefung;
+      if(aeltesteFaellig) g.naechstePruefung = aeltesteFaellig;
+      jobs.push(['put', 'geraete', g]);
+    }
+  });
+  var i = 0;
+  (function weiter(){
+    if(i >= jobs.length){ loadAll(function(){ render(); toast('Prüfdaten bei „Reparatur nötig“ wiederhergestellt'); }); return; }
+    var j = jobs[i++];
+    if(j[0] === 'del') dbDelete(j[1], j[2], weiter); else dbPut(j[1], j[2], weiter);
+  })();
+}
+// Geraet wurde kontrolliert, Ergebnis "Reparatur noetig" (Mangel offen oder dem Kunden mitgeteilt):
+// Pruefung ist NICHT gueltig (altes Datum bleibt), steht aber nicht mehr bei "Ueberfaellig"
+function reparaturMangelGemeldet(p){
+  if(!p || p.erledigt) return false;
+  var lp = letztePruefungFuerGeraet(p.geraetId);
+  if(!lp || lp.ergebnis !== 'Reparatur nötig' || lp.behobenAm) return false;
+  var kontrolliert = String(lp.erledigtAm || '').substring(0, 10);
+  var faellig = String(p.datum || '').substring(0, 10);
+  if(!kontrolliert || !faellig) return false;
+  // Kontrolle fand im Zeitraum dieser faelligen Pruefung statt (bis 60 Tage davor)
+  var d = (new Date(faellig + 'T12:00:00') - new Date(kontrolliert + 'T12:00:00')) / 86400000;
+  return d <= 60;
 }
 
 // Doppelt pruefen sperren: wurde schon (innerhalb 24 h) geprueft -> Hinweis; nur der Chef darf bewusst nochmal speichern
@@ -23971,7 +24024,7 @@ function modalLieferschein(berichte, k){
   for(var i = 0; i < anzeigen; i++){
     var bez = g[i].anz + '× ' + (g[i].fabrikat ? g[i].fabrikat + ' ' : '') + g[i].type + (g[i].befund ? ' (' + g[i].befund + ')' : '');
     var nkUmschalt = '';
-    if(g[i].kat !== 'Brandschutzbegehung' && (g[i].befund === 'Neukauf' || g[i].befund === 'In Ordnung' || g[i].befund === '')) nkUmschalt = '<button type="button" class="lsNkUm" data-gi="' + i + '" style="display:inline-block; margin-top:4px; border:1px solid ' + (g[i].befund === 'Neukauf' ? '#1565c0' : '#e8541e') + '; background:#fff; color:' + (g[i].befund === 'Neukauf' ? '#1565c0' : '#e8541e') + '; border-radius:8px; padding:3px 8px; font-size:12px; font-weight:700;">' + (g[i].befund === 'Neukauf' ? '&#8634; war Überprüfung' : '&#127381; war Neukauf') + '</button>';
+    if(g[i].kat !== 'Brandschutzbegehung' && (g[i].befund === 'Neukauf' || g[i].befund === 'In Ordnung' || g[i].befund === '')) nkUmschalt = '<button type="button" class="lsNkUm" data-gi="' + i + '" style="display:inline-block; margin-top:4px; border:1px solid ' + (g[i].befund === 'Neukauf' ? '#1565c0' : '#e8541e') + '; background:#fff; color:' + (g[i].befund === 'Neukauf' ? '#1565c0' : '#e8541e') + '; border-radius:8px; padding:3px 8px; font-size:12px; font-weight:700;">' + (g[i].anz > 1 ? '&#127381; Neukauf / Überprüfung wählen' : (g[i].befund === 'Neukauf' ? '&#8634; war Überprüfung' : '&#127381; war Neukauf')) + '</button>';
     html += '<div style="font-size:13px; min-width:0;">' + escapeHtml(bez) + (nkUmschalt ? '<br>' + nkUmschalt : '') + '</div>';
     html += '<input type="text" inputmode="decimal" class="lsPreis" data-gi="' + i + '" placeholder="Preis/St. €" style="' + inpStil + '">';
   }
@@ -24022,21 +24075,49 @@ function modalLieferschein(berichte, k){
     sbGeraetNachtragen(berichte, daten.fehlendInfo || [], function(){ modalLieferschein(berichte, k); });
   };
   document.getElementById('lsSchliessen').onclick = closeModal;
+  var lsNkSpeichern = function(aenderungen){
+    var sbs = [];
+    aenderungen.forEach(function(a){
+      a.r.g.art = a.neu ? 'neukauf' : 'pruefung';
+      a.r.g.neukauf = a.neu;
+      if(!a.neu && a.r.g.ergebnis === 'Neukauf') a.r.g.ergebnis = 'In Ordnung';
+      if(sbs.indexOf(a.r.sb) < 0) sbs.push(a.r.sb);
+    });
+    if(!sbs.length){ modalLieferschein(berichte, k); return; }
+    var offen = sbs.length;
+    sbs.forEach(function(sb){ dbPut('sammelberichte', sb, function(){ offen--; if(!offen){ toast('Gespeichert'); modalLieferschein(berichte, k); } }); });
+  };
   document.querySelectorAll('.lsNkUm').forEach(function(b){
     b.onclick = function(){
       var gr = g[parseInt(b.getAttribute('data-gi'), 10)];
       if(!gr || !gr.refs) return;
       var zuNeu = gr.befund !== 'Neukauf';
-      if(!confirm(gr.anz + '× ' + (gr.fabrikat ? gr.fabrikat + ' ' : '') + gr.type + '\n\nals ' + (zuNeu ? 'NEUKAUF' : 'ÜBERPRÜFUNG') + ' eintragen?' + (gr.anz > 1 ? '\n(gilt für alle ' + gr.anz + ' Stück dieser Zeile)' : ''))) return;
-      var sbs = [];
-      gr.refs.forEach(function(r){
-        r.g.art = zuNeu ? 'neukauf' : 'pruefung';
-        r.g.neukauf = zuNeu;
-        if(!zuNeu && r.g.ergebnis === 'Neukauf') r.g.ergebnis = 'In Ordnung';
-        if(sbs.indexOf(r.sb) < 0) sbs.push(r.sb);
+      if(gr.refs.length === 1){
+        if(!confirm('1× ' + (gr.fabrikat ? gr.fabrikat + ' ' : '') + gr.type + '\n\nals ' + (zuNeu ? 'NEUKAUF' : 'ÜBERPRÜFUNG') + ' eintragen?')) return;
+        lsNkSpeichern([{ r: gr.refs[0], neu: zuNeu }]);
+        return;
+      }
+      // mehrere Stueck: je Geraet auswaehlen
+      var ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; justify-content:center;';
+      var h = '<div style="background:#fbf7f1; width:100%; max-width:560px; border-radius:18px 18px 0 0; padding:16px 16px calc(16px + env(safe-area-inset-bottom)); max-height:80vh; overflow:auto;">';
+      h += '<div style="font-size:18px; font-weight:800; margin-bottom:4px;">Welche waren Neukauf?</div>';
+      h += '<div style="font-size:13px; color:#6b5f55; margin-bottom:10px;">' + escapeHtml((gr.fabrikat ? gr.fabrikat + ' ' : '') + gr.type) + ' &middot; ' + gr.refs.length + ' Stück. Neukauf ankreuzen, der Rest ist Überprüfung.</div>';
+      gr.refs.forEach(function(r, ix){
+        var x = r.g, an = lsSnapIstNeukauf(x, r.sb);
+        h += '<label style="display:flex; align-items:center; gap:12px; background:#fff; border:1px solid #e6dccf; border-radius:12px; padding:10px 12px; margin-bottom:8px; font-weight:400; color:#2b211b;"><input type="checkbox" class="lsNkCb" data-ix="' + ix + '"' + (an ? ' checked' : '') + ' style="width:24px; height:24px; margin:0; flex-shrink:0;"><span style="flex:1; min-width:0;"><b>Nr. ' + escapeHtml(String(x.nr || '')) + '</b> &middot; ' + escapeHtml(x.typ || '') + '<br><span style="font-size:13px; color:#6b5f55;">' + escapeHtml(x.standort || '') + (x.seriennummer ? ' &middot; SN ' + escapeHtml(x.seriennummer) : '') + (x.baujahr ? ' &middot; Bj. ' + escapeHtml(String(x.baujahr)) : '') + '</span></span><span style="font-size:13px; font-weight:700; color:#e8541e;">Neukauf</span></label>';
       });
-      var offen = sbs.length;
-      sbs.forEach(function(sb){ dbPut('sammelberichte', sb, function(){ offen--; if(!offen){ toast(zuNeu ? 'Als Neukauf eingetragen' : 'Als Überprüfung eingetragen'); modalLieferschein(berichte, k); } }); });
+      h += '<div style="display:flex; gap:10px; margin-top:6px;"><button type="button" id="lsNkAbbr" style="flex:1; border:1px solid #d9cbbb; background:#fff; border-radius:12px; padding:12px; font-size:16px;">Abbrechen</button><button type="button" id="lsNkOk" style="flex:2; border:none; background:#e8541e; color:#fff; border-radius:12px; padding:12px; font-size:16px; font-weight:800;">Speichern</button></div></div>';
+      ov.innerHTML = h;
+      document.body.appendChild(ov);
+      ov.onclick = function(e){ if(e.target === ov) ov.remove(); };
+      document.getElementById('lsNkAbbr').onclick = function(){ ov.remove(); };
+      document.getElementById('lsNkOk').onclick = function(){
+        var aend = [];
+        ov.querySelectorAll('.lsNkCb').forEach(function(cb){ aend.push({ r: gr.refs[parseInt(cb.getAttribute('data-ix'), 10)], neu: cb.checked }); });
+        ov.remove();
+        lsNkSpeichern(aend);
+      };
     };
   });
   var lsMailCb = document.getElementById('lsMailOk');
