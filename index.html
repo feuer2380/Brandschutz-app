@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 18:30';
-var APP_VERSION_TEXT = '16.12. 18:30';
+var APP_VERSION = '2026-12-16 23:59';
+var APP_VERSION_TEXT = '16.12. 23:59';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2872,12 +2872,33 @@ function dashOrtUmschalter(){
   return '<div style="display:flex; gap:6px; margin:8px 0;"><button type="button" class="dashOrtBtn" data-ort="0" style="flex:1; border:none; border-radius:8px; padding:7px; font-size:13px; font-weight:700; ' + (!o ? 'background:#f5efe6; color:#3b2f26;' : 'background:rgba(255,255,255,.12); color:#e8dccb;') + '">nach Datum</button><button type="button" class="dashOrtBtn" data-ort="1" style="flex:1; border:none; border-radius:8px; padding:7px; font-size:13px; font-weight:700; ' + (o ? 'background:#f5efe6; color:#3b2f26;' : 'background:rgba(255,255,255,.12); color:#e8dccb;') + '">&#128205; nach Ort</button></div>';
 }
 // Monatsvergleich: gepruefte Geraete je Monat (ohne ausgeschieden)
+// ---- Einheitliche Zaehlung 'geprueft' (ueberall gleich) ----
+// zaehlt: echte Pruefung durch eine Person. Zaehlt NICHT: automatisch mit-geschlossene Doppel-Termine.
+function zaehltAlsGeprueft(p){
+  if(!p || !p.erledigt || !p.erledigtAm) return false;
+  if(p.mitErledigt) return false;
+  if(/^automatisch/i.test(String(p.erledigtVon || ''))) return false;
+  return true;
+}
+// pro Geraet und Tag nur EINMAL (RWA: pro Anlage und Tag einmal)
+function einmalProGeraetTag(liste){
+  var gesehen = {};
+  return liste.filter(function(p){
+    var g = geraetFuerPruefung(p);
+    var basis = (g && String(g.kategorie || '').trim() === 'RWA-Anlage') ? 'rwa:' + tbAnlagenSchluessel(g) : 'g:' + (p.geraetId || p.id);
+    var key = basis + '|' + lokTag(p.erledigtAm);
+    if(gesehen[key]) return false;
+    gesehen[key] = 1; return true;
+  });
+}
 function pruefZahlenJeMonat(){
   var z = {};
-  (state.pruefungen || []).forEach(function(p){
-    if(!p.erledigt || !p.erledigtAm) return;
-    if(/aussch|ausgesch/i.test(String(p.ergebnis || ''))) return;
-    var d = new Date(p.erledigtAm); if(isNaN(d)) return;
+  einmalProGeraetTag((state.pruefungen || []).filter(function(p){
+    if(!zaehltAlsGeprueft(p)) return false;
+    if(/aussch|ausgesch/i.test(String(p.ergebnis || ''))) return false;
+    return !isNaN(new Date(p.erledigtAm));
+  })).forEach(function(p){
+    var d = new Date(p.erledigtAm);
     var k = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
     z[k] = (z[k] || 0) + 1;
   });
@@ -3028,7 +3049,7 @@ function dashKontrolleModal(tage, titel){
 }
 function renderDashboard(){
   setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} try{ sbDoppelPruefungReparieren(); }catch(eSD){} }, 800);
-  var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p) && !pruefungSchonKontrolliert(p); });
+  var offen = state.pruefungen.filter(function(p){ if(p.erledigt || !kundeIstAktiv(p.kundeId) || !pruefungFuerMich(p) || pruefungSchonKontrolliert(p)) return false; var gA = geraetFuerPruefung(p); return !(gA && gA.ausgeschieden); });
   var jetztFuerMonatslaenge = new Date();
   var naechsterMonatDatum = new Date(jetztFuerMonatslaenge.getFullYear(), jetztFuerMonatslaenge.getMonth() + 1, 1);
   var naechsterMonatIndex = naechsterMonatDatum.getMonth();
@@ -3096,7 +3117,7 @@ function renderDashboard(){
   var stdB = new Date().getHours();
   var gruss = stdB < 11 ? 'Guten Morgen' : (stdB < 18 ? 'Hallo' : 'Guten Abend');
   var werB = state.rolle === 'chef' ? 'Chef' : String(state.mitarbeiterName || '').split(' ').slice(-1)[0];
-  var heuteErlB = state.pruefungen.filter(function(p){ return p.erledigt && p.erledigtAm && zeitTagKey(p.erledigtAm) === zeitTagKey(new Date().toISOString()) && (istVollsicht() || p.erledigtVon === state.mitarbeiterName); }).length;
+  var heuteErlB = state.pruefungen.filter(function(p){ return zaehltAlsGeprueft(p) && zeitTagKey(p.erledigtAm) === zeitTagKey(new Date().toISOString()) && (istVollsicht() || p.erledigtVon === state.mitarbeiterName); }).length;
   var heuteKeyB = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
   var termB = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) === heuteKeyB; }).length;
   html += '<div style="display:flex; align-items:center; gap:10px; margin:-2px 0 10px;"><div style="width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; flex-shrink:0;"><svg width="22" height="22" viewBox="0 0 24 24" fill="#cfd3da"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c0-4.6 3.8-7.5 8.5-7.5s8.5 2.9 8.5 7.5z"/></svg></div><div style="flex:1; color:#fff; font-size:17px; font-weight:700; text-shadow:0 1px 3px rgba(0,0,0,.8); min-width:0;">' + gruss + ', ' + escapeHtml(werB) + '<div style="font-size:12.5px; font-weight:500; color:#d6d9df;">Hier ist der aktuelle Überblick &middot; ' + ['So','Mo','Di','Mi','Do','Fr','Sa'][new Date().getDay()] + ' ' + new Date().getDate() + '.' + (new Date().getMonth() + 1) + '.</div></div><button id="logoutBtn" aria-label="Abmelden" title="Abmelden" style="flex-shrink:0; width:40px; height:40px; border-radius:10px; background:rgba(17,19,24,.8); border:1px solid rgba(255,255,255,.18); color:#e6e8ec; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg></button></div>';
@@ -3107,7 +3128,7 @@ function renderDashboard(){
   try{
     var heuteKeyMT = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
     var jetztZeit = ('0' + jetzt.getHours()).slice(-2) + ':' + ('0' + jetzt.getMinutes()).slice(-2);
-    var bisKeyMT = new Date(jetzt.getTime() + 7 * 86400000).toISOString().substring(0, 10);
+    var bisKeyMT = lokTag(new Date(jetzt.getTime() + 7 * 86400000).toISOString());
     var mtAlle = (state.termine || []).filter(function(t){
       var d = String(t.datum || '').substring(0, 10);
       if(t.erledigt || d < heuteKeyMT || d > bisKeyMT) return false;
@@ -3226,7 +3247,7 @@ function renderDashboard(){
   var ohneBerichtAnz = 0;
   try{
     var hKey = zeitTagKey(new Date().toISOString());
-    var hKeyIso = new Date().toISOString().substring(0, 10);
+    var hKeyIso = lokTag(new Date().toISOString());
     state.pruefungen.forEach(function(p){
       if(!p.erledigt || !p.erledigtAm || zeitTagKey(p.erledigtAm) !== hKey) return;
       if(p.unterschriftTechniker || p.unterschriftKunde || p.imSammelbericht) return; // Bericht vorhanden
@@ -3251,9 +3272,9 @@ function renderDashboard(){
   var tagKeyAnzeige = zeitTagKey(tagDatum.toISOString());
   var wtNamen = ['So','Mo','Di','Mi','Do','Fr','Sa'];
   var tagTitel = tagOffset === 0 ? 'Heute' : (tagOffset === -1 ? 'Gestern' : wtNamen[tagDatum.getDay()]);
-  var erledigtTag = state.pruefungen.filter(function(p){
-    return p.erledigt && p.erledigtAm && zeitTagKey(p.erledigtAm) === tagKeyAnzeige;
-  });
+  var erledigtTag = einmalProGeraetTag(state.pruefungen.filter(function(p){
+    return zaehltAlsGeprueft(p) && zeitTagKey(p.erledigtAm) === tagKeyAnzeige;
+  }));
   if(ohneBerichtAnz && tagOffset === 0){
     html += '<div class="card" style="border-left:5px solid #c23f12; background:#fdecea;"><div style="font-weight:800; color:#b71c1c;">&#9888; ' + ohneBerichtAnz + ' Gerät' + (ohneBerichtAnz === 1 ? '' : 'e') + ' heute geprüft, aber in keinem Bericht</div>';
     Object.keys(ohneBericht).forEach(function(kid){
@@ -3666,7 +3687,7 @@ function renderDashboard(){
   var rtSym = { heute: '&#10003;', ueber: '&#9888;', monat: '&#128197;', naechst: '&#128198;', termine: '&#128467;', maengel: '&#128295;' };
   var rt = function(id, titel, anz, farbe, sek, einheit){ reiter.push({ id: id, t: titel, n: anz, f: farbe, sek: sek, e: einheit || '' }); };
   // Fortschritt des Monats: diesen Monat erledigt vs. noch offen (inkl. ueberfaellig)
-  var monErl = state.pruefungen.filter(function(p){ if(!p.erledigt || !p.erledigtAm) return false; var d = new Date(p.erledigtAm); if(/aussch|ausgesch/i.test(String(p.ergebnis || ''))) return false; return d.getMonth() === jetzt.getMonth() && d.getFullYear() === jetzt.getFullYear() && pruefungFuerMich(p); }).length;
+  var monErl = einmalProGeraetTag(state.pruefungen.filter(function(p){ if(!zaehltAlsGeprueft(p)) return false; var d = new Date(p.erledigtAm); if(/aussch|ausgesch/i.test(String(p.ergebnis || ''))) return false; return d.getMonth() === jetzt.getMonth() && d.getFullYear() === jetzt.getFullYear() && pruefungFuerMich(p); })).length;
   var monOffen = diesenMonat.length + ueberfaelligPruefungen.length;
   var monProz = (monErl + monOffen) ? Math.round(monErl * 100 / (monErl + monOffen)) : 100;
   var mz = function(n, eins, mehr){ return n === 1 ? eins : mehr; };
@@ -3700,9 +3721,19 @@ function renderDashboard(){
   leiste += '<style>.dashGross{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:0 0 12px;} .dashKarten{display:grid; grid-template-columns:minmax(0, 1fr); gap:0 12px;} @media (min-width:760px){ .dashGross{grid-template-columns:repeat(4, minmax(0, 1fr));} .dashKarten{grid-template-columns:repeat(2, minmax(0, 1fr));} }</style>';
   // Zu pruefen: dieser Monat (Rest) und naechster Monat - gleich oben, antippen zeigt die Kunden
   (function(){
-    var kAnz = function(l){ var m = {}; l.forEach(function(p){ var kk = kundeFuerPruefung(p); m[kk ? kk.id : (p.kundeId || '?')] = 1; }); var ohne = 0, mit = 0; Object.keys(m).forEach(function(id){ if(fpTerminFuerKunde(id)) mit++; else ohne++; }); return { ohne: ohne, mit: mit }; };
+    var tk = function(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+    var hJ = new Date(); hJ.setHours(12, 0, 0, 0);
+    var bereich = {
+      ueber: ['0000-00-00', tk(new Date(hJ.getTime() - 86400000))],
+      monat: [tk(hJ), tk(new Date(hJ.getFullYear(), hJ.getMonth() + 1, 0, 12))],
+      naechst: [tk(new Date(hJ.getFullYear(), hJ.getMonth() + 1, 1, 12)), tk(new Date(hJ.getFullYear(), hJ.getMonth() + 2, 0, 12))]
+    };
     var zk = function(reiter, farbe, bg, titel, l, extra){
-      var kz = kAnz(l), nK = kz.ohne;
+      var rh = fpSammeln(bereich[reiter][0], bereich[reiter][1], '');
+      var kz = { ohne: 0, mit: 0 };
+      l = [];
+      rh.forEach(function(r){ if(r.k && fpTerminFuerKunde(r.k.id)) kz.mit++; else kz.ohne++; l = l.concat(r.ps); });
+      var nK = kz.ohne;
       extra = (extra || '') + (kz.mit ? '<br><span style="color:#7dffa0; font-weight:700;">&#9989; ' + kz.mit + ' mit Termin</span>' : '');
       return '<button type="button" class="fpOeffnen" data-fp="' + reiter + '" style="flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:' + bg + '; border:2px solid ' + farbe + '; border-radius:14px; padding:10px 12px; color:#fff; cursor:pointer; box-shadow:0 0 10px ' + farbe + '44;">' +
         '<span style="font-size:13px; font-weight:700; color:#e6e8ec;">' + titel + '</span>' +
@@ -3711,7 +3742,7 @@ function renderDashboard(){
     };
     leiste += '<div style="display:flex; align-items:center; gap:8px; margin:0 0 6px;"><span style="flex:1; font-size:15px; font-weight:800; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6);">&#128203; Zu prüfen &ndash; antippen zeigt die Kunden</span><button type="button" class="fpOeffnen" data-fp="zeitraum" style="border:1.5px solid #fff; background:rgba(0,0,0,.45); color:#fff; border-radius:12px; padding:5px 10px; font-size:13px; font-weight:800; cursor:pointer;">&#128269; Suchen / Datum</button></div>';
     leiste += '<div style="display:flex; gap:10px; margin:0 0 12px;">';
-    if(ueberfaelligPruefungen.length) leiste += zk('ueber', '#ff4d42', 'rgba(110,18,14,.86)', '&#9888;&#65039; Überfällig', ueberfaelligPruefungen);
+    leiste += zk('ueber', '#ff4d42', 'rgba(110,18,14,.86)', '&#9888;&#65039; Überfällig', ueberfaelligPruefungen);
     leiste += zk('monat', '#ffb020', 'rgba(105,66,6,.86)', 'Rest ' + monatNamen[jetzt.getMonth()], diesenMonat);
     leiste += zk('naechst', '#2f9bff', 'rgba(10,48,96,.86)', monatNamen[naechsterMonatIndex] + ' ' + naechsterMonatJahr, bald);
     leiste += '</div>';
@@ -7729,7 +7760,7 @@ function monatsFortschrittHtml(versatz){
       if(p.erledigt) erl++;
       else { var wer = (g && g.zustaendig) ? g.zustaendig : 'nicht zugeteilt'; offenProMa[wer] = (offenProMa[wer] || 0) + 1; }
     }
-    if(p.erledigt && imMonat(p.erledigtAm)){
+    if(zaehltAlsGeprueft(p) && imMonat(p.erledigtAm)){
       var von = p.erledigtVon || 'unbekannt';
       proMa[von] = (proMa[von] || 0) + 1;
       if(!faelligHier && p.datum && new Date(p.datum) < mStart) nachgeholt++;
@@ -11673,12 +11704,13 @@ function statZeitraumBerechnen(statFilter){
 function buildStatistikDruckHtml(statFilter){
   var statLabels = {tag:'Heute', woche:'Diese Woche', monat:'Diesen Monat', jahr:'Dieses Jahr', benutzerdefiniert:'Zeitraum ' + fmtDate(state.statVon) + ' - ' + fmtDate(state.statBis)};
   var jetztDate = new Date();
-  var alleErledigt = state.pruefungen.filter(function(p){ return p.erledigt && p.erledigtAm; });
+  var alleErledigt = state.pruefungen.filter(function(p){ return zaehltAlsGeprueft(p); });
   var zr = statZeitraumBerechnen(statFilter);
   var startBereich = zr.start;
   var endeBereich = zr.ende;
   var statListe = alleErledigt.filter(function(p){ var pd = new Date(p.erledigtAm); return pd >= startBereich && pd <= endeBereich; });
   statListe.sort(function(a,b){ return new Date(b.erledigtAm) - new Date(a.erledigtAm); });
+  statListe = einmalProGeraetTag(statListe);
   var geraeteById = {};
   state.geraete.forEach(function(g){ geraeteById[g.id] = g; });
   var kundenById = {};
@@ -11897,10 +11929,10 @@ function renderStatistik(){
 
   if(subTab === 'pruefungen'){
     html += '<div class="section-title" style="margin-top:4px;">Tagesprotokoll</div>';
-    var protokollDatum = state.tagesprotokollDatum || new Date().toISOString().substring(0,10);
+    var protokollDatum = state.tagesprotokollDatum || lokTag(new Date().toISOString());
     html += '<input type="date" id="tagesprotokollDatum" value="' + protokollDatum + '" style="margin-bottom:10px;">';
     var protokollEintraege = state.pruefungen.filter(function(p){
-      return p.erledigt && p.erledigtAm && p.erledigtAm.substring(0,10) === protokollDatum;
+      return zaehltAlsGeprueft(p) && lokTag(p.erledigtAm) === protokollDatum;
     });
     protokollEintraege.sort(function(a,b){ return new Date(a.erledigtAm) - new Date(b.erledigtAm); });
     if(protokollEintraege.length === 0){
@@ -11954,7 +11986,7 @@ function renderStatistik(){
   }
 
   var jetztDate = new Date();
-  var alleErledigt = state.pruefungen.filter(function(p){ return p.erledigt && p.erledigtAm; });
+  var alleErledigt = state.pruefungen.filter(function(p){ return zaehltAlsGeprueft(p); });
   var zrAnzeige = statZeitraumBerechnen(statFilter);
   var startBereich = zrAnzeige.start;
   var endeBereich = zrAnzeige.ende;
@@ -11962,16 +11994,7 @@ function renderStatistik(){
   statListe.sort(function(a,b){ return new Date(b.erledigtAm) - new Date(a.erledigtAm); });
 
   // RWA: alle Teile einer Anlage am selben Tag zaehlen als EINE Pruefung
-  (function(){
-    var gesehen = {};
-    statListe = statListe.filter(function(p){
-      var g = geraetFuerPruefung(p);
-      if(!g || String(g.kategorie || '').trim() !== 'RWA-Anlage') return true;
-      var key = tbAnlagenSchluessel(g) + '|' + lokTag(p.erledigtAm);
-      if(gesehen[key]) return false;
-      gesehen[key] = 1; return true;
-    });
-  })();
+  statListe = einmalProGeraetTag(statListe);
   if(subTab === 'pruefungen'){
     var anzInOrdnung = statListe.filter(function(p){ return p.ergebnis === 'In Ordnung' || p.ergebnis === 'Angeschlossen'; }).length;
     var anzReparatur = statListe.filter(function(p){ return p.ergebnis === 'Reparatur nötig'; }).length;
@@ -19198,6 +19221,44 @@ function fpKatKurz(kat){
   if(kat === 'Brandschutzbegehung') return 'Begehung';
   return kat;
 }
+function fpPersonPasst(p){
+  if(!istVollsicht() || !state.dashPerson) return true;
+  var g = geraetFuerPruefung(p);
+  if(state.dashPerson === '__ohne') return !g || !geraetHatZuteilung(g);
+  return geraetBeteiligt(g, state.dashPerson);
+}
+// Gemeinsame Zaehlung fuer Kacheln 'Zu pruefen' und Fenster 'Faellige Pruefungen' - damit die Zahlen immer gleich sind
+function fpSammeln(vonK, bisK, such){
+  var f = { such: such || '' };
+  var sn = function(t){ return String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss'); };
+  var q = sn(f.such).split(/\s+/).filter(function(x){ return x; });
+  var gruppen = {}, reihe = [];
+  (state.pruefungen || []).forEach(function(p){
+    if(p.erledigt || !p.datum) return;
+    if(!kundeIstAktiv(p.kundeId)) return;
+    if(pruefungSchonKontrolliert(p)) return;
+    if(!pruefungFuerMich(p) || !fpPersonPasst(p)) return;
+    var d = String(p.datum).length > 10 ? lokTag(p.datum) : String(p.datum).substring(0, 10);
+    if(d < vonK || d > bisK) return;
+    var g = geraetFuerPruefung(p);
+    if(g && g.ausgeschieden) return;
+    var k = kundeFuerPruefung(p);
+    var kid = k ? k.id : (p.kundeId || '?');
+    if(q.length){
+      var heu = sn([k ? kundeAnzeigeName(k) : '', k ? (k.objekt || '') : '', k ? (k.kundennummer || '') : '', k ? routeAdresse(k) : ''].join(' '));
+      if(!q.every(function(w){ return heu.indexOf(w) > -1; })) return;
+    }
+    if(!gruppen[kid]){ gruppen[kid] = { k: k, kid: kid, ps: [], kats: {}, intv: {}, erst: d }; reihe.push(gruppen[kid]); }
+    var gr = gruppen[kid];
+    gr.ps.push(p);
+    var kat = String((g && g.kategorie) || 'Feuerlöscher').trim();
+    gr.kats[kat] = (gr.kats[kat] || 0) + 1;
+    var it = fpIntervallText(g && g.intervallMonate);
+    if(it) gr.intv[it] = 1;
+    if(d < gr.erst) gr.erst = d;
+  });
+  return reihe;
+}
 function fpTerminFuerKunde(kid){
   if(!kid) return null;
   var heuteK = lokTag(new Date().toISOString());
@@ -19220,32 +19281,7 @@ function modalFaelligePruefungen(modus){
     vonK = f.monat + '-01'; bisK = lokTag(new Date(mJ, mM + 1, 0, 12).toISOString()); titel = monatTitel;
     if(f.monat === mKey(jetzt)) vonK = heuteK;
   }
-  var sn = function(t){ return String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss'); };
-  var q = sn(f.such).split(/\s+/).filter(function(x){ return x; });
-  var gruppen = {}, reihe = [];
-  (state.pruefungen || []).forEach(function(p){
-    if(p.erledigt || !p.datum) return;
-    if(!kundeIstAktiv(p.kundeId)) return;
-    if(pruefungSchonKontrolliert(p)) return;
-    var d = String(p.datum).substring(0, 10);
-    if(d < vonK || d > bisK) return;
-    var g = geraetFuerPruefung(p);
-    if(g && g.ausgeschieden) return;
-    var k = kundeFuerPruefung(p);
-    var kid = k ? k.id : (p.kundeId || '?');
-    if(q.length){
-      var heu = sn([k ? kundeAnzeigeName(k) : '', k ? (k.objekt || '') : '', k ? (k.kundennummer || '') : '', k ? routeAdresse(k) : ''].join(' '));
-      if(!q.every(function(w){ return heu.indexOf(w) > -1; })) return;
-    }
-    if(!gruppen[kid]){ gruppen[kid] = { k: k, kid: kid, ps: [], kats: {}, intv: {}, erst: d }; reihe.push(gruppen[kid]); }
-    var gr = gruppen[kid];
-    gr.ps.push(p);
-    var kat = String((g && g.kategorie) || 'Feuerlöscher').trim();
-    gr.kats[kat] = (gr.kats[kat] || 0) + 1;
-    var it = fpIntervallText(g && g.intervallMonate);
-    if(it) gr.intv[it] = 1;
-    if(d < gr.erst) gr.erst = d;
-  });
+  var reihe = fpSammeln(vonK, bisK, f.such);
   reihe.sort(function(a, b){ return a.erst.localeCompare(b.erst) || String(a.k ? kundeAnzeigeName(a.k) : '').localeCompare(String(b.k ? kundeAnzeigeName(b.k) : '')); });
   var anzP = reihe.reduce(function(s, r){ return s + r.ps.length; }, 0);
   var chip = function(attr, txt, an){ return '<button type="button" ' + attr + ' style="flex:0 0 auto; border:1.5px solid ' + (an ? '#c23f12' : '#d9cbbb') + '; background:' + (an ? '#c23f12' : '#fff') + '; color:' + (an ? '#fff' : '#2b211b') + '; border-radius:16px; padding:6px 12px; font-size:14px; font-weight:700; cursor:pointer;">' + txt + '</button>'; };
@@ -19261,6 +19297,7 @@ function modalFaelligePruefungen(modus){
   if(f.modus === 'monat') h += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><button type="button" class="btn small secondary" id="fpZur">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:800; font-size:17px;">' + monatTitel + '</div><button type="button" class="btn small secondary" id="fpVor">&rsaquo;</button></div>';
   if(f.modus === 'zeitraum') h += '<div style="display:flex; gap:8px; margin-bottom:8px;"><div style="flex:1;"><label>von</label><input type="date" id="fpVon" value="' + escapeHtml(f.von || heuteK) + '"></div><div style="flex:1;"><label>bis</label><input type="date" id="fpBis" value="' + escapeHtml(f.bis || f.von || heuteK) + '"></div></div>';
   h += '<input type="search" id="fpSuch" autocomplete="off" placeholder="&#128269; Kunde, Ort oder Kundennummer suchen" value="' + escapeHtml(f.such) + '" style="margin-bottom:8px;">';
+  if(istVollsicht() && state.dashPerson) h += '<div style="background:#fff4d6; border:1px solid #e0a800; border-radius:10px; padding:6px 10px; margin-bottom:8px; font-size:13.5px;">Gefiltert nach: <b>' + escapeHtml(state.dashPerson === '__ohne' ? 'nicht zugeteilt' : state.dashPerson) + '</b> (wie auf der Übersicht)</div>';
   var nMitT = reihe.filter(function(r){ return r.k && fpTerminFuerKunde(r.k.id); }).length;
   h += '<div class="meta" style="margin-bottom:8px;"><b>' + titel + ':</b> ' + (reihe.length - nMitT) + ' ohne Termin' + (nMitT ? ' &middot; ' + nMitT + ' mit Termin &#9989;' : '') + ' &middot; ' + anzP + ' Prüfung' + (anzP === 1 ? '' : 'en') + '</div>';
   if(!reihe.length) h += '<div class="empty kompakt">Keine fälligen Prüfungen in diesem Zeitraum</div>';
