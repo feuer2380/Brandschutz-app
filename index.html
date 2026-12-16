@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 17:15';
-var APP_VERSION_TEXT = '16.12. 17:15';
+var APP_VERSION = '2026-12-16 17:45';
+var APP_VERSION_TEXT = '16.12. 17:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3103,35 +3103,6 @@ function renderDashboard(){
   html += '<div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:0 0 10px;"><button type="button" onclick="state.tab = \'scan\'; render(); window.scrollTo(0, 0);" style="display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(16,18,23,.84); border:2px solid #8fa3c0; border-radius:14px; padding:10px; color:#fff; font-size:16px; font-weight:800; cursor:pointer;"><span style="font-size:20px;">&#128247;</span> Scan</button><button type="button" onclick="modalKalenderTermin(null, kalHeuteKey());" style="display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(16,18,23,.84); border:2px solid #ffd21a; border-radius:14px; padding:10px; color:#ffd21a; font-size:16px; font-weight:800; cursor:pointer;"><span style="font-size:22px;">&#10133;</span> Neuer Auftrag</button></div>';
   // 2) Suche direkt in der Uebersicht
   html += '<div style="position:sticky; top:0; z-index:25; margin:0 0 8px; padding:6px 0; background:rgba(20,15,12,.92); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);"><input id="dashSuche" type="search" autocomplete="off" placeholder="&#128269; Kunde, Objekt oder Kundennummer suchen" style="margin:0;"><div id="dashSucheTreffer" style="position:absolute; left:0; right:0; top:100%; z-index:30;"></div></div>';
-  // 0) Noch zu erledigen: Termine, deren Zeit vorbei ist, die aber noch nicht erledigt sind (letzte 30 Tage)
-  try{
-    var jT = new Date();
-    var hK0 = lokTag(jT.toISOString()), jZ0 = ('0' + jT.getHours()).slice(-2) + ':' + ('0' + jT.getMinutes()).slice(-2);
-    var vK0 = lokTag(new Date(jT.getTime() - 30 * 86400000).toISOString());
-    var nochOffen = (state.termine || []).filter(function(t){
-      if(t.erledigt) return false;
-      var d = String(t.datum || '').substring(0, 10);
-      if(!d || d < vK0 || d > hK0) return false;
-      if(d === hK0 && (!t.zeit || t.zeit >= jZ0)) return false;
-      var pl = t.personen || [];
-      if(istEingeschraenkt() && pl.indexOf('alle') < 0 && pl.indexOf(state.mitarbeiterName) < 0) return false;
-      return true;
-    }).sort(function(a, b){ return (String(a.datum).substring(0, 10) + (a.zeit || '')).localeCompare(String(b.datum).substring(0, 10) + (b.zeit || '')); });
-    if(nochOffen.length){
-      html += '<div style="background:rgba(120,20,14,.9); border:2px solid #ff4d42; border-radius:16px; padding:10px 12px; margin:0 0 10px; color:#fff; box-shadow:0 0 12px #ff4d4255;">';
-      html += '<div style="font-size:16px; font-weight:800; margin-bottom:4px;">&#9888;&#65039; Achtung &ndash; noch zu erledigen (' + nochOffen.length + ')</div>';
-      nochOffen.slice(0, 6).forEach(function(t, i){
-        var tk = t.kundeId ? kundeById(t.kundeId) : null;
-        var d = String(t.datum).substring(0, 10).split('-');
-        html += '<div style="display:flex; align-items:center; gap:8px; border-top:' + (i ? '1px solid rgba(255,255,255,.18)' : 'none') + '; padding:8px 0;">';
-        html += '<div class="noTerminOeffnen" data-kid="' + (tk ? tk.id : '') + '" style="flex:1; min-width:0; cursor:pointer;"><div style="font-size:13px; color:#ffc9c4; font-weight:700;">' + d[2] + '.' + d[1] + '.' + (t.zeit ? ' ' + escapeHtml(t.zeit) : '') + '</div><div style="font-size:15px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(tk ? kundeAnzeigeName(tk) : (t.titel || 'Termin')) + '</div>' + (tk && t.titel ? '<div style="font-size:13px; color:#ffd9d5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(t.titel) + '</div>' : '') + '</div>';
-        html += '<button type="button" class="noTerminErl" data-tid="' + escapeHtml(t.id) + '" style="flex-shrink:0; border:2px solid #3ddc6a; background:#145026; color:#fff; border-radius:10px; padding:8px 10px; font-size:14px; font-weight:800; cursor:pointer;">&#10003; Erledigt</button>';
-        html += '</div>';
-      });
-      if(nochOffen.length > 6) html += '<div style="font-size:12.5px; color:#ffc9c4;">+ ' + (nochOffen.length - 6) + ' weitere im Kalender</div>';
-      html += '</div>';
-    }
-  }catch(eNO){}
   // 1) Naechster Termin (heute oder die naechsten 7 Tage) mit Anrufen + Navi
   try{
     var heuteKeyMT = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
@@ -3732,12 +3703,12 @@ function renderDashboard(){
     var kAnz = function(l){ var m = {}; l.forEach(function(p){ var kk = kundeFuerPruefung(p); m[kk ? kk.id : (p.kundeId || '?')] = 1; }); return Object.keys(m).length; };
     var zk = function(reiter, farbe, bg, titel, l, extra){
       var nK = kAnz(l);
-      return '<button type="button" class="dashReiterBtn" data-reiter="' + reiter + '" style="flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:' + bg + '; border:2px solid ' + farbe + '; border-radius:14px; padding:10px 12px; color:#fff; cursor:pointer; box-shadow:0 0 10px ' + farbe + '44;">' +
+      return '<button type="button" class="fpOeffnen" data-fp="' + reiter + '" style="flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:' + bg + '; border:2px solid ' + farbe + '; border-radius:14px; padding:10px 12px; color:#fff; cursor:pointer; box-shadow:0 0 10px ' + farbe + '44;">' +
         '<span style="font-size:13px; font-weight:700; color:#e6e8ec;">' + titel + '</span>' +
         '<span><b style="font-size:26px; line-height:1;">' + nK + '</b> <span style="font-size:14px; font-weight:700;">Kunde' + (nK === 1 ? '' : 'n') + '</span></span>' +
         '<span style="font-size:12.5px; color:#d6dbe2;">' + l.length + ' Prüfung' + (l.length === 1 ? '' : 'en') + (extra || '') + ' &rsaquo;</span></button>';
     };
-    leiste += '<div style="font-size:15px; font-weight:800; color:#fff; margin:0 0 6px; text-shadow:0 1px 3px rgba(0,0,0,.6);">&#128203; Zu prüfen &ndash; antippen zeigt die Kunden</div>';
+    leiste += '<div style="display:flex; align-items:center; gap:8px; margin:0 0 6px;"><span style="flex:1; font-size:15px; font-weight:800; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6);">&#128203; Zu prüfen &ndash; antippen zeigt die Kunden</span><button type="button" class="fpOeffnen" data-fp="zeitraum" style="border:1.5px solid #fff; background:rgba(0,0,0,.45); color:#fff; border-radius:12px; padding:5px 10px; font-size:13px; font-weight:800; cursor:pointer;">&#128269; Suchen / Datum</button></div>';
     leiste += '<div style="display:flex; gap:10px; margin:0 0 12px;">';
     if(ueberfaelligPruefungen.length) leiste += zk('ueber', '#ff4d42', 'rgba(110,18,14,.86)', '&#9888;&#65039; Überfällig', ueberfaelligPruefungen);
     leiste += zk('monat', '#ffb020', 'rgba(105,66,6,.86)', 'Rest ' + monatNamen[jetzt.getMonth()], diesenMonat);
@@ -19195,6 +19166,130 @@ document.addEventListener('click', function(ev){
   dbPut('termine', t, function(){});
 }, true);
 var TERMIN_ARTEN = ['Kundenbesuch', 'Löscher-Überprüfung', 'Reparatur', 'Neukauf', 'Füllung', 'Begehung', 'Notbeleuchtung', 'RWA', 'Brandschutztüren', 'Schulung'];
+// ---------- Faellige Pruefungen planen: Monat / Zeitraum waehlen, Kunden suchen, Termin eintragen ----------
+function fpIntervallText(m){
+  m = parseInt(m, 10) || 0;
+  if(!m) return '';
+  if(m === 1) return 'monatlich';
+  if(m === 3) return 'vierteljährlich';
+  if(m === 6) return 'halbjährlich';
+  if(m === 12) return 'jährlich';
+  if(m % 12 === 0) return 'alle ' + (m / 12) + ' Jahre';
+  return 'alle ' + m + ' Monate';
+}
+function fpKatKurz(kat){
+  kat = String(kat || 'Feuerlöscher').trim();
+  if(kat === 'Feuerlöscher') return 'Löscher-Überprüfung';
+  if(kat === 'RWA-Anlage') return 'RWA';
+  if(kat === 'Brandschutzbegehung') return 'Begehung';
+  return kat;
+}
+function modalFaelligePruefungen(modus){
+  var jetzt = new Date();
+  var heuteK = lokTag(jetzt.toISOString());
+  var mKey = function(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); };
+  if(!window.__fpF || modus) window.__fpF = { modus: modus || 'monat', monat: mKey(modus === 'naechst' ? new Date(jetzt.getFullYear(), jetzt.getMonth() + 1, 1) : jetzt), von: '', bis: '', such: '' };
+  var f = window.__fpF;
+  if(f.modus === 'naechst'){ f.modus = 'monat'; }
+  var monatNamenFp = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  var mJ = parseInt(f.monat.substring(0, 4), 10), mM = parseInt(f.monat.substring(5, 7), 10) - 1;
+  var monatTitel = monatNamenFp[mM] + ' ' + mJ;
+  var vonK, bisK, titel;
+  if(f.modus === 'ueber'){ vonK = '0000-00-00'; bisK = lokTag(new Date(jetzt.getTime() - 86400000).toISOString()); titel = 'Überfällig'; }
+  else if(f.modus === 'zeitraum'){ vonK = f.von || heuteK; bisK = f.bis || f.von || heuteK; titel = fmtDate(vonK) + (bisK !== vonK ? ' – ' + fmtDate(bisK) : ''); }
+  else {
+    vonK = f.monat + '-01'; bisK = lokTag(new Date(mJ, mM + 1, 0, 12).toISOString()); titel = monatTitel;
+    if(f.monat === mKey(jetzt)) vonK = heuteK;
+  }
+  var sn = function(t){ return String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss'); };
+  var q = sn(f.such).split(/\s+/).filter(function(x){ return x; });
+  var gruppen = {}, reihe = [];
+  (state.pruefungen || []).forEach(function(p){
+    if(p.erledigt || !p.datum) return;
+    if(!kundeIstAktiv(p.kundeId)) return;
+    var d = String(p.datum).substring(0, 10);
+    if(d < vonK || d > bisK) return;
+    var g = geraetFuerPruefung(p);
+    if(g && g.ausgeschieden) return;
+    var k = kundeFuerPruefung(p);
+    var kid = k ? k.id : (p.kundeId || '?');
+    if(q.length){
+      var heu = sn([k ? kundeAnzeigeName(k) : '', k ? (k.objekt || '') : '', k ? (k.kundennummer || '') : '', k ? routeAdresse(k) : ''].join(' '));
+      if(!q.every(function(w){ return heu.indexOf(w) > -1; })) return;
+    }
+    if(!gruppen[kid]){ gruppen[kid] = { k: k, kid: kid, ps: [], kats: {}, intv: {}, erst: d }; reihe.push(gruppen[kid]); }
+    var gr = gruppen[kid];
+    gr.ps.push(p);
+    var kat = String((g && g.kategorie) || 'Feuerlöscher').trim();
+    gr.kats[kat] = (gr.kats[kat] || 0) + 1;
+    var it = fpIntervallText(g && g.intervallMonate);
+    if(it) gr.intv[it] = 1;
+    if(d < gr.erst) gr.erst = d;
+  });
+  reihe.sort(function(a, b){ return a.erst.localeCompare(b.erst) || String(a.k ? kundeAnzeigeName(a.k) : '').localeCompare(String(b.k ? kundeAnzeigeName(b.k) : '')); });
+  var anzP = reihe.reduce(function(s, r){ return s + r.ps.length; }, 0);
+  var chip = function(attr, txt, an){ return '<button type="button" ' + attr + ' style="flex:0 0 auto; border:1.5px solid ' + (an ? '#c23f12' : '#d9cbbb') + '; background:' + (an ? '#c23f12' : '#fff') + '; color:' + (an ? '#fff' : '#2b211b') + '; border-radius:16px; padding:6px 12px; font-size:14px; font-weight:700; cursor:pointer;">' + txt + '</button>'; };
+  var dieserM = mKey(jetzt), naechsterM = mKey(new Date(jetzt.getFullYear(), jetzt.getMonth() + 1, 1)), uebernM = mKey(new Date(jetzt.getFullYear(), jetzt.getMonth() + 2, 1));
+  var h = '<div class="modal-head"><h3>&#128203; Fällige Prüfungen</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; margin-bottom:8px;">';
+  h += chip('data-fpmod="ueber"', '&#9888;&#65039; Überfällig', f.modus === 'ueber');
+  h += chip('data-fpmon="' + dieserM + '"', monatNamenFp[jetzt.getMonth()], f.modus === 'monat' && f.monat === dieserM);
+  h += chip('data-fpmon="' + naechsterM + '"', monatNamenFp[(jetzt.getMonth() + 1) % 12], f.modus === 'monat' && f.monat === naechsterM);
+  h += chip('data-fpmon="' + uebernM + '"', monatNamenFp[(jetzt.getMonth() + 2) % 12], f.modus === 'monat' && f.monat === uebernM);
+  h += chip('data-fpmod="zeitraum"', '&#128197; Datum', f.modus === 'zeitraum');
+  h += '</div>';
+  if(f.modus === 'monat') h += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><button type="button" class="btn small secondary" id="fpZur">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:800; font-size:17px;">' + monatTitel + '</div><button type="button" class="btn small secondary" id="fpVor">&rsaquo;</button></div>';
+  if(f.modus === 'zeitraum') h += '<div style="display:flex; gap:8px; margin-bottom:8px;"><div style="flex:1;"><label>von</label><input type="date" id="fpVon" value="' + escapeHtml(f.von || heuteK) + '"></div><div style="flex:1;"><label>bis</label><input type="date" id="fpBis" value="' + escapeHtml(f.bis || f.von || heuteK) + '"></div></div>';
+  h += '<input type="search" id="fpSuch" autocomplete="off" placeholder="&#128269; Kunde, Ort oder Kundennummer suchen" value="' + escapeHtml(f.such) + '" style="margin-bottom:8px;">';
+  h += '<div class="meta" style="margin-bottom:8px;"><b>' + titel + ':</b> ' + reihe.length + ' Kunde' + (reihe.length === 1 ? '' : 'n') + ' &middot; ' + anzP + ' Prüfung' + (anzP === 1 ? '' : 'en') + '</div>';
+  if(!reihe.length) h += '<div class="empty kompakt">Keine fälligen Prüfungen in diesem Zeitraum</div>';
+  reihe.forEach(function(r){
+    var k = r.k;
+    var adr = k ? routeAdresse(k) : '';
+    var termin = k ? (state.termine || []).filter(function(t){ return t.kundeId === k.id && !t.erledigt && String(t.datum || '').substring(0, 10) >= heuteK; }).sort(function(a, b){ return String(a.datum).localeCompare(String(b.datum)); })[0] : null;
+    h += '<div class="card" style="margin-bottom:8px;">';
+    h += '<div style="display:flex; align-items:flex-start; gap:8px;"><div style="flex:1; min-width:0;"><div style="font-weight:800; font-size:16px;">' + escapeHtml(k ? kundeAnzeigeName(k) : 'Unbekannt') + '</div>' + (k && k.objekt ? '<div style="font-size:13px; color:#a66a00;">&#127970; ' + escapeHtml(objektKurz(k)) + '</div>' : '') + (adr ? '<div class="meta">&#128205; ' + escapeHtml(adr) + '</div>' : '') + '</div>';
+    h += '<div style="text-align:right; flex-shrink:0;"><div style="font-size:12px; color:#6b5f55;">fällig</div><div style="font-weight:800; color:' + (r.erst < heuteK ? '#c23f12' : '#2b211b') + ';">' + fmtDate(r.erst).substring(0, 6) + '</div></div></div>';
+    h += '<div style="font-size:14px; margin-top:4px;">' + Object.keys(r.kats).map(function(kt){ return r.kats[kt] + '× ' + escapeHtml(kt); }).join(' &middot; ') + (Object.keys(r.intv).length ? ' <span class="meta">(' + Object.keys(r.intv).join(', ') + ')</span>' : '') + '</div>';
+    if(termin) h += '<div style="margin-top:6px; font-size:13.5px; color:#1565c0; font-weight:700;">&#128197; Termin eingetragen: ' + fmtDate(String(termin.datum).substring(0, 10)) + (termin.zeit ? ' ' + escapeHtml(termin.zeit) : '') + '</div>';
+    h += '<div style="display:flex; gap:8px; margin-top:8px;">';
+    h += '<button type="button" class="btn small fpTermin" data-kid="' + escapeHtml(r.kid) + '" data-d="' + r.erst + '" data-n="' + r.ps.length + '" data-arten="' + escapeHtml(Object.keys(r.kats).map(fpKatKurz).join('|')) + '" style="flex:2;">&#128197; ' + (termin ? 'Weiteren Termin' : 'Termin eintragen') + '</button>';
+    if(k) h += '<button type="button" class="btn small secondary fpKunde" data-kid="' + escapeHtml(k.id) + '" style="flex:1;">Kunde</button>';
+    h += '</div></div>';
+  });
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.querySelectorAll('[data-fpmod]').forEach(function(b){ b.onclick = function(){ f.modus = b.getAttribute('data-fpmod'); modalFaelligePruefungen(); }; });
+  document.querySelectorAll('[data-fpmon]').forEach(function(b){ b.onclick = function(){ f.modus = 'monat'; f.monat = b.getAttribute('data-fpmon'); modalFaelligePruefungen(); }; });
+  if(document.getElementById('fpZur')) document.getElementById('fpZur').onclick = function(){ f.monat = mKey(new Date(mJ, mM - 1, 1)); modalFaelligePruefungen(); };
+  if(document.getElementById('fpVor')) document.getElementById('fpVor').onclick = function(){ f.monat = mKey(new Date(mJ, mM + 1, 1)); modalFaelligePruefungen(); };
+  ['fpVon', 'fpBis'].forEach(function(id){ var el = document.getElementById(id); if(el) el.onchange = function(){ f.von = document.getElementById('fpVon').value; f.bis = document.getElementById('fpBis').value; if(f.bis && f.von && f.bis < f.von) f.bis = f.von; modalFaelligePruefungen(); }; });
+  var su = document.getElementById('fpSuch'), suT = null;
+  if(su) su.oninput = function(){ clearTimeout(suT); suT = setTimeout(function(){ f.such = su.value; modalFaelligePruefungen(); var n = document.getElementById('fpSuch'); if(n){ n.focus(); try{ n.setSelectionRange(n.value.length, n.value.length); }catch(e){} } }, 350); };
+  document.querySelectorAll('.fpKunde').forEach(function(b){ b.onclick = function(){ closeModal(); state.activeKundeId = b.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); window.scrollTo(0, 0); }; });
+  document.querySelectorAll('.fpTermin').forEach(function(b){
+    b.onclick = function(){
+      var kid = b.getAttribute('data-kid'), k = kundeById(kid);
+      var d = b.getAttribute('data-d');
+      if(d < heuteK) d = kalHeuteKey();
+      closeModal();
+      setTimeout(function(){
+        modalKalenderTermin(null, d);
+        setTimeout(function(){
+          var hid = document.getElementById('ktKundeId'), inp = document.getElementById('ktKunde');
+          if(k && hid && inp){ hid.value = k.id; inp.value = kundeAnzeigeName(k); }
+          var ger = document.getElementById('ktGeraete'); if(ger && !ger.value) ger.value = b.getAttribute('data-n');
+          var adr = document.getElementById('ktAdresse'); if(adr && k && !adr.value) adr.value = routeAdresse(k) || '';
+          var tel = document.getElementById('ktTel'); if(tel && k && !tel.value && k.telefon) tel.value = k.telefon;
+          // passende Art-Knoepfe antippen
+          (b.getAttribute('data-arten') || '').split('|').forEach(function(a){
+            document.querySelectorAll('#mBody button, .modal button').forEach(function(x){ if(x.textContent.trim() === a && !x.__fpGeklickt){ x.__fpGeklickt = true; x.click(); } });
+          });
+        }, 80);
+      }, 60);
+    };
+  });
+}
 function kalTerminErledigt(id, an){
   var t = dashTerminFinden(id); if(!t) return;
   t.erledigt = !!an; t.erledigtAm = an ? new Date().toISOString() : null;
@@ -26084,6 +26179,7 @@ function bindDynamic(){
   var dtaB = document.getElementById('dashTagesabschlussBtn'); if(dtaB) dtaB.onclick = function(){ dashKontrolleModal(1, '&#127769; Tagesabschluss'); };
   document.querySelectorAll('.noTerminErl').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); kalTerminErledigt(b.getAttribute('data-tid'), true); toast('Termin erledigt'); }; });
   document.querySelectorAll('.noTerminOeffnen').forEach(function(b){ b.onclick = function(){ var kid = b.getAttribute('data-kid'); if(kid && kundeById(kid)){ state.activeKundeId = kid; state.tab = 'kundeDetail'; } else state.tab = 'kalender'; render(); window.scrollTo(0, 0); }; });
+  document.querySelectorAll('.fpOeffnen').forEach(function(b){ b.onclick = function(){ modalFaelligePruefungen(b.getAttribute('data-fp')); }; });
   var mtk = document.getElementById('meinTagKunde');
   if(mtk) mtk.onclick = function(){
     var kid = mtk.getAttribute('data-kid');
