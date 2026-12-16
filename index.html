@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 11:00';
-var APP_VERSION_TEXT = '16.12. 11:00';
+var APP_VERSION = '2026-12-16 11:25';
+var APP_VERSION_TEXT = '16.12. 11:25';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -23067,6 +23067,7 @@ function modalSammelberichtAnsicht(sbId){
   var html = '';
   html += '<div class="modal-head no-print"><h3>Sammelbericht</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div class="no-print" style="margin-bottom:10px;"><label>Prüfbericht-Nr.</label><input id="sbNrBearbeiten" type="text" value="' + escapeHtml(sb.berichtNr || '') + '"><button class="btn small secondary" id="sbNrSpeichern">Nummer speichern</button></div>';
+  if((sb.geraeteSnapshot || []).some(function(x){ return String(x.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; })) html += '<button type="button" class="no-print" id="sbArtBtnOben" style="width:100%; margin:0 0 12px; border:2px solid #e8541e; background:#fff4ee; color:#c23f12; border-radius:12px; padding:10px; font-size:15px; font-weight:800; cursor:pointer;">&#127381; Neukauf / Überprüfung ändern</button>';
   html += buildSammelberichtHtml(sb, k);
   html += '<div class="no-print" style="margin-top:16px;">';
   html += querSchalterHtml();
@@ -23094,6 +23095,7 @@ function modalSammelberichtAnsicht(sbId){
   document.getElementById('lsBtnSb').onclick = function(){ modalLieferschein([sb], k); };
   if(document.getElementById('sbErsatzBtn')) document.getElementById('sbErsatzBtn').onclick = function(){ sbErsatzBearbeiten(sb); };
   if(document.getElementById('sbArtBtn')) document.getElementById('sbArtBtn').onclick = function(){ sbArtBearbeiten(sb); };
+  if(document.getElementById('sbArtBtnOben')) document.getElementById('sbArtBtnOben').onclick = function(){ sbArtBearbeiten(sb); };
   document.getElementById('sbNrSpeichern').onclick = function(){
     sb.berichtNr = document.getElementById('sbNrBearbeiten').value.trim();
     dbPut('sammelberichte', sb, function(){
@@ -23448,9 +23450,10 @@ function lieferscheinDaten(berichte, k){
       var schluessel = (z.fabrikat + '|' + z.type + '|' + befund).toLowerCase();
       if(index[schluessel] === undefined){
         index[schluessel] = gruppen.length;
-        gruppen.push({ anz: 0, fabrikat: z.fabrikat, type: z.type, befund: befund });
+        gruppen.push({ anz: 0, fabrikat: z.fabrikat, type: z.type, befund: befund, kat: kat, refs: [] });
       }
       gruppen[index[schluessel]].anz++;
+      gruppen[index[schluessel]].refs.push({ sb: sb, g: g });
     }
   }
   // Treueprogramm: am Leistungstag eingeloeste Praemien + aktueller Punktestand
@@ -23967,7 +23970,9 @@ function modalLieferschein(berichte, k){
   html += '<div style="display:grid; grid-template-columns:1fr auto; gap:6px 8px; align-items:center;">';
   for(var i = 0; i < anzeigen; i++){
     var bez = g[i].anz + '× ' + (g[i].fabrikat ? g[i].fabrikat + ' ' : '') + g[i].type + (g[i].befund ? ' (' + g[i].befund + ')' : '');
-    html += '<div style="font-size:13px; min-width:0;">' + escapeHtml(bez) + '</div>';
+    var nkUmschalt = '';
+    if(g[i].kat !== 'Brandschutzbegehung' && (g[i].befund === 'Neukauf' || g[i].befund === 'In Ordnung' || g[i].befund === '')) nkUmschalt = '<button type="button" class="lsNkUm" data-gi="' + i + '" style="display:inline-block; margin-top:4px; border:1px solid ' + (g[i].befund === 'Neukauf' ? '#1565c0' : '#e8541e') + '; background:#fff; color:' + (g[i].befund === 'Neukauf' ? '#1565c0' : '#e8541e') + '; border-radius:8px; padding:3px 8px; font-size:12px; font-weight:700;">' + (g[i].befund === 'Neukauf' ? '&#8634; war Überprüfung' : '&#127381; war Neukauf') + '</button>';
+    html += '<div style="font-size:13px; min-width:0;">' + escapeHtml(bez) + (nkUmschalt ? '<br>' + nkUmschalt : '') + '</div>';
     html += '<input type="text" inputmode="decimal" class="lsPreis" data-gi="' + i + '" placeholder="Preis/St. €" style="' + inpStil + '">';
   }
   html += '</div>';
@@ -24017,6 +24022,23 @@ function modalLieferschein(berichte, k){
     sbGeraetNachtragen(berichte, daten.fehlendInfo || [], function(){ modalLieferschein(berichte, k); });
   };
   document.getElementById('lsSchliessen').onclick = closeModal;
+  document.querySelectorAll('.lsNkUm').forEach(function(b){
+    b.onclick = function(){
+      var gr = g[parseInt(b.getAttribute('data-gi'), 10)];
+      if(!gr || !gr.refs) return;
+      var zuNeu = gr.befund !== 'Neukauf';
+      if(!confirm(gr.anz + '× ' + (gr.fabrikat ? gr.fabrikat + ' ' : '') + gr.type + '\n\nals ' + (zuNeu ? 'NEUKAUF' : 'ÜBERPRÜFUNG') + ' eintragen?' + (gr.anz > 1 ? '\n(gilt für alle ' + gr.anz + ' Stück dieser Zeile)' : ''))) return;
+      var sbs = [];
+      gr.refs.forEach(function(r){
+        r.g.art = zuNeu ? 'neukauf' : 'pruefung';
+        r.g.neukauf = zuNeu;
+        if(!zuNeu && r.g.ergebnis === 'Neukauf') r.g.ergebnis = 'In Ordnung';
+        if(sbs.indexOf(r.sb) < 0) sbs.push(r.sb);
+      });
+      var offen = sbs.length;
+      sbs.forEach(function(sb){ dbPut('sammelberichte', sb, function(){ offen--; if(!offen){ toast(zuNeu ? 'Als Neukauf eingetragen' : 'Als Überprüfung eingetragen'); modalLieferschein(berichte, k); } }); });
+    };
+  });
   var lsMailCb = document.getElementById('lsMailOk');
   if(lsMailCb) lsMailCb.onchange = function(){ document.getElementById('lsMailBox').style.display = lsMailCb.checked ? 'block' : 'none'; if(lsMailCb.checked) setTimeout(function(){ var m = document.getElementById('lsMailAdr'); if(m && !m.value) m.focus(); }, 50); };
 
