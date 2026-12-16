@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 12:15';
-var APP_VERSION_TEXT = '16.12. 12:15';
+var APP_VERSION = '2026-12-16 12:30';
+var APP_VERSION_TEXT = '16.12. 12:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1422,10 +1422,10 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
   }, 90000);
 
   setTimeout(function(){
-    var bruchCss = { p: [], t: [] };
+    var bruchCss = { p: [], t: [], f: [] };
     var cssBreite = quer ? 1100 : 780;
     var messeBruch = function(wurzel){
-      var liste = [], tabellen = [];
+      var liste = [], tabellen = [], zwang = [];
       try {
         var box = wurzel.getBoundingClientRect();
         var sammle = function(sel, kante){
@@ -1448,8 +1448,11 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
           var rt = t.getBoundingClientRect(), rh = th.getBoundingClientRect();
           tabellen.push({ top: rt.top - box.top, kopfOben: rh.top - box.top, kopfUnten: rh.bottom - box.top, unten: rt.bottom - box.top });
         });
-      } catch(e){ liste = []; tabellen = []; }
-      return { p: liste, t: tabellen };
+        // erzwungene Seitenumbrueche (z.B. neuer Bericht beginnt immer auf neuer Seite)
+        wurzel.querySelectorAll('.pdf-umbruch').forEach(function(el){ zwang.push(el.getBoundingClientRect().top - box.top); });
+        zwang.sort(function(x, y){ return x - y; });
+      } catch(e){ liste = []; tabellen = []; zwang = []; }
+      return { p: liste, t: tabellen, f: zwang };
     };
     bruchCss = messeBruch(pa);
     // Defekte / leere Bilder (z.B. leere Unterschrift 'data:,') würden die PDF-Erstellung abbrechen -> durch Platzhalter ersetzen
@@ -1649,6 +1652,7 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
       // Seitenumbruch nur an sauberen Stellen (zwischen Tabellenzeilen / Kästen), nie mitten durch eine Zeile
       var faktorPx = canvas.width / cssBreite;
       var bruchPunkte = bruchCss.p.map(function(v){ return Math.round(v * faktorPx); });
+      var zwangPunkte = (bruchCss.f || []).map(function(v){ return Math.round(v * faktorPx); });
       var tabellenPx = bruchCss.t.map(function(t){ return { top: Math.round(t.top * faktorPx), kopfOben: Math.round(t.kopfOben * faktorPx), kopfUnten: Math.round(t.kopfUnten * faktorPx), unten: Math.round(t.unten * faktorPx) }; });
       // Kopfzeile der Tabelle, in der eine Folgeseite beginnt (wird dort oben wiederholt)
       var kopfFuer = function(startPx){
@@ -1674,6 +1678,9 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
           for(var ci = bruchPunkte.length - 1; ci >= 0; ci--){
             if(bruchPunkte[ci] <= ziel && bruchPunkte[ci] > seg + platz * 0.35){ ende = bruchPunkte[ci]; break; }
           }
+        }
+        for(var zi = 0; zi < zwangPunkte.length; zi++){
+          if(zwangPunkte[zi] > seg + 20 && zwangPunkte[zi] < ende){ ende = zwangPunkte[zi]; break; }
         }
         umbrueche.push([seg, ende, kopfT]);
         seg = ende;
@@ -14794,7 +14801,7 @@ function modalBerichteMehrere(liste){
   var k = kundeFuerPruefung(liste[0]);
   var tag = fmtDate(liste[0].erledigtAm || liste[0].datum);
   var bauen = function(){
-    return liste.map(function(p, i){ return (i > 0 ? '<div style="page-break-before:always;"></div>' : '') + buildBerichtHtml(p, k); }).join('');
+    return liste.map(function(p, i){ return (i > 0 ? '<div class="pdf-umbruch" style="page-break-before:always; height:0;"></div>' : '') + buildBerichtHtml(p, k); }).join('');
   };
   var html = '';
   html += '<div class="modal-head no-print"><h3>Prüfberichte ' + tag + ' (' + liste.length + ')</h3><button class="close" id="mClose">&times;</button></div>';
@@ -24411,7 +24418,7 @@ function lsKombiErstellen(berichte, k, daten, optWerte, statusEl, fertig){
         var mitRwa = berichte.some(function(b){ try{ return istNurRwaBericht(b); }catch(eR){ return false; } });
         var html = mitRwa ? '' : '<div class="nur-hochformat"></div>';
         for(var bi = 0; bi < berichte.length; bi++){
-          if(bi > 0) html += '<div style="page-break-before:always;"></div>';
+          if(bi > 0) html += '<div class="pdf-umbruch" style="page-break-before:always; height:0;"></div>';
           html += buildSammelberichtHtml(berichte[bi], k);
         }
         window.__bsvPdfBlobZiel = function(blob, fehler){
