@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 17:45';
-var APP_VERSION_TEXT = '16.12. 17:45';
+var APP_VERSION = '2026-12-16 18:00';
+var APP_VERSION_TEXT = '16.12. 18:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3028,7 +3028,7 @@ function dashKontrolleModal(tage, titel){
 }
 function renderDashboard(){
   setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} try{ sbDoppelPruefungReparieren(); }catch(eSD){} }, 800);
-  var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p) && !reparaturMangelGemeldet(p); });
+  var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p) && !pruefungSchonKontrolliert(p); });
   var jetztFuerMonatslaenge = new Date();
   var naechsterMonatDatum = new Date(jetztFuerMonatslaenge.getFullYear(), jetztFuerMonatslaenge.getMonth() + 1, 1);
   var naechsterMonatIndex = naechsterMonatDatum.getMonth();
@@ -8364,6 +8364,18 @@ function reparaturNachziehenRueckgaengig(){
 }
 // Geraet wurde kontrolliert, Ergebnis "Reparatur noetig" (Mangel offen oder dem Kunden mitgeteilt):
 // Pruefung ist NICHT gueltig (altes Datum bleibt), steht aber nicht mehr bei "Ueberfaellig"
+// Offene Pruefung gilt als erledigt, wenn das Geraet im Zeitraum dieser Pruefung schon kontrolliert wurde
+// (In Ordnung -> Datum beim Geraet ist neuer; Reparatur noetig -> Mangel gemeldet)
+function pruefungSchonKontrolliert(p){
+  if(!p || p.erledigt) return false;
+  if(reparaturMangelGemeldet(p)) return true;
+  var g = geraetById(p.geraetId);
+  if(!g || !g.letztePruefung) return false;
+  var faellig = String(p.datum || '').substring(0, 10), zuletzt = String(g.letztePruefung).substring(0, 10);
+  if(!faellig) return false;
+  var d = (new Date(faellig + 'T12:00:00') - new Date(zuletzt + 'T12:00:00')) / 86400000;
+  return d <= Math.min(60, (parseInt(g.intervallMonate, 10) || 12) * 15);
+}
 function reparaturMangelGemeldet(p){
   if(!p || p.erledigt) return false;
   var lp = letztePruefungFuerGeraet(p.geraetId);
@@ -8371,9 +8383,10 @@ function reparaturMangelGemeldet(p){
   var kontrolliert = String(lp.erledigtAm || '').substring(0, 10);
   var faellig = String(p.datum || '').substring(0, 10);
   if(!kontrolliert || !faellig) return false;
-  // Kontrolle fand im Zeitraum dieser faelligen Pruefung statt (bis 60 Tage davor)
+  // Kontrolle fand im Zeitraum dieser faelligen Pruefung statt (bis 60 Tage davor, bei kurzen Intervallen weniger)
+  var gM = geraetById(p.geraetId);
   var d = (new Date(faellig + 'T12:00:00') - new Date(kontrolliert + 'T12:00:00')) / 86400000;
-  return d <= 60;
+  return d <= Math.min(60, ((gM && parseInt(gM.intervallMonate, 10)) || 12) * 15);
 }
 
 // Doppelt pruefen sperren: wurde schon (innerhalb 24 h) geprueft -> Hinweis; nur der Chef darf bewusst nochmal speichern
@@ -19207,6 +19220,7 @@ function modalFaelligePruefungen(modus){
   (state.pruefungen || []).forEach(function(p){
     if(p.erledigt || !p.datum) return;
     if(!kundeIstAktiv(p.kundeId)) return;
+    if(pruefungSchonKontrolliert(p)) return;
     var d = String(p.datum).substring(0, 10);
     if(d < vonK || d > bisK) return;
     var g = geraetFuerPruefung(p);
