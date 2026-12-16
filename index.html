@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 13:30';
-var APP_VERSION_TEXT = '16.12. 13:30';
+var APP_VERSION = '2026-12-16 13:45';
+var APP_VERSION_TEXT = '16.12. 13:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3280,6 +3280,7 @@ function renderDashboard(){
       html += '<div class="card"' + (k ? ' data-id="' + k.id + '"' : '') + '>';
       html += '<div class="row"><h3>' + (k ? escapeHtml(kundeAnzeigeName(k)) : 'Unbekannt') + '</h3><span class="badge ok">' + liste.length + ' erledigt</span></div>';
       html += objektZeileHtml(k);
+      if(istVollsicht()) html += '<button type="button" class="etDatumBtn" data-ids="' + liste.map(function(x){ return x.id; }).join(',') + '" style="margin:4px 0 2px; border:1px solid #d9cbbb; background:#fff8ef; color:#8a5a00; border-radius:10px; padding:5px 10px; font-size:13px; font-weight:700; cursor:pointer;">&#128197; Prüfdatum ändern</button>';
       liste.forEach(function(p, idx){
         var ei = ergebnisInfo(p.ergebnis);
         html += '<div class="row" style="' + (idx > 0 ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : 'margin-top:6px;') + '"><span class="meta" style="flex:1;">' + pruefungAnzeigeText(p) + (p.erledigtVon ? '<br><b>von ' + escapeHtml(p.erledigtVon === 'Chef' ? CHEF_NAME : p.erledigtVon) + '</b>' : '') + (p.bemerkung ? '<br>' + escapeHtml(p.bemerkung) : '') + '</span><span class="badge ' + ei.badgeCls + '">' + ei.label + '</span></div>';
@@ -20707,6 +20708,54 @@ function buildBegehungsberichtHtml(bericht, k){
 }
 
 
+// Pruefdatum einer oder mehrerer erledigter Pruefungen nachtraeglich korrigieren (Geraet, Folgetermin und Pruefbericht werden mitgezogen)
+function pruefDatumAendern(ids){
+  var ps = (state.pruefungen || []).filter(function(p){ return ids.indexOf(p.id) > -1 && p.erledigt; });
+  if(!ps.length) return;
+  var alt = lokTag(ps[0].erledigtAm);
+  var ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:16px;';
+  ov.innerHTML = '<div style="background:#fbf7f1; width:100%; max-width:420px; border-radius:16px; padding:16px;"><div style="font-size:18px; font-weight:800; margin-bottom:6px;">&#128197; Prüfdatum ändern</div><div style="font-size:14px; color:#6b5f55; margin-bottom:10px;">' + ps.length + ' Prüfung' + (ps.length === 1 ? '' : 'en') + ', eingetragen am ' + fmtDate(alt) + '. An welchem Tag wurde wirklich geprüft?</div><input type="date" id="pdaNeu" value="' + alt + '" style="width:100%; font-size:17px; padding:10px; border:1px solid #d9cbbb; border-radius:10px;"><div style="font-size:12.5px; color:#6b5f55; margin-top:8px;">Der nächste Termin und der Prüfbericht werden angepasst. Unterschriften bleiben.</div><div style="display:flex; gap:10px; margin-top:12px;"><button type="button" id="pdaAbbr" style="flex:1; border:1px solid #d9cbbb; background:#fff; border-radius:12px; padding:12px; font-size:16px;">Abbrechen</button><button type="button" id="pdaOk" style="flex:2; border:none; background:#e8541e; color:#fff; border-radius:12px; padding:12px; font-size:16px; font-weight:800;">Speichern</button></div></div>';
+  document.body.appendChild(ov);
+  document.getElementById('pdaAbbr').onclick = function(){ ov.remove(); };
+  document.getElementById('pdaOk').onclick = function(){
+    var neu = document.getElementById('pdaNeu').value;
+    if(!neu){ toast('Bitte ein Datum wählen'); return; }
+    if(neu > lokTag(new Date().toISOString())){ toast('Datum liegt in der Zukunft'); return; }
+    ov.remove();
+    var jobs = [], sbGemerkt = [];
+    ps.forEach(function(p){
+      var altTag = lokTag(p.erledigtAm);
+      p.erledigtAm = neu + 'T12:00:00';
+      jobs.push(['put', 'pruefungen', p]);
+      var g = geraetById(p.geraetId);
+      if(!g) return;
+      var altNaechste = g.naechstePruefung;
+      if(!g.letztePruefung || String(g.letztePruefung).substring(0, 10) === altTag || String(g.letztePruefung).substring(0, 10) < neu){
+        g.letztePruefung = neu;
+        if(p.ergebnis === 'In Ordnung' || p.ergebnis === 'Angeschlossen') g.naechstePruefung = naechsterTerminNach(neu + 'T12:00:00', g.intervallMonate);
+        jobs.push(['put', 'geraete', g]);
+        // offener Folgetermin auf das neue Datum
+        if(g.naechstePruefung !== altNaechste) (state.pruefungen || []).forEach(function(x){ if(x.geraetId === g.id && !x.erledigt && String(x.datum || '').substring(0, 10) === String(altNaechste || '').substring(0, 10)){ x.datum = g.naechstePruefung; jobs.push(['put', 'pruefungen', x]); } });
+      }
+      (state.sammelberichte || []).forEach(function(sb){
+        var ge = false;
+        (sb.geraeteSnapshot || []).forEach(function(x){
+          if(x.geraetId !== g.id) return;
+          if(String(x.letztePruefung || '').substring(0, 10) === altTag){ x.letztePruefung = neu; ge = true; }
+          if(x.naechstePruefung && altNaechste && String(x.naechstePruefung).substring(0, 10) === String(altNaechste).substring(0, 10) && g.naechstePruefung !== altNaechste){ x.naechstePruefung = g.naechstePruefung; ge = true; }
+        });
+        if(ge && sbGemerkt.indexOf(sb) < 0){ sbGemerkt.push(sb); jobs.push(['put', 'sammelberichte', sb]); }
+      });
+    });
+    var i = 0;
+    (function weiter(){
+      if(i >= jobs.length){ loadAll(function(){ render(); toast('Prüfdatum auf ' + fmtDate(neu) + ' geändert'); }); return; }
+      var j = jobs[i++];
+      dbPut(j[1], j[2], weiter);
+    })();
+  };
+}
 // Wurde das Geraet kuerzlich (bis 45 Tage) schon geprueft? Dann gilt diese Pruefung fuer den Bericht (nicht die naechste offene!)
 function sbLetzteKontrolle(g){
   if(!g) return null;
@@ -25983,6 +26032,9 @@ function bindDynamic(){
       box.querySelectorAll('.dashSucheKunde').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
     };
   }
+  document.querySelectorAll('.etDatumBtn').forEach(function(b){
+    b.onclick = function(ev){ if(ev) ev.stopPropagation(); pruefDatumAendern(b.getAttribute('data-ids').split(',')); };
+  });
   if(window.__dashScroll){
     window.__dashScroll = false;
     setTimeout(function(){
