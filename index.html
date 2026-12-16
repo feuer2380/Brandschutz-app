@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 13:00';
-var APP_VERSION_TEXT = '16.12. 13:00';
+var APP_VERSION = '2026-12-16 13:30';
+var APP_VERSION_TEXT = '16.12. 13:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3027,7 +3027,7 @@ function dashKontrolleModal(tage, titel){
   document.querySelectorAll('.dkTbNeu').forEach(function(b){ b.onclick = function(){ modalTagesberichtNeu(b.getAttribute('data-kid'), { datum: b.getAttribute('data-datum'), techniker: '', von: '' }); }; });
 }
 function renderDashboard(){
-  setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} }, 800);
+  setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} try{ sbDoppelPruefungReparieren(); }catch(eSD){} }, 800);
   var offen = state.pruefungen.filter(function(p){ return !p.erledigt && kundeIstAktiv(p.kundeId) && pruefungFuerMich(p) && !reparaturMangelGemeldet(p); });
   var jetztFuerMonatslaenge = new Date();
   var naechsterMonatDatum = new Date(jetztFuerMonatslaenge.getFullYear(), jetztFuerMonatslaenge.getMonth() + 1, 1);
@@ -11902,6 +11902,17 @@ function renderStatistik(){
   var statListe = alleErledigt.filter(function(p){ var pd = new Date(p.erledigtAm); return pd >= startBereich && pd <= endeBereich; });
   statListe.sort(function(a,b){ return new Date(b.erledigtAm) - new Date(a.erledigtAm); });
 
+  // RWA: alle Teile einer Anlage am selben Tag zaehlen als EINE Pruefung
+  (function(){
+    var gesehen = {};
+    statListe = statListe.filter(function(p){
+      var g = geraetFuerPruefung(p);
+      if(!g || String(g.kategorie || '').trim() !== 'RWA-Anlage') return true;
+      var key = tbAnlagenSchluessel(g) + '|' + lokTag(p.erledigtAm);
+      if(gesehen[key]) return false;
+      gesehen[key] = 1; return true;
+    });
+  })();
   if(subTab === 'pruefungen'){
     var anzInOrdnung = statListe.filter(function(p){ return p.ergebnis === 'In Ordnung' || p.ergebnis === 'Angeschlossen'; }).length;
     var anzReparatur = statListe.filter(function(p){ return p.ergebnis === 'Reparatur nötig'; }).length;
@@ -20696,6 +20707,62 @@ function buildBegehungsberichtHtml(bericht, k){
 }
 
 
+// Wurde das Geraet kuerzlich (bis 45 Tage) schon geprueft? Dann gilt diese Pruefung fuer den Bericht (nicht die naechste offene!)
+function sbLetzteKontrolle(g){
+  if(!g) return null;
+  var grenze = Date.now() - 45 * 86400000;
+  var l = (state.pruefungen || []).filter(function(p){ return p.geraetId === g.id && p.erledigt && p.erledigtAm && new Date(p.erledigtAm).getTime() >= grenze && !p.mitErledigt; });
+  l.sort(function(a, b){ return String(b.erledigtAm).localeCompare(String(a.erledigtAm)); });
+  return l[0] || null;
+}
+function lokTag(iso){ var x = new Date(iso); if(isNaN(x)) return String(iso || '').substring(0, 10); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+// Reparatur: beim Pruefbericht wurde statt der schon erledigten Pruefung die NAECHSTE offene Pruefung (Folgetermin) mit heutigem Datum erledigt
+var sbDoppelReparaturFertig = false;
+function sbDoppelPruefungReparieren(){
+  if(sbDoppelReparaturFertig || !state.rolle || !istVollsicht()) return;
+  sbDoppelReparaturFertig = true;
+  var jobs = [], betroffen = 0, sbGemerkt = [];
+  var alle = state.pruefungen || [];
+  alle.forEach(function(P){
+    if(!P.erledigt || !P.imSammelbericht || !P.erledigtAm || P.mitErledigt) return;
+    var pTag = lokTag(P.erledigtAm);
+    if(pTag < '2026-11-01' || pTag !== lokTag(P.imSammelbericht)) return;
+    var pZeit = new Date(P.erledigtAm).getTime();
+    var E = alle.filter(function(x){ return x !== P && x.geraetId === P.geraetId && x.erledigt && x.erledigtAm && !x.imSammelbericht && !x.mitErledigt && lokTag(x.erledigtAm) < pTag && pZeit - new Date(x.erledigtAm).getTime() <= 30 * 86400000; })
+      .sort(function(a, b){ return String(b.erledigtAm).localeCompare(String(a.erledigtAm)); })[0];
+    if(!E) return;
+    betroffen++;
+    ['bericht', 'imSammelbericht', 'unterschriftKunde', 'unterschriftTechniker'].forEach(function(f){ if(P[f] && !E[f]) E[f] = P[f]; });
+    jobs.push(['put', 'pruefungen', E]);
+    ['erledigtAm', 'erledigtVon', 'ergebnis', 'bemerkung', 'bericht', 'imSammelbericht', 'unterschriftKunde', 'unterschriftTechniker'].forEach(function(f){ delete P[f]; });
+    P.erledigt = false;
+    jobs.push(['put', 'pruefungen', P]);
+    alle.forEach(function(x){ if(x !== P && x.geraetId === P.geraetId && !x.erledigt) jobs.push(['del', 'pruefungen', x.id]); });
+    var g = geraetById(P.geraetId);
+    var eTag = lokTag(E.erledigtAm);
+    if(g){
+      g.letztePruefung = eTag;
+      if(P.datum) g.naechstePruefung = String(P.datum).substring(0, 10);
+      jobs.push(['put', 'geraete', g]);
+    }
+    (state.sammelberichte || []).forEach(function(sb){
+      var ge = false;
+      (sb.geraeteSnapshot || []).forEach(function(x){
+        if(x.geraetId !== P.geraetId) return;
+        if(String(x.letztePruefung || '').substring(0, 10) === pTag){ x.letztePruefung = eTag; ge = true; }
+        if(g && x.naechstePruefung && String(x.naechstePruefung).substring(0, 10) !== String(g.naechstePruefung || '').substring(0, 10)){ x.naechstePruefung = g.naechstePruefung; ge = true; }
+      });
+      if(ge && sbGemerkt.indexOf(sb) < 0){ sbGemerkt.push(sb); jobs.push(['put', 'sammelberichte', sb]); }
+    });
+  });
+  if(!jobs.length) return;
+  var i = 0;
+  (function weiter(){
+    if(i >= jobs.length){ loadAll(function(){ render(); toast(betroffen + ' Prüfung' + (betroffen === 1 ? '' : 'en') + ' richtiggestellt (Prüfbericht hatte den Folgetermin erledigt)'); }); return; }
+    var j = jobs[i++];
+    if(j[0] === 'del') dbDelete(j[1], j[2], weiter); else dbPut(j[1], j[2], weiter);
+  })();
+}
 function modalSammelbericht(kundeId, nurIds){
   var k = kundeById(kundeId);
   if(!k) return;
@@ -20776,12 +20843,12 @@ function modalSammelbericht(kundeId, nurIds){
           html += '<input type="text" class="sbDienstNotiz" data-gid="' + g.id + '" data-didx="' + dIdx + '" placeholder="Was ist los? (z.B. Einschlagscheibe gebrochen)" autocomplete="off" style="display:none; margin-top:6px; font-size:14px;"></div>';
         });
         html += '</div>';
-        html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + heuteLokalKurz() + '">';
+        html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + (sbLetzteKontrolle(g) ? lokTag(sbLetzteKontrolle(g).erledigtAm) : heuteLokalKurz()) + '">';
         html += '<label style="margin-top:6px; display:flex; align-items:center; gap:6px; font-weight:400;"><input type="checkbox" class="sbAusscheidenRWA" data-gid="' + g.id + '" style="width:auto;"> Gerät ausscheiden (defekt)</label>';
         html += '<label style="margin-top:6px;">Ersatzteile (je Zeile: Anzahl + Bezeichnung, z.B. &bdquo;1 Wartungsmeldemodul&ldquo;)</label><textarea id="sbRwaErsatz_' + g.id + '" rows="2" placeholder="1 Wartungsmeldemodul für Wartungsmeldung nach 12 Monaten"></textarea>';
         html += '<div style="display:flex; gap:8px;"><div style="flex:2;"><label style="margin-top:6px;">Akkutausch (Datum, falls heute gemacht)</label><input type="date" id="sbAkku_' + g.id + '" value="' + (g.akkuTauschDatum || '') + '"></div><div style="flex:1;"><label style="margin-top:6px;">Anzahl Akkus</label><input type="number" min="1" id="sbAkkuAnz_' + g.id + '" value="' + (g.akkuAnzahl || 1) + '"></div></div>';
       } else {
-        html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + heuteLokalKurz() + '">';
+        html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + (sbLetzteKontrolle(g) ? lokTag(sbLetzteKontrolle(g).erledigtAm) : heuteLokalKurz()) + '">';
         html += '<div style="display:flex; gap:6px; margin-top:10px;">';
         var istFuellKatSB = istFuellKategorie((g.kategorie || 'Feuerlöscher').trim());
         html += '<button type="button" class="' + klasse('in_ordnung') + '" data-gid="' + g.id + '" data-erg="in_ordnung" style="' + stil('in_ordnung') + '">' + (istFuellKatSB ? 'Angeschlossen' : 'In Ordnung') + '</button>';
@@ -21082,7 +21149,9 @@ function modalSammelbericht(kundeId, nurIds){
 
       var spId = state.schnellPruefId && state.schnellPruefId[g.id];
       var schnellP = spId ? state.pruefungen.filter(function(p){ return p.id === spId && p.erledigt && p.erledigtAm && (Date.now() - new Date(p.erledigtAm).getTime()) < 24 * 3600 * 1000; })[0] : null;
-      var offenePruefung = schnellP || state.pruefungen.filter(function(p){ return p.geraetId === g.id && !p.erledigt; })[0];
+      var frischP = null;
+      if(!schnellP){ var fk = sbLetzteKontrolle(g); if(fk && lokTag(fk.erledigtAm) === (pruefdatumWertVorab || jetztIso.substring(0, 10))) frischP = fk; }
+      var offenePruefung = schnellP || frischP || state.pruefungen.filter(function(p){ return p.geraetId === g.id && !p.erledigt; })[0];
       if(!offenePruefung){
         offenePruefung = { id: uid(), kundeId: kundeId, geraetId: g.id, typ: g.typ, datum: erledigtAmWert.substring(0,10), erledigt: false };
       }
@@ -21091,7 +21160,7 @@ function modalSammelbericht(kundeId, nurIds){
         g.naechstePruefung = state.schnellAlt[g.id].n || g.naechstePruefung;
       }
       offenePruefung.erledigt = true;
-      offenePruefung.erledigtAm = (schnellP && !istRueckwirkendSb) ? schnellP.erledigtAm : erledigtAmWert;
+      offenePruefung.erledigtAm = frischP ? frischP.erledigtAm : ((schnellP && !istRueckwirkendSb) ? schnellP.erledigtAm : erledigtAmWert);
       offenePruefung.erledigtVon = (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || 'Mitarbeiter'));
       offenePruefung.bericht = true;
       offenePruefung.imSammelbericht = jetztIso;
