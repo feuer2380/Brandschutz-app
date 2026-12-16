@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 14:20';
-var APP_VERSION_TEXT = '16.12. 14:20';
+var APP_VERSION = '2026-12-16 15:00';
+var APP_VERSION_TEXT = '16.12. 15:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -9497,6 +9497,32 @@ function renderKundeDetail(kundeId){
   var rbAnzahl = rueckblickEintraege(kundeId, 0).length;
   html += '<button class="btn block secondary" style="margin-top:10px;" id="rueckblickBtn">Ausgeschiedene / getauschte Geräte' + (rbAnzahl ? ' (' + rbAnzahl + ')' : '') + '</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="qrKundeBtn">QR-Code für Kunde anzeigen</button>';
+  // Berichte beim Kunden (letzte 2 Jahre): Tagesberichte und Pruefberichte zum Nachschauen
+  try{
+    var grenze2J = new Date(); grenze2J.setFullYear(grenze2J.getFullYear() - 2);
+    var g2 = lokTag(grenze2J.toISOString());
+    var kdBer = [];
+    (state.tagesberichte || []).forEach(function(tb){ if(tb.kundeId === k.id && String(tb.datum || '').substring(0, 10) >= g2) kdBer.push({ art: 'tb', id: tb.id, datum: String(tb.datum || '').substring(0, 10), titel: 'Tagesbericht', info: tb.taetigkeit ? String(tb.taetigkeit).split('\n')[0] : '' }); });
+    (state.sammelberichte || []).forEach(function(sb){
+      if(sb.kundeId !== k.id || String(sb.datum || '').substring(0, 10) < g2) return;
+      var snap = sb.geraeteSnapshot || [], kats = {};
+      snap.forEach(function(x){ kats[String(x.kategorie || 'Feuerlöscher').trim()] = 1; });
+      kdBer.push({ art: 'sb', id: sb.id, datum: lokTag(sb.datum), titel: 'Prüfbericht' + (sb.berichtNr ? ' ' + sb.berichtNr : ''), info: Object.keys(kats).join(', ') + ' · ' + snap.length + ' Gerät' + (snap.length === 1 ? '' : 'e') + (sb.lsOpt ? ' · mit Lieferschein' : '') });
+    });
+    kdBer.sort(function(a, b){ return b.datum.localeCompare(a.datum); });
+    html += '<div class="section-title" style="margin-top:22px;">&#128194; Berichte (letzte 2 Jahre) &middot; ' + kdBer.length + '</div>';
+    if(!kdBer.length) html += '<div class="empty kompakt">Noch keine Tages- oder Prüfberichte</div>';
+    else {
+      html += '<div class="card" style="padding:4px 12px;">';
+      kdBer.forEach(function(b, i){
+        html += '<button type="button" class="kdBerichtOeffnen" data-art="' + b.art + '" data-id="' + escapeHtml(b.id) + '" style="width:100%; display:flex; align-items:center; gap:10px; background:none; border:none; border-top:' + (i ? '1px solid #eee2d3' : 'none') + '; padding:10px 0; text-align:left; cursor:pointer; color:inherit;">';
+        html += '<span style="font-size:22px;">' + (b.art === 'tb' ? '&#128221;' : '&#128196;') + '</span>';
+        html += '<span style="flex:1; min-width:0;"><b>' + fmtDate(b.datum) + '</b> &middot; ' + escapeHtml(b.titel) + (b.info ? '<br><span class="meta" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block;">' + escapeHtml(b.info) + '</span>' : '') + '</span>';
+        html += '<span style="font-size:22px; opacity:.6;">&rsaquo;</span></button>';
+      });
+      html += '</div>';
+    }
+  }catch(eKB){}
 
   return html;
 }
@@ -26498,6 +26524,9 @@ function bindDynamic(){
 
   var tagesberichtBtn = document.getElementById('tagesberichtBtn');
   if(tagesberichtBtn) tagesberichtBtn.onclick = function(){ modalTagesberichtListe(state.activeKundeId); };
+  document.querySelectorAll('.kdBerichtOeffnen').forEach(function(b){
+    b.onclick = function(ev){ if(ev) ev.stopPropagation(); var id = b.getAttribute('data-id'); if(b.getAttribute('data-art') === 'tb') modalTagesberichtAnsicht(id); else modalSammelberichtAnsicht(id); };
+  });
 
   var fuellhistorieKundeBtn = document.getElementById('fuellhistorieKundeBtn');
   if(fuellhistorieKundeBtn) fuellhistorieKundeBtn.onclick = function(){ modalFuellhistorieListe(state.activeKundeId); };
