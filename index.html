@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 15:10';
-var APP_VERSION_TEXT = '16.12. 15:10';
+var APP_VERSION = '2026-12-16 17:15';
+var APP_VERSION_TEXT = '16.12. 17:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3103,6 +3103,35 @@ function renderDashboard(){
   html += '<div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:0 0 10px;"><button type="button" onclick="state.tab = \'scan\'; render(); window.scrollTo(0, 0);" style="display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(16,18,23,.84); border:2px solid #8fa3c0; border-radius:14px; padding:10px; color:#fff; font-size:16px; font-weight:800; cursor:pointer;"><span style="font-size:20px;">&#128247;</span> Scan</button><button type="button" onclick="modalKalenderTermin(null, kalHeuteKey());" style="display:flex; align-items:center; justify-content:center; gap:8px; background:rgba(16,18,23,.84); border:2px solid #ffd21a; border-radius:14px; padding:10px; color:#ffd21a; font-size:16px; font-weight:800; cursor:pointer;"><span style="font-size:22px;">&#10133;</span> Neuer Auftrag</button></div>';
   // 2) Suche direkt in der Uebersicht
   html += '<div style="position:sticky; top:0; z-index:25; margin:0 0 8px; padding:6px 0; background:rgba(20,15,12,.92); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);"><input id="dashSuche" type="search" autocomplete="off" placeholder="&#128269; Kunde, Objekt oder Kundennummer suchen" style="margin:0;"><div id="dashSucheTreffer" style="position:absolute; left:0; right:0; top:100%; z-index:30;"></div></div>';
+  // 0) Noch zu erledigen: Termine, deren Zeit vorbei ist, die aber noch nicht erledigt sind (letzte 30 Tage)
+  try{
+    var jT = new Date();
+    var hK0 = lokTag(jT.toISOString()), jZ0 = ('0' + jT.getHours()).slice(-2) + ':' + ('0' + jT.getMinutes()).slice(-2);
+    var vK0 = lokTag(new Date(jT.getTime() - 30 * 86400000).toISOString());
+    var nochOffen = (state.termine || []).filter(function(t){
+      if(t.erledigt) return false;
+      var d = String(t.datum || '').substring(0, 10);
+      if(!d || d < vK0 || d > hK0) return false;
+      if(d === hK0 && (!t.zeit || t.zeit >= jZ0)) return false;
+      var pl = t.personen || [];
+      if(istEingeschraenkt() && pl.indexOf('alle') < 0 && pl.indexOf(state.mitarbeiterName) < 0) return false;
+      return true;
+    }).sort(function(a, b){ return (String(a.datum).substring(0, 10) + (a.zeit || '')).localeCompare(String(b.datum).substring(0, 10) + (b.zeit || '')); });
+    if(nochOffen.length){
+      html += '<div style="background:rgba(120,20,14,.9); border:2px solid #ff4d42; border-radius:16px; padding:10px 12px; margin:0 0 10px; color:#fff; box-shadow:0 0 12px #ff4d4255;">';
+      html += '<div style="font-size:16px; font-weight:800; margin-bottom:4px;">&#9888;&#65039; Achtung &ndash; noch zu erledigen (' + nochOffen.length + ')</div>';
+      nochOffen.slice(0, 6).forEach(function(t, i){
+        var tk = t.kundeId ? kundeById(t.kundeId) : null;
+        var d = String(t.datum).substring(0, 10).split('-');
+        html += '<div style="display:flex; align-items:center; gap:8px; border-top:' + (i ? '1px solid rgba(255,255,255,.18)' : 'none') + '; padding:8px 0;">';
+        html += '<div class="noTerminOeffnen" data-kid="' + (tk ? tk.id : '') + '" style="flex:1; min-width:0; cursor:pointer;"><div style="font-size:13px; color:#ffc9c4; font-weight:700;">' + d[2] + '.' + d[1] + '.' + (t.zeit ? ' ' + escapeHtml(t.zeit) : '') + '</div><div style="font-size:15px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(tk ? kundeAnzeigeName(tk) : (t.titel || 'Termin')) + '</div>' + (tk && t.titel ? '<div style="font-size:13px; color:#ffd9d5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(t.titel) + '</div>' : '') + '</div>';
+        html += '<button type="button" class="noTerminErl" data-tid="' + escapeHtml(t.id) + '" style="flex-shrink:0; border:2px solid #3ddc6a; background:#145026; color:#fff; border-radius:10px; padding:8px 10px; font-size:14px; font-weight:800; cursor:pointer;">&#10003; Erledigt</button>';
+        html += '</div>';
+      });
+      if(nochOffen.length > 6) html += '<div style="font-size:12.5px; color:#ffc9c4;">+ ' + (nochOffen.length - 6) + ' weitere im Kalender</div>';
+      html += '</div>';
+    }
+  }catch(eNO){}
   // 1) Naechster Termin (heute oder die naechsten 7 Tage) mit Anrufen + Navi
   try{
     var heuteKeyMT = jetzt.getFullYear() + '-' + ('0' + (jetzt.getMonth() + 1)).slice(-2) + '-' + ('0' + jetzt.getDate()).slice(-2);
@@ -3698,6 +3727,23 @@ function renderDashboard(){
       '<span style="display:block; font-size:14px; font-weight:700; line-height:1.2; margin-top:3px;">' + txt + '</span>' + (extra || '') + '</span></button>';
   };
   leiste += '<style>.dashGross{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:0 0 12px;} .dashKarten{display:grid; grid-template-columns:minmax(0, 1fr); gap:0 12px;} @media (min-width:760px){ .dashGross{grid-template-columns:repeat(4, minmax(0, 1fr));} .dashKarten{grid-template-columns:repeat(2, minmax(0, 1fr));} }</style>';
+  // Zu pruefen: dieser Monat (Rest) und naechster Monat - gleich oben, antippen zeigt die Kunden
+  (function(){
+    var kAnz = function(l){ var m = {}; l.forEach(function(p){ var kk = kundeFuerPruefung(p); m[kk ? kk.id : (p.kundeId || '?')] = 1; }); return Object.keys(m).length; };
+    var zk = function(reiter, farbe, bg, titel, l, extra){
+      var nK = kAnz(l);
+      return '<button type="button" class="dashReiterBtn" data-reiter="' + reiter + '" style="flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:' + bg + '; border:2px solid ' + farbe + '; border-radius:14px; padding:10px 12px; color:#fff; cursor:pointer; box-shadow:0 0 10px ' + farbe + '44;">' +
+        '<span style="font-size:13px; font-weight:700; color:#e6e8ec;">' + titel + '</span>' +
+        '<span><b style="font-size:26px; line-height:1;">' + nK + '</b> <span style="font-size:14px; font-weight:700;">Kunde' + (nK === 1 ? '' : 'n') + '</span></span>' +
+        '<span style="font-size:12.5px; color:#d6dbe2;">' + l.length + ' Prüfung' + (l.length === 1 ? '' : 'en') + (extra || '') + ' &rsaquo;</span></button>';
+    };
+    leiste += '<div style="font-size:15px; font-weight:800; color:#fff; margin:0 0 6px; text-shadow:0 1px 3px rgba(0,0,0,.6);">&#128203; Zu prüfen &ndash; antippen zeigt die Kunden</div>';
+    leiste += '<div style="display:flex; gap:10px; margin:0 0 12px;">';
+    if(ueberfaelligPruefungen.length) leiste += zk('ueber', '#ff4d42', 'rgba(110,18,14,.86)', '&#9888;&#65039; Überfällig', ueberfaelligPruefungen);
+    leiste += zk('monat', '#ffb020', 'rgba(105,66,6,.86)', 'Rest ' + monatNamen[jetzt.getMonth()], diesenMonat);
+    leiste += zk('naechst', '#2f9bff', 'rgba(10,48,96,.86)', monatNamen[naechsterMonatIndex] + ' ' + naechsterMonatJahr, bald);
+    leiste += '</div>';
+  })();
   leiste += '<div class="dashGross">';
   if(istVollsicht()) leiste += gross('class="dashReiterBtn" data-reiter="heute"', '&#9989;', erledigtTag.length, (tagOffset === 0 ? 'Heute erledigt' : escapeHtml(tagTitel) + ' erledigt'), '#3ddc6a', 'rgba(20,80,38,.82)', aktR === 'heute');
   leiste += gross('class="dashReiterBtn" data-reiter="ueber"', '&#9888;&#65039;', ueberfaelligPruefungen.length, 'Überfällig', '#ff4d42', 'rgba(110,18,14,.84)', aktR === 'ueber', ueberfaelligPruefungen.length ? '<span style="display:inline-block; margin-top:4px; background:#d92b20; color:#fff; border-radius:8px; padding:1px 8px; font-size:12px; font-weight:700;">dringend</span>' : '');
@@ -3727,7 +3773,8 @@ function renderDashboard(){
   leiste += taZeile('class="dashReiterBtn" data-reiter="naechst"', '&#128198;', monatNamen[naechsterMonatIndex] + ' ' + naechsterMonatJahr, bald.length + ' Prüfung' + (bald.length === 1 ? '' : 'en') + ' fällig', false);
   try{
     var hKeyN = kalHeuteKey();
-    var naechT = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) >= hKeyN && (!istEingeschraenkt() || (t.personen || []).indexOf('alle') > -1 || (t.personen || []).indexOf(state.mitarbeiterName) > -1); }).sort(function(a, b){ return String(a.datum).substring(0, 10).localeCompare(String(b.datum).substring(0, 10)) || (a.zeit || '99:99').localeCompare(b.zeit || '99:99'); })[0];
+    var jzN = ('0' + new Date().getHours()).slice(-2) + ':' + ('0' + new Date().getMinutes()).slice(-2);
+    var naechT = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) >= hKeyN && !(String(t.datum || '').substring(0, 10) === hKeyN && t.zeit && t.zeit < jzN) && (!istEingeschraenkt() || (t.personen || []).indexOf('alle') > -1 || (t.personen || []).indexOf(state.mitarbeiterName) > -1); }).sort(function(a, b){ return String(a.datum).substring(0, 10).localeCompare(String(b.datum).substring(0, 10)) || (a.zeit || '99:99').localeCompare(b.zeit || '99:99'); })[0];
     if(naechT){
       var nd = String(naechT.datum).substring(0, 10).split('-');
       var nTit = naechT.titel || naechT.text || 'Termin';
@@ -26035,6 +26082,8 @@ function bindDynamic(){
   if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ if(!window.__tbUeb) window.__tbUeb = { monat: 'alle', such: '', status: 'offen', art: 'alle' }; else { window.__tbUeb.status = 'offen'; window.__tbUeb.monat = 'alle'; } modalTagesberichtUebersicht(); };
   var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
   var dtaB = document.getElementById('dashTagesabschlussBtn'); if(dtaB) dtaB.onclick = function(){ dashKontrolleModal(1, '&#127769; Tagesabschluss'); };
+  document.querySelectorAll('.noTerminErl').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); kalTerminErledigt(b.getAttribute('data-tid'), true); toast('Termin erledigt'); }; });
+  document.querySelectorAll('.noTerminOeffnen').forEach(function(b){ b.onclick = function(){ var kid = b.getAttribute('data-kid'); if(kid && kundeById(kid)){ state.activeKundeId = kid; state.tab = 'kundeDetail'; } else state.tab = 'kalender'; render(); window.scrollTo(0, 0); }; });
   var mtk = document.getElementById('meinTagKunde');
   if(mtk) mtk.onclick = function(){
     var kid = mtk.getAttribute('data-kid');
