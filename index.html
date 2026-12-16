@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 12:45';
-var APP_VERSION_TEXT = '16.12. 12:45';
+var APP_VERSION = '2026-12-16 13:00';
+var APP_VERSION_TEXT = '16.12. 13:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22954,7 +22954,9 @@ function modalTagesberichtAnsicht(tbId){
     var pa = document.getElementById('printArea');
     pa.innerHTML = buildTagesberichtDruckHtml(tb, k, qrIdDruck);
     tbQrEinfuegen(qrIdDruck, k);
-    bsvDruckenOderTeilen(null, 'Tagesbericht.pdf', function(){
+    var tbBetreffD = tagesberichtBetreff(tb, k);
+    try{ lsBetreffKopieren(tbBetreffD); toast('Betreff kopiert: im Mail ins Betreff-Feld tippen \u2192 Einsetzen'); }catch(eBK){}
+    bsvDruckenOderTeilen(null, lsDateinameAusBetreff(tbBetreffD), function(){
       btn.disabled = false;
       btn.textContent = 'Drucken / Als PDF teilen';
     });
