@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 13:45';
-var APP_VERSION_TEXT = '16.12. 13:45';
+var APP_VERSION = '2026-12-16 14:20';
+var APP_VERSION_TEXT = '16.12. 14:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -19121,7 +19121,7 @@ document.addEventListener('click', function(ev){
   });
   dbPut('termine', t, function(){});
 }, true);
-var TERMIN_ARTEN = ['Löscher-Überprüfung', 'Reparatur', 'Neukauf', 'Füllung', 'Begehung', 'Notbeleuchtung', 'RWA', 'Brandschutztüren', 'Schulung'];
+var TERMIN_ARTEN = ['Kundenbesuch', 'Löscher-Überprüfung', 'Reparatur', 'Neukauf', 'Füllung', 'Begehung', 'Notbeleuchtung', 'RWA', 'Brandschutztüren', 'Schulung'];
 function kalTerminErledigt(id, an){
   var t = dashTerminFinden(id); if(!t) return;
   t.erledigt = !!an; t.erledigtAm = an ? new Date().toISOString() : null;
