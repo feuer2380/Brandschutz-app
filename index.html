@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 15:00';
-var APP_VERSION_TEXT = '16.12. 15:00';
+var APP_VERSION = '2026-12-16 15:10';
+var APP_VERSION_TEXT = '16.12. 15:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3126,7 +3126,7 @@ function renderDashboard(){
       var morgenKey = new Date(jetzt.getTime() + 86400000).toISOString().substring(0, 10);
       var wann = mtD === heuteKeyMT ? 'Heute' : (mtD === morgenKey ? 'Morgen' : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(mtD + 'T12:00:00').getDay()] + ' ' + fmtDate(mtD).substring(0, 6));
       html += '<div style="background:rgba(16,18,23,.84); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); border:1px solid #5aa9ff; border-radius:16px; padding:12px; margin:0 0 10px; color:#fff;">';
-      html += '<div id="meinTagKunde" style="cursor:pointer;"><div style="font-size:12.5px; color:#8fc3ff; font-weight:700;">&#128197; Nächster Termin &middot; ' + wann + (mtNext.zeit ? ', ' + escapeHtml(mtNext.zeit) : '') + (mtHeute ? ' <span style="color:#b9bec7; font-weight:500;">(heute ' + mtHeute + ')</span>' : '') + '</div>';
+      html += '<div id="meinTagKunde" data-kid="' + (mtK ? mtK.id : '') + '" style="cursor:pointer;"><div style="font-size:12.5px; color:#8fc3ff; font-weight:700;">&#128197; Nächster Termin &middot; ' + wann + (mtNext.zeit ? ', ' + escapeHtml(mtNext.zeit) : '') + (mtHeute ? ' <span style="color:#b9bec7; font-weight:500;">(heute ' + mtHeute + ')</span>' : '') + '</div>';
       html += '<div style="font-size:17px; font-weight:800; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(mtK ? kundeAnzeigeName(mtK) : (mtNext.titel || 'Termin')) + '</div>';
       if(mtK && mtK.objekt) html += '<div style="font-size:13px; color:#ffb74d;">&#127970; ' + escapeHtml(objektKurz(mtK)) + '</div>';
       if(mtAdr) html += '<div style="font-size:13px; color:#b9bec7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(mtAdr) + '</div>';
@@ -26036,7 +26036,11 @@ function bindDynamic(){
   var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
   var dtaB = document.getElementById('dashTagesabschlussBtn'); if(dtaB) dtaB.onclick = function(){ dashKontrolleModal(1, '&#127769; Tagesabschluss'); };
   var mtk = document.getElementById('meinTagKunde');
-  if(mtk) mtk.onclick = function(){ meinTagModal(); };
+  if(mtk) mtk.onclick = function(){
+    var kid = mtk.getAttribute('data-kid');
+    if(kid && kundeById(kid)){ state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); window.scrollTo(0, 0); }
+    else { state.tab = 'kalender'; render(); window.scrollTo(0, 0); }
+  };
   var dsu = document.getElementById('dashSuche');
   if(dsu){
     var dsn = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss'); };
