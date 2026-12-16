@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 18:00';
-var APP_VERSION_TEXT = '16.12. 18:00';
+var APP_VERSION = '2026-12-16 18:30';
+var APP_VERSION_TEXT = '16.12. 18:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3700,12 +3700,13 @@ function renderDashboard(){
   leiste += '<style>.dashGross{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin:0 0 12px;} .dashKarten{display:grid; grid-template-columns:minmax(0, 1fr); gap:0 12px;} @media (min-width:760px){ .dashGross{grid-template-columns:repeat(4, minmax(0, 1fr));} .dashKarten{grid-template-columns:repeat(2, minmax(0, 1fr));} }</style>';
   // Zu pruefen: dieser Monat (Rest) und naechster Monat - gleich oben, antippen zeigt die Kunden
   (function(){
-    var kAnz = function(l){ var m = {}; l.forEach(function(p){ var kk = kundeFuerPruefung(p); m[kk ? kk.id : (p.kundeId || '?')] = 1; }); return Object.keys(m).length; };
+    var kAnz = function(l){ var m = {}; l.forEach(function(p){ var kk = kundeFuerPruefung(p); m[kk ? kk.id : (p.kundeId || '?')] = 1; }); var ohne = 0, mit = 0; Object.keys(m).forEach(function(id){ if(fpTerminFuerKunde(id)) mit++; else ohne++; }); return { ohne: ohne, mit: mit }; };
     var zk = function(reiter, farbe, bg, titel, l, extra){
-      var nK = kAnz(l);
+      var kz = kAnz(l), nK = kz.ohne;
+      extra = (extra || '') + (kz.mit ? '<br><span style="color:#7dffa0; font-weight:700;">&#9989; ' + kz.mit + ' mit Termin</span>' : '');
       return '<button type="button" class="fpOeffnen" data-fp="' + reiter + '" style="flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; background:' + bg + '; border:2px solid ' + farbe + '; border-radius:14px; padding:10px 12px; color:#fff; cursor:pointer; box-shadow:0 0 10px ' + farbe + '44;">' +
         '<span style="font-size:13px; font-weight:700; color:#e6e8ec;">' + titel + '</span>' +
-        '<span><b style="font-size:26px; line-height:1;">' + nK + '</b> <span style="font-size:14px; font-weight:700;">Kunde' + (nK === 1 ? '' : 'n') + '</span></span>' +
+        '<span><b style="font-size:26px; line-height:1;">' + nK + '</b> <span style="font-size:14px; font-weight:700;">' + (nK === 1 ? 'Kunde' : 'Kunden') + ' ohne Termin</span></span>' +
         '<span style="font-size:12.5px; color:#d6dbe2;">' + l.length + ' Prüfung' + (l.length === 1 ? '' : 'en') + (extra || '') + ' &rsaquo;</span></button>';
     };
     leiste += '<div style="display:flex; align-items:center; gap:8px; margin:0 0 6px;"><span style="flex:1; font-size:15px; font-weight:800; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6);">&#128203; Zu prüfen &ndash; antippen zeigt die Kunden</span><button type="button" class="fpOeffnen" data-fp="zeitraum" style="border:1.5px solid #fff; background:rgba(0,0,0,.45); color:#fff; border-radius:12px; padding:5px 10px; font-size:13px; font-weight:800; cursor:pointer;">&#128269; Suchen / Datum</button></div>';
@@ -19197,6 +19198,11 @@ function fpKatKurz(kat){
   if(kat === 'Brandschutzbegehung') return 'Begehung';
   return kat;
 }
+function fpTerminFuerKunde(kid){
+  if(!kid) return null;
+  var heuteK = lokTag(new Date().toISOString());
+  return (state.termine || []).filter(function(t){ return t.kundeId === kid && !t.erledigt && String(t.datum || '').substring(0, 10) >= heuteK; }).sort(function(a, b){ return (String(a.datum) + (a.zeit || '')).localeCompare(String(b.datum) + (b.zeit || '')); })[0] || null;
+}
 function modalFaelligePruefungen(modus){
   var jetzt = new Date();
   var heuteK = lokTag(jetzt.toISOString());
@@ -19255,12 +19261,26 @@ function modalFaelligePruefungen(modus){
   if(f.modus === 'monat') h += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><button type="button" class="btn small secondary" id="fpZur">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:800; font-size:17px;">' + monatTitel + '</div><button type="button" class="btn small secondary" id="fpVor">&rsaquo;</button></div>';
   if(f.modus === 'zeitraum') h += '<div style="display:flex; gap:8px; margin-bottom:8px;"><div style="flex:1;"><label>von</label><input type="date" id="fpVon" value="' + escapeHtml(f.von || heuteK) + '"></div><div style="flex:1;"><label>bis</label><input type="date" id="fpBis" value="' + escapeHtml(f.bis || f.von || heuteK) + '"></div></div>';
   h += '<input type="search" id="fpSuch" autocomplete="off" placeholder="&#128269; Kunde, Ort oder Kundennummer suchen" value="' + escapeHtml(f.such) + '" style="margin-bottom:8px;">';
-  h += '<div class="meta" style="margin-bottom:8px;"><b>' + titel + ':</b> ' + reihe.length + ' Kunde' + (reihe.length === 1 ? '' : 'n') + ' &middot; ' + anzP + ' Prüfung' + (anzP === 1 ? '' : 'en') + '</div>';
+  var nMitT = reihe.filter(function(r){ return r.k && fpTerminFuerKunde(r.k.id); }).length;
+  h += '<div class="meta" style="margin-bottom:8px;"><b>' + titel + ':</b> ' + (reihe.length - nMitT) + ' ohne Termin' + (nMitT ? ' &middot; ' + nMitT + ' mit Termin &#9989;' : '') + ' &middot; ' + anzP + ' Prüfung' + (anzP === 1 ? '' : 'en') + '</div>';
   if(!reihe.length) h += '<div class="empty kompakt">Keine fälligen Prüfungen in diesem Zeitraum</div>';
-  reihe.forEach(function(r){
+  reihe.forEach(function(r){ r.termin = r.k ? fpTerminFuerKunde(r.k.id) : null; });
+  var ohneT = reihe.filter(function(r){ return !r.termin; }), mitT = reihe.filter(function(r){ return r.termin; });
+  if(reihe.length && !ohneT.length) h += '<div style="background:#e8f5ec; border:1.5px solid #2f7a4f; border-radius:12px; padding:10px 12px; margin-bottom:8px; font-weight:700; color:#1f5a37;">&#9989; Alle Kunden in diesem Zeitraum haben schon einen Termin.</div>';
+  if(ohneT.length) h += '<div style="font-weight:800; font-size:15px; margin:4px 0 6px; color:#c23f12;">&#128197; Noch ohne Termin (' + ohneT.length + ')</div>';
+  ohneT.concat(mitT).forEach(function(r, idx){
     var k = r.k;
     var adr = k ? routeAdresse(k) : '';
-    var termin = k ? (state.termine || []).filter(function(t){ return t.kundeId === k.id && !t.erledigt && String(t.datum || '').substring(0, 10) >= heuteK; }).sort(function(a, b){ return String(a.datum).localeCompare(String(b.datum)); })[0] : null;
+    var termin = r.termin;
+    if(termin && (idx === ohneT.length)) h += '<div style="font-weight:800; font-size:15px; margin:12px 0 6px; color:#2f7a4f;">&#9989; Termin schon eingetragen (' + mitT.length + ')</div>';
+    if(termin){
+      h += '<div class="card" style="margin-bottom:6px; background:#f1f8f3; border:1px solid #b9dcc5; padding:10px 12px;">';
+      h += '<div style="display:flex; align-items:center; gap:8px;"><div style="flex:1; min-width:0;"><div style="font-weight:800; font-size:15px;">' + escapeHtml(k ? kundeAnzeigeName(k) : 'Unbekannt') + '</div>' + (k && k.objekt ? '<div style="font-size:12.5px; color:#a66a00;">&#127970; ' + escapeHtml(objektKurz(k)) + '</div>' : '') + '<div style="font-size:13px; color:#1f5a37; font-weight:700; margin-top:2px;">&#128197; ' + fmtDate(String(termin.datum).substring(0, 10)) + (termin.zeit ? ' ' + escapeHtml(termin.zeit) : '') + ' &middot; fällig ' + fmtDate(r.erst).substring(0, 6) + '</div></div>';
+      h += '<button type="button" class="btn small secondary fpTerminAuf" data-tid="' + escapeHtml(termin.id) + '" style="flex-shrink:0;">Termin</button>';
+      if(k) h += '<button type="button" class="btn small secondary fpKunde" data-kid="' + escapeHtml(k.id) + '" style="flex-shrink:0;">Kunde</button>';
+      h += '</div></div>';
+      return;
+    }
     h += '<div class="card" style="margin-bottom:8px;">';
     h += '<div style="display:flex; align-items:flex-start; gap:8px;"><div style="flex:1; min-width:0;"><div style="font-weight:800; font-size:16px;">' + escapeHtml(k ? kundeAnzeigeName(k) : 'Unbekannt') + '</div>' + (k && k.objekt ? '<div style="font-size:13px; color:#a66a00;">&#127970; ' + escapeHtml(objektKurz(k)) + '</div>' : '') + (adr ? '<div class="meta">&#128205; ' + escapeHtml(adr) + '</div>' : '') + '</div>';
     h += '<div style="text-align:right; flex-shrink:0;"><div style="font-size:12px; color:#6b5f55;">fällig</div><div style="font-weight:800; color:' + (r.erst < heuteK ? '#c23f12' : '#2b211b') + ';">' + fmtDate(r.erst).substring(0, 6) + '</div></div></div>';
@@ -19281,6 +19301,7 @@ function modalFaelligePruefungen(modus){
   var su = document.getElementById('fpSuch'), suT = null;
   if(su) su.oninput = function(){ clearTimeout(suT); suT = setTimeout(function(){ f.such = su.value; modalFaelligePruefungen(); var n = document.getElementById('fpSuch'); if(n){ n.focus(); try{ n.setSelectionRange(n.value.length, n.value.length); }catch(e){} } }, 350); };
   document.querySelectorAll('.fpKunde').forEach(function(b){ b.onclick = function(){ closeModal(); state.activeKundeId = b.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); window.scrollTo(0, 0); }; });
+  document.querySelectorAll('.fpTerminAuf').forEach(function(b){ b.onclick = function(){ closeModal(); modalKalenderTermin(b.getAttribute('data-tid')); }; });
   document.querySelectorAll('.fpTermin').forEach(function(b){
     b.onclick = function(){
       var kid = b.getAttribute('data-kid'), k = kundeById(kid);
