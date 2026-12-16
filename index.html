@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 10:30';
-var APP_VERSION_TEXT = '16.12. 10:30';
+var APP_VERSION = '2026-12-16 11:00';
+var APP_VERSION_TEXT = '16.12. 11:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3724,9 +3724,13 @@ function renderDashboard(){
   }
   leiste += '</div>';
   // Knopfleiste mit grossen Symbolen
-  var sk = function(onc, sym, t, rot){ return '<button type="button" onclick="' + onc + '" style="flex:0 0 auto; width:84px; display:flex; flex-direction:column; align-items:center; gap:4px; background:' + (rot ? 'rgba(150,24,18,.85)' : 'rgba(30,36,48,.9)') + '; border:1.5px solid ' + (rot ? '#ff4d42' : 'rgba(255,255,255,.25)') + '; border-radius:14px; padding:10px 4px 8px; color:#fff; cursor:pointer;"><span style="font-size:28px; line-height:1;">' + sym + '</span><span style="font-size:11.5px; font-weight:700; white-space:nowrap;">' + t + '</span></button>'; };
+  var SKF = { rot: ['rgba(150,24,18,.85)', '#ff4d42'], blau: ['rgba(18,70,140,.9)', '#5aa9ff'], lila: ['rgba(70,50,170,.9)', '#9d8bff'] };
+  var sk = function(onc, sym, t, rot, id){ var fb = SKF[rot === true ? 'rot' : rot] || ['rgba(30,36,48,.9)', 'rgba(255,255,255,.25)']; return '<button type="button"' + (id ? ' id="' + id + '"' : '') + (onc ? ' onclick="' + onc + '"' : '') + ' style="flex:0 0 auto; width:84px; display:flex; flex-direction:column; align-items:center; gap:4px; background:' + fb[0] + '; border:1.5px solid ' + fb[1] + '; border-radius:14px; padding:10px 4px 8px; color:#fff; cursor:pointer;"><span style="font-size:28px; line-height:1;">' + sym + '</span><span style="font-size:11.5px; font-weight:700; white-space:nowrap;">' + t + '</span></button>'; };
   leiste += '<div style="' + GLAS + ' border:1.5px solid rgba(255,255,255,.18); border-radius:16px; padding:10px; margin:0 0 12px; display:flex; gap:8px; overflow-x:auto; -webkit-overflow-scrolling:touch;">';
-  leiste += sk("state.dashReiter = 'alles'; render();", '&#129519;', 'Geräte', true);
+  leiste += sk("state.dashReiter = 'alles'; window.__dashScroll = true; render();", '&#129519;', 'Geräte', true);
+  leiste += sk("state.tab = 'kalender'; render(); window.scrollTo(0, 0);", '&#128197;', 'Kalender', 'blau');
+  leiste += sk('', '&#127769;', 'Tagesabschluss', 'lila', 'dashTagesabschlussBtn');
+  leiste += sk("state.dashReiter = 'innen'; window.__dashScroll = true; render();", '&#128295;', 'Innenrevision');
   leiste += sk("state.tab = 'kunden'; render(); window.scrollTo(0, 0);", '&#127970;', 'Objekte');
   leiste += sk("state.tab = 'pruefungen'; render(); window.scrollTo(0, 0);", '&#128203;', 'Prüfplanung');
   leiste += sk("state.tab = 'berichte'; render(); window.scrollTo(0, 0);", '&#128214;', 'Berichte');
@@ -3736,9 +3740,6 @@ function renderDashboard(){
   // Pillen-Knoepfe
   var pill = function(attr, txt, an){ return '<button type="button" ' + attr + ' style="flex:0 0 auto; ' + GLAS + ' border:1px solid ' + (an ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.16)') + '; border-radius:20px; padding:7px 14px; color:#fff; font-size:14px; white-space:nowrap; cursor:pointer;">' + txt + '</button>'; };
   var kleinK = [];
-  kleinK.push('<button type="button" id="dashTagesabschlussBtn" style="flex:0 0 auto; border-radius:20px; padding:7px 14px; font-size:14px; font-weight:700; white-space:nowrap; cursor:pointer; ' + (jetzt.getHours() >= 15 ? 'background:#5b3fd6; color:#fff; border:1px solid #9d8bff;' : GLAS + ' color:#fff; border:1px solid rgba(255,255,255,.16);') + '">&#127769; Tagesabschluss</button>');
-  kleinK.push('<button type="button" onclick="state.tab = \'kalender\'; render(); window.scrollTo(0, 0);" style="flex:0 0 auto; border-radius:20px; padding:7px 14px; font-size:14px; font-weight:700; white-space:nowrap; cursor:pointer; background:#1d5fa8; color:#fff; border:1px solid #5aa9ff;">&#128197; Kalender</button>');
-  kleinK.push(pill('class="dashReiterBtn" data-reiter="innen"', 'Innenrevision', aktR === 'innen'));
   kleinK.push(pill('class="dashReiterBtn" data-reiter="alles"', 'Alles anzeigen', aktR === 'alles'));
   if(istVollsicht()){
     kleinK.push(pill('class="dashReiterAkt" data-aktion="baldDruck"', 'Bald fällig'));
@@ -25777,8 +25778,15 @@ function bindDynamic(){
       box.querySelectorAll('.dashSucheKunde').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
     };
   }
+  if(window.__dashScroll){
+    window.__dashScroll = false;
+    setTimeout(function(){
+      var ziel = Array.prototype.filter.call(document.querySelectorAll('.dSek'), function(d){ return d.style.display !== 'none' && d.offsetHeight > 0; })[0];
+      if(ziel) ziel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }
   document.querySelectorAll('.dashReiterBtn').forEach(function(b){
-    b.onclick = function(){ state.dashReiter = b.getAttribute('data-reiter'); render(); };
+    b.onclick = function(){ state.dashReiter = b.getAttribute('data-reiter'); window.__dashScroll = true; render(); };
   });
   document.querySelectorAll('.dashReiterAkt').forEach(function(b){
     b.onclick = function(){ var id = b.getAttribute('data-aktion') === 'baldDruck' ? 'baldFaelligDruckBtn' : 'pruefErinnernBtn'; var x = document.getElementById(id); if(x) x.click(); };
