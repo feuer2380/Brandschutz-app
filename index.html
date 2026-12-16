@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 12:30';
-var APP_VERSION_TEXT = '16.12. 12:30';
+var APP_VERSION = '2026-12-16 12:45';
+var APP_VERSION_TEXT = '16.12. 12:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2940,9 +2940,10 @@ function dashKontrolle(tage){
     if(!g || g.geloescht) return;
     var kat = String(g.kategorie || 'Feuerlöscher').trim();
     var gk = g.kundeId + '|' + d;
-    if(!geprueft[gk]){ geprueft[gk] = { kundeId: g.kundeId, datum: d, n: 0, ids: {} }; gepruefListe.push(geprueft[gk]); }
+    if(!geprueft[gk]){ geprueft[gk] = { kundeId: g.kundeId, datum: d, n: 0, ids: {}, pids: [] }; gepruefListe.push(geprueft[gk]); }
     if(!geprueft[gk].ids[g.id]){ geprueft[gk].ids[g.id] = 1; geprueft[gk].n++; }
-    if(kat === 'Brandschutzbegehung' || p.unterschriftTechniker || p.unterschriftKunde || p.imSammelbericht) return;
+    geprueft[gk].pids.push(p);
+    if(kat === 'Brandschutzbegehung' || p.unterschriftTechniker || p.unterschriftKunde || p.imSammelbericht || p.ohneBerichtAbgelegt) return;
     // Bericht zaehlt, wenn ein Pruefbericht dieses Kunden das Geraet enthaelt und am selben Tag oder danach gemacht wurde
     var drin = (state.sammelberichte || []).some(function(sb){
       if(sb.kundeId !== g.kundeId || lok(sb.datum || sb.erstelltAm || '') < lokMinus1(d)) return false;
@@ -2950,8 +2951,9 @@ function dashKontrolle(tage){
     });
     if(drin) return;
     var k = g.kundeId + '|' + d;
-    if(!ohne[k]){ ohne[k] = { kundeId: g.kundeId, datum: d, n: 0, ids: {} }; ohneListe.push(ohne[k]); }
+    if(!ohne[k]){ ohne[k] = { kundeId: g.kundeId, datum: d, n: 0, ids: {}, pids: [] }; ohneListe.push(ohne[k]); }
     if(!ohne[k].ids[g.id]){ ohne[k].ids[g.id] = 1; ohne[k].n++; }
+    ohne[k].pids.push(p);
   });
   var nichtAb = (state.tagesberichte || []).filter(function(tb){
     var d = String(tb.datum || '').length > 10 ? lok(tb.datum) : String(tb.datum || '');
@@ -2960,6 +2962,7 @@ function dashKontrolle(tage){
   });
   // gepruefte Objekte ohne Tagesbericht
   var ohneTb = gepruefListe.filter(function(e){
+    if(e.pids.length && e.pids.every(function(p){ return p.ohneTbAbgelegt; })) return false;
     return !(state.tagesberichte || []).some(function(t){
       var ids = objektIdsVon(t) || [t.kundeId];
       return ids.indexOf(e.kundeId) > -1 && ((t.objektDaten && t.objektDaten[e.kundeId]) || String(t.datum || '').substring(0, 10)) === e.datum;
@@ -2983,11 +2986,15 @@ function dashKontrolleModal(tage, titel){
     liste.forEach(zeile);
     h += '</div>';
   };
+  var dkAbl = {};
+  var ablKnopf = function(art, e){ var key = art + '|' + e.kundeId + '|' + e.datum; dkAbl[key] = e; return '<button type="button" class="dkAblegen" data-key="' + escapeHtml(key) + '" style="display:block; width:100%; margin-top:4px; border:1px dashed #a89886; background:#f6f1ea; color:#5b4a3c; border-radius:10px; padding:7px 10px; font-size:13.5px; font-weight:700; text-align:left;">&#128193; Ablegen &ndash; ' + (art === 'pb' ? 'kein Prüfbericht nötig' : 'kein Tagesbericht nötig') + '</button>'; };
   abschnitt('&#128196; Geprüft, aber kein Prüfbericht', '#c23f12', k.ohneBericht, function(e){
     h += '<button type="button" class="btn block secondary dkKunde" data-kid="' + e.kundeId + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(e.kundeId) + '<br><span class="meta">' + fmtDate(e.datum) + ' &ndash; ' + e.n + ' Gerät' + (e.n === 1 ? '' : 'e') + ' ohne Bericht &rsaquo;</span></button>';
+    h += ablKnopf('pb', e);
   });
   abschnitt('&#128221; Geprüft, aber kein Tagesbericht', '#b36b00', k.ohneTb, function(e){
     h += '<button type="button" class="btn block secondary dkTbNeu" data-kid="' + e.kundeId + '" data-datum="' + e.datum + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(e.kundeId) + '<br><span class="meta">' + fmtDate(e.datum) + ' &ndash; Tagesbericht anlegen &rsaquo;</span></button>';
+    h += ablKnopf('tb', e);
   });
   abschnitt('&#128230; Material nicht vom Lager abgebucht', '#8a5a00', k.nichtAbgebucht, function(tb){
     h += '<button type="button" class="btn block secondary dkTb" data-tb="' + tb.id + '" style="display:block; width:100%; text-align:left; margin-top:6px;">' + nm(tb.kundeId) + '<br><span class="meta">Tagesbericht ' + fmtDate(tb.datum) + ' &ndash; jetzt abbuchen &rsaquo;</span></button>';
@@ -3000,6 +3007,23 @@ function dashKontrolleModal(tage, titel){
   var d14 = document.getElementById('dk14'); if(d14) d14.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
   document.querySelectorAll('.dkKunde').forEach(function(b){ b.onclick = function(){ closeModal(); state.activeKundeId = b.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   document.querySelectorAll('.dkTb').forEach(function(b){ b.onclick = function(){ var tb = (state.tagesberichte || []).filter(function(x){ return x.id === b.getAttribute('data-tb'); })[0]; if(tb) tbLagerFenster(tb, function(){ dashKontrolleModal(tage, titel); }); }; });
+  document.querySelectorAll('.dkAblegen').forEach(function(b){
+    b.onclick = function(){
+      var key = b.getAttribute('data-key'), e = dkAbl[key];
+      if(!e) return;
+      var art = key.split('|')[0];
+      if(!confirm('Ablegen: ' + (art === 'pb' ? 'Für diese Prüfung wird kein Prüfbericht gebraucht.' : 'Für diesen Tag wird kein Tagesbericht gebraucht.') + '\n\nDie Prüfungen bleiben gespeichert, der Eintrag verschwindet aus der Kontrolle.')) return;
+      var liste = (e.pids || []).slice(), i = 0;
+      var heuteA = new Date().toISOString();
+      (function weiter(){
+        if(i >= liste.length){ toast('Abgelegt'); dashKontrolleModal(tage, titel); render(); return; }
+        var p = liste[i++];
+        if(art === 'pb'){ p.ohneBerichtAbgelegt = true; p.ohneBerichtAbgelegtAm = heuteA; }
+        else { p.ohneTbAbgelegt = true; p.ohneTbAbgelegtAm = heuteA; }
+        dbPut('pruefungen', p, weiter);
+      })();
+    };
+  });
   document.querySelectorAll('.dkTbNeu').forEach(function(b){ b.onclick = function(){ modalTagesberichtNeu(b.getAttribute('data-kid'), { datum: b.getAttribute('data-datum'), techniker: '', von: '' }); }; });
 }
 function renderDashboard(){
