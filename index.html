@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 18:10';
-var APP_VERSION_TEXT = '17.12. 18:10';
+var APP_VERSION = '2026-12-17 18:40';
+var APP_VERSION_TEXT = '17.12. 18:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3171,91 +3171,61 @@ function renderDashboard(){
     }).sort(function(a, b){ return (String(a.datum).substring(0, 10) + (a.zeit || '99:99')).localeCompare(String(b.datum).substring(0, 10) + (b.zeit || '99:99')); });
     var mtHeute = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) === heuteKeyMT; }).length;
     var mtNext = mtAlle[0] || null;
-    // Alle Termine von HEUTE gleich oben als Liste
-    var mtHeuteListe = (state.termine || []).filter(function(t){
-      if(String(t.datum || '').substring(0, 10) !== heuteKeyMT) return false;
+    // ---- Kompakte Terminkarte: Reiter Heute / Morgen, eine Zeile pro Termin, kleine Symbole ----
+    var tFilter = function(key){ return (state.termine || []).filter(function(t){
+      if(String(t.datum || '').substring(0, 10) !== key) return false;
       var pl = t.personen || [];
       if(istEingeschraenkt() && pl.indexOf('alle') < 0 && pl.indexOf(state.mitarbeiterName) < 0) return false;
       return true;
-    }).sort(function(a, b){ return (a.zeit || '99:99').localeCompare(b.zeit || '99:99'); });
-    if(mtHeuteListe.length){
-      var nOffenH = mtHeuteListe.filter(function(t){ return !t.erledigt; }).length;
-      var naechsteId = null;
-      mtHeuteListe.forEach(function(t){ if(!naechsteId && !t.erledigt && (!t.zeit || t.zeit >= jetztZeit)) naechsteId = t.id; });
-      html += '<div style="background:rgba(16,18,23,.88); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); border:2px solid #5aa9ff; border-radius:16px; padding:12px; margin:0 0 10px; color:#fff;">';
-      html += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;"><span style="flex:1; font-size:16px; font-weight:800;">&#128197; Heute &ndash; ' + mtHeuteListe.length + ' Termin' + (mtHeuteListe.length === 1 ? '' : 'e') + '</span><span style="font-size:12.5px; color:#b9bec7;">' + (nOffenH ? nOffenH + ' offen' : '&#9989; alle erledigt') + '</span><button type="button" class="dashWochenplan" style="flex-shrink:0; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.08); color:#fff; border-radius:10px; padding:4px 9px; font-size:12.5px; font-weight:700; cursor:pointer;">&#128203; Woche</button></div>';
-      mtHeuteListe.forEach(function(t, i){
-        var tk = t.kundeId ? kundeById(t.kundeId) : null;
-        var tAdr = tk ? routeAdresse(tk) : (t.adresse || '');
-        var vorbei = !t.erledigt && t.zeit && t.zeit < jetztZeit;
-        var istNaechst = t.id === naechsteId;
-        var name = tk ? kundeAnzeigeName(tk) : (t.titel || 'Termin');
-        html += '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:8px 6px; ' + (i ? 'border-top:1px solid rgba(255,255,255,.12);' : '') + (istNaechst ? ' background:rgba(90,169,255,.18); border-radius:10px;' : '') + (t.erledigt ? ' opacity:.5;' : '') + '">';
-        html += '<div style="width:46px; flex-shrink:0; font-weight:800; font-size:14px; color:' + (vorbei ? '#ffb74d' : '#8fc3ff') + ';">' + (t.zeit ? escapeHtml(t.zeit) : '&ndash;') + '</div>';
-        html += '<div class="noTerminOeffnen" data-kid="' + (tk ? tk.id : '') + '" style="flex:1; min-width:0; cursor:pointer;"><div style="font-weight:700; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;' + (t.erledigt ? ' text-decoration:line-through;' : '') + '">' + escapeHtml(name) + '</div>';
-        var zeile2 = [];
-        if(tk && tk.objekt) zeile2.push('&#127970; ' + escapeHtml(objektKurz(tk)));
-        if(tk && t.titel) zeile2.push(escapeHtml(t.titel));
-        else if(tk && t.arten && t.arten.length) zeile2.push(escapeHtml(t.arten.join(' + ')));
-        if(zeile2.length) html += '<div style="font-size:12.5px; color:#c9cdd4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + zeile2.join(' &middot; ') + '</div>';
-        html += '</div>';
-        html += '<div style="flex-basis:100%; display:flex; justify-content:flex-end; gap:8px; padding-left:54px;">';
-        var tTel = String(t.ansprechTel || t.telefon || (tk && tk.telefon) || '').replace(/[^\d+]/g, '');
-        if(!t.erledigt){ var mlN = tk ? kundeMaengelKurz(tk.id).length : 0;
-          if(mlN) html += '<button type="button" class="dashMaengelPop" data-kid="' + tk.id + '" style="flex-shrink:0; border:1px solid #ff9f2e; background:rgba(255,159,46,.15); color:#ffc27a; border-radius:9px; padding:6px 7px; font-size:12.5px; font-weight:800; cursor:pointer;">&#128736;&#65039;' + mlN + '</button>';
-          }
-        if(tTel && !t.erledigt) html += '<a href="tel:' + tTel + '" style="flex-shrink:0; text-decoration:none; background:#2f8f4e; color:#fff; border-radius:9px; padding:6px 8px; font-size:13px; font-weight:700;">&#128222;</a>';
-        if(tAdr && !t.erledigt) html += '<a href="' + routeNaviLink(tAdr) + '" target="_blank" style="flex-shrink:0; text-decoration:none; background:#1e6fd9; color:#fff; border-radius:9px; padding:6px 9px; font-size:13px; font-weight:700;">&#129517;</a>';
-        if(!t.erledigt) html += '<button type="button" class="noTerminVerschieben" data-tid="' + escapeHtml(t.id) + '" title="Verschieben" style="flex-shrink:0; border:1px solid #ffb020; background:transparent; color:#ffd27a; border-radius:9px; padding:6px 8px; font-size:13px; font-weight:700; cursor:pointer;">&#128260;</button>';
-        if(!t.erledigt) html += '<button type="button" class="noTerminErl" data-tid="' + escapeHtml(t.id) + '" style="flex-shrink:0; border:1px solid #43c46b; background:transparent; color:#7dffa0; border-radius:9px; padding:6px 9px; font-size:13px; font-weight:700; cursor:pointer;">&#10003;</button>';
-        html += '</div></div>';
-      });
-      html += '</div>';
-      // naechster Termin nur noch zeigen, wenn er NICHT heute ist
-      if(mtNext && String(mtNext.datum).substring(0, 10) === heuteKeyMT) mtNext = null;
-      if(!nOffenH || !naechsteId){ mtNext = mtAlle.filter(function(t){ return String(t.datum).substring(0, 10) !== heuteKeyMT; })[0] || null; }
-    }
-    // Morgen-Vorschau: ab 14 Uhr, oder wenn heute nichts mehr offen ist
+    }).sort(function(a, b){ return (a.zeit || '99:99').localeCompare(b.zeit || '99:99'); }); };
+    var mtHeuteListe = tFilter(heuteKeyMT);
     var morgenKeyV = lokTag(new Date(jetzt.getTime() + 86400000).toISOString());
-    var mtMorgen = (state.termine || []).filter(function(t){
-      if(t.erledigt || String(t.datum || '').substring(0, 10) !== morgenKeyV) return false;
-      var pl = t.personen || [];
-      if(istEingeschraenkt() && pl.indexOf('alle') < 0 && pl.indexOf(state.mitarbeiterName) < 0) return false;
-      return true;
-    }).sort(function(a, b){ return (a.zeit || '99:99').localeCompare(b.zeit || '99:99'); });
-    var heuteNochOffen = mtHeuteListe.some(function(t){ return !t.erledigt; });
-    var zeigeWocheExtra = !mtHeuteListe.length;
-    if(mtMorgen.length && (jetzt.getHours() >= 14 || !heuteNochOffen)){
-      var mWt = ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'][new Date(morgenKeyV + 'T12:00:00').getDay()];
-      html += '<div style="background:rgba(16,18,23,.88); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); border:2px solid #9b7bff; border-radius:16px; padding:12px; margin:0 0 10px; color:#fff;">';
-      html += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;"><span style="flex:1; font-size:16px; font-weight:800;">&#127769; Morgen (' + mWt + ') &ndash; ' + mtMorgen.length + ' Termin' + (mtMorgen.length === 1 ? '' : 'e') + '</span>' + (zeigeWocheExtra ? '<button type="button" class="dashWochenplan" style="flex-shrink:0; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.08); color:#fff; border-radius:10px; padding:4px 9px; font-size:12.5px; font-weight:700; cursor:pointer;">&#128203; Woche</button>' : '') + '</div>';
-      zeigeWocheExtra = false;
-      mtMorgen.forEach(function(t, i){
+    var mtMorgen = tFilter(morgenKeyV).filter(function(t){ return !t.erledigt; });
+    var nOffenH = mtHeuteListe.filter(function(t){ return !t.erledigt; }).length;
+    var naechsteId = null;
+    mtHeuteListe.forEach(function(t){ if(!naechsteId && !t.erledigt && (!t.zeit || t.zeit >= jetztZeit)) naechsteId = t.id; });
+    var tagWahl = state.dashTerminTag;
+    if(state.dashTerminTagAm !== heuteKeyMT){ tagWahl = null; }
+    if(tagWahl !== 'heute' && tagWahl !== 'morgen') tagWahl = (!nOffenH && mtMorgen.length) ? 'morgen' : 'heute';
+    var zeigeWocheExtra = false;
+    if(mtHeuteListe.length || mtMorgen.length){
+      var mWt = ['So','Mo','Di','Mi','Do','Fr','Sa'][new Date(morgenKeyV + 'T12:00:00').getDay()];
+      var reiterBtn = function(id, txt, n, an, farbe){ return '<button type="button" class="dashTerminTagBtn" data-tag="' + id + '" style="flex:0 0 auto; border:1.5px solid ' + (an ? farbe : 'rgba(255,255,255,.25)') + '; background:' + (an ? farbe : 'transparent') + '; color:#fff; border-radius:14px; padding:4px 11px; font-size:13.5px; font-weight:800; cursor:pointer;">' + txt + ' <span style="opacity:.85;">' + n + '</span></button>'; };
+      var ICO = 'flex-shrink:0; width:32px; height:32px; display:flex; align-items:center; justify-content:center; border-radius:9px; font-size:15px; text-decoration:none; cursor:pointer; padding:0;';
+      html += '<div style="background:rgba(16,18,23,.9); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); border:2px solid ' + (tagWahl === 'heute' ? '#5aa9ff' : '#9b7bff') + '; border-radius:16px; padding:10px 10px 6px; margin:0 0 10px; color:#fff;">';
+      html += '<div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">' + reiterBtn('heute', '&#128197; Heute', nOffenH + (mtHeuteListe.length > nOffenH ? '/' + mtHeuteListe.length : ''), tagWahl === 'heute', '#1e6fd9') + reiterBtn('morgen', '&#127769; Morgen ' + mWt, mtMorgen.length, tagWahl === 'morgen', '#7a5cf0') + '<span style="flex:1;"></span><button type="button" class="dashWochenplan" style="flex-shrink:0; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; border-radius:10px; padding:4px 8px; font-size:12.5px; font-weight:700; cursor:pointer;">&#128203; Woche</button></div>';
+      var zeigListe = tagWahl === 'heute' ? mtHeuteListe : mtMorgen;
+      if(!zeigListe.length) html += '<div style="padding:8px 4px; color:#b9bec7; font-size:14px;">' + (tagWahl === 'heute' ? 'Heute keine Termine' : 'Morgen keine Termine') + '</div>';
+      var MAXZ = state.dashTerminAlle ? 99 : 5;
+      zeigListe.slice(0, MAXZ).forEach(function(t, i){
         var tk = t.kundeId ? kundeById(t.kundeId) : null;
         var tAdr = tk ? routeAdresse(tk) : (t.adresse || '');
         var tTel = String(t.ansprechTel || t.telefon || (tk && tk.telefon) || '').replace(/[^\d+]/g, '');
-        var wer = (t.personen || []).length ? (t.personen.indexOf('alle') > -1 ? 'Alle' : t.personen.map(zustaendigKurz).join(', ')) : '';
-        html += '<div style="display:flex; align-items:center; gap:8px; padding:8px 6px; ' + (i ? 'border-top:1px solid rgba(255,255,255,.12);' : '') + '">';
-        html += '<div style="width:46px; flex-shrink:0; font-weight:800; font-size:14px; color:#c7b8ff;">' + (t.zeit ? escapeHtml(t.zeit) : '&ndash;') + '</div>';
-        html += '<div class="noTerminOeffnen" data-kid="' + (tk ? tk.id : '') + '" style="flex:1; min-width:0; cursor:pointer;"><div style="font-weight:700; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(tk ? kundeAnzeigeName(tk) : (t.titel || 'Termin')) + '</div>';
+        var vorbei = tagWahl === 'heute' && !t.erledigt && t.zeit && t.zeit < jetztZeit;
+        var istNaechst = tagWahl === 'heute' && t.id === naechsteId;
+        var name = tk ? kundeAnzeigeName(tk) : (t.titel || 'Termin');
         var z2 = [];
-        if(tk && tk.objekt) z2.push('&#127970; ' + escapeHtml(objektKurz(tk)));
+        if(tk && tk.objekt) z2.push(escapeHtml(objektKurz(tk)));
         if(tk && (t.titel || (t.arten && t.arten.length))) z2.push(escapeHtml(t.titel || t.arten.join(' + ')));
-        if(z2.length) html += '<div style="font-size:12.5px; color:#c9cdd4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + z2.join(' &middot; ') + '</div>';
-        if(tAdr) html += '<div style="font-size:12.5px; color:#b9bec7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">&#128205; ' + escapeHtml(tAdr) + '</div>';
-        if(wer) html += '<div style="font-size:12px; color:#9fd3ff;">&#128100; ' + escapeHtml(wer) + '</div>';
+        if(tagWahl === 'morgen'){ var wer = (t.personen || []).length ? (t.personen.indexOf('alle') > -1 ? 'Alle' : t.personen.map(zustaendigKurz).join(', ')) : ''; if(wer) z2.push('&#128100; ' + escapeHtml(wer)); }
+        var mlN = (tk && !t.erledigt) ? kundeMaengelKurz(tk.id).length : 0;
+        html += '<div style="display:flex; align-items:center; gap:6px; padding:6px 4px; ' + (i ? 'border-top:1px solid rgba(255,255,255,.1);' : '') + (istNaechst ? ' background:rgba(90,169,255,.16); border-radius:10px;' : '') + (t.erledigt ? ' opacity:.45;' : '') + '">';
+        html += '<div style="width:40px; flex-shrink:0; font-weight:800; font-size:13.5px; color:' + (vorbei ? '#ffb74d' : (tagWahl === 'heute' ? '#8fc3ff' : '#c7b8ff')) + ';">' + (t.zeit ? escapeHtml(t.zeit) : '&ndash;') + '</div>';
+        html += '<div class="noTerminOeffnen" data-kid="' + (tk ? tk.id : '') + '" style="flex:1; min-width:0; cursor:pointer;"><div style="font-weight:700; font-size:14.5px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;' + (t.erledigt ? ' text-decoration:line-through;' : '') + '">' + escapeHtml(name) + '</div>' + (z2.length ? '<div style="font-size:12px; color:#b9bec7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + z2.join(' &middot; ') + '</div>' : '') + '</div>';
+        if(!t.erledigt){
+          if(mlN) html += '<button type="button" class="dashMaengelPop" data-kid="' + tk.id + '" style="' + ICO + ' width:auto; padding:0 5px; border:1px solid #ff9f2e; background:rgba(255,159,46,.15); color:#ffc27a; font-size:12px; font-weight:800;">&#128736;&#65039;' + mlN + '</button>';
+          html += '<button type="button" class="dashTerminMenu" data-tid="' + escapeHtml(t.id) + '" data-tel="' + escapeHtml(tTel) + '" data-adr="' + escapeHtml(tAdr) + '" data-heute="' + (tagWahl === 'heute' ? '1' : '') + '" style="' + ICO + ' border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-size:18px; font-weight:800;">&#8942;</button>';
+          if(tagWahl === 'heute') html += '<button type="button" class="noTerminErl" data-tid="' + escapeHtml(t.id) + '" style="' + ICO + ' border:1px solid #43c46b; background:transparent; color:#7dffa0; font-weight:800;">&#10003;</button>';
+          else if(tAdr) html += '<a href="' + routeNaviLink(tAdr) + '" target="_blank" style="' + ICO + ' background:#1e6fd9; color:#fff;">&#129517;</a>';
+        }
         html += '</div>';
-        html += '<div style="display:flex; flex-direction:column; gap:6px; flex-shrink:0;">';
-        var mlN = tk ? kundeMaengelKurz(tk.id).length : 0;
-        if(mlN) html += '<button type="button" class="dashMaengelPop" data-kid="' + tk.id + '" style="flex-shrink:0; border:1px solid #ff9f2e; background:rgba(255,159,46,.15); color:#ffc27a; border-radius:9px; padding:6px 7px; font-size:12.5px; font-weight:800; cursor:pointer;">&#128736;&#65039;' + mlN + '</button>';
-        if(tTel) html += '<a href="tel:' + tTel + '" style="flex-shrink:0; text-decoration:none; background:#2f8f4e; color:#fff; border-radius:9px; padding:6px 8px; font-size:13px; font-weight:700;">&#128222;</a>';
-        if(tAdr) html += '<a href="' + routeNaviLink(tAdr) + '" target="_blank" style="flex-shrink:0; text-decoration:none; background:#1e6fd9; color:#fff; border-radius:9px; padding:6px 9px; font-size:13px; font-weight:700;">&#129517;</a>';
-        html += '</div></div>';
       });
+      if(zeigListe.length > MAXZ) html += '<button type="button" class="dashTerminAlleBtn" style="width:100%; border:none; background:none; color:#8fc3ff; font-size:13px; font-weight:700; padding:6px; cursor:pointer;">+ ' + (zeigListe.length - MAXZ) + ' weitere anzeigen</button>';
       html += '</div>';
-      if(mtNext && String(mtNext.datum).substring(0, 10) === morgenKeyV) mtNext = null;
+      if(mtNext && (String(mtNext.datum).substring(0, 10) === heuteKeyMT || String(mtNext.datum).substring(0, 10) === morgenKeyV)) mtNext = null;
+    } else {
+      zeigeWocheExtra = true;
     }
-    if(zeigeWocheExtra) html += '<div style="display:flex; justify-content:flex-end; margin:-2px 0 8px;"><button type="button" class="dashWochenplan" style="flex-shrink:0; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.08); color:#fff; border-radius:10px; padding:4px 9px; font-size:12.5px; font-weight:700; cursor:pointer;">&#128203; Woche</button></div>';
     if(mtNext){
       var mtK = mtNext.kundeId ? kundeById(mtNext.kundeId) : null;
       var mtAdr = mtK ? routeAdresse(mtK) : '';
@@ -3421,10 +3391,34 @@ function renderDashboard(){
       html += '<div class="row"><h3>' + (k ? escapeHtml(kundeAnzeigeName(k)) : 'Unbekannt') + '</h3><span class="badge ok">' + liste.length + ' erledigt</span></div>';
       html += objektZeileHtml(k);
       if(istVollsicht()) html += '<button type="button" class="etDatumBtn" data-ids="' + liste.map(function(x){ return x.id; }).join(',') + '" style="margin:4px 0 2px; border:1px solid #d9cbbb; background:#fff8ef; color:#8a5a00; border-radius:10px; padding:5px 10px; font-size:13px; font-weight:700; cursor:pointer;">&#128197; Prüfdatum ändern</button>';
-      liste.forEach(function(p, idx){
-        var ei = ergebnisInfo(p.ergebnis);
-        html += '<div class="row" style="' + (idx > 0 ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : 'margin-top:6px;') + '"><span class="meta" style="flex:1;">' + pruefungAnzeigeText(p) + (p.erledigtVon ? '<br><b>von ' + escapeHtml(p.erledigtVon === 'Chef' ? CHEF_NAME : p.erledigtVon) + '</b>' : '') + (p.bemerkung ? '<br>' + escapeHtml(p.bemerkung) : '') + '</span><span class="badge ' + ei.badgeCls + '">' + ei.label + '</span></div>';
+      // Zusammenfassung pro Geraeteart und Ergebnis statt jede Tuer einzeln
+      var etZus = {}, etZusR = [], etWer = {};
+      liste.forEach(function(p){
+        var gE = geraetFuerPruefung(p);
+        var kat = String((gE && gE.kategorie) || 'Feuerlöscher').trim();
+        var key = kat + '|' + (p.ergebnis || '');
+        if(!etZus[key]){ etZus[key] = { kat: kat, erg: p.ergebnis, n: 0 }; etZusR.push(key); }
+        etZus[key].n++;
+        if(p.erledigtVon) etWer[p.erledigtVon] = 1;
       });
+      if(liste.length > 1) etZusR.forEach(function(key, idx){
+        var z = etZus[key], ei = ergebnisInfo(z.erg);
+        html += '<div class="row" style="' + (idx > 0 ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : 'margin-top:6px;') + '"><span style="flex:1; font-weight:700;">' + z.n + '&times; ' + escapeHtml(z.kat) + '</span><span class="' + ei.cls + '">' + ei.label + '</span></div>';
+      });
+      if(liste.length > 1 && Object.keys(etWer).length) html += '<div class="meta" style="margin-top:4px;">von ' + Object.keys(etWer).map(escapeHtml).join(', ') + '</div>';
+      if(liste.length > 1){
+        html += '<details style="margin-top:6px;"><summary style="cursor:pointer; color:#8a5a00; font-size:13.5px; font-weight:700;">Einzelne Geräte anzeigen (' + liste.length + ')</summary>';
+      liste.forEach(function(p, idx){
+          var ei = ergebnisInfo(p.ergebnis);
+          html += '<div class="row" style="' + (idx > 0 ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : 'margin-top:6px;') + '"><span class="meta" style="flex:1;">' + pruefungAnzeigeText(p) + (p.erledigtVon ? '<br><b>von ' + escapeHtml(p.erledigtVon === 'Chef' ? CHEF_NAME : p.erledigtVon) + '</b>' : '') + (p.bemerkung ? '<br>' + escapeHtml(p.bemerkung) : '') + '</span><span class="badge ' + ei.badgeCls + '">' + ei.label + '</span></div>';
+        });
+        html += '</details>';
+      } else {
+      liste.forEach(function(p, idx){
+          var ei = ergebnisInfo(p.ergebnis);
+          html += '<div class="row" style="' + (idx > 0 ? 'border-top:1px solid #eee2d3; padding-top:6px; margin-top:6px;' : 'margin-top:6px;') + '"><span class="meta" style="flex:1;">' + pruefungAnzeigeText(p) + (p.erledigtVon ? '<br><b>von ' + escapeHtml(p.erledigtVon === 'Chef' ? CHEF_NAME : p.erledigtVon) + '</b>' : '') + (p.bemerkung ? '<br>' + escapeHtml(p.bemerkung) : '') + '</span><span class="badge ' + ei.badgeCls + '">' + ei.label + '</span></div>';
+        });
+      }
       html += '</div>';
     });
     html += '<button type="button" class="btn block secondary" id="dashTagDruckBtn" style="margin-top:4px;">Tagesbericht drucken (' + etReihe.length + (etReihe.length === 1 ? ' Kunde' : ' Kunden') + ' &middot; ' + erledigtTag.length + (erledigtTag.length === 1 ? ' Prüfung' : ' Prüfungen') + ')</button>';
@@ -3898,7 +3892,7 @@ function renderDashboard(){
         '<span><b style="font-size:26px; line-height:1;">' + nK + '</b> <span style="font-size:14px; font-weight:700;">' + (nK === 1 ? 'Kunde' : 'Kunden') + ' ohne Termin</span></span>' +
         '<span style="font-size:12.5px; color:#d6dbe2;">' + l.length + ' Prüfung' + (l.length === 1 ? '' : 'en') + (extra || '') + ' &rsaquo;</span></button>';
     };
-    leiste += '<div style="display:flex; align-items:center; gap:8px; margin:0 0 6px;"><span style="flex:1; font-size:15px; font-weight:800; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6);">&#128203; Zu prüfen &ndash; antippen zeigt die Kunden</span><button type="button" class="fpOeffnen" data-fp="zeitraum" style="border:1.5px solid #fff; background:rgba(0,0,0,.45); color:#fff; border-radius:12px; padding:5px 10px; font-size:13px; font-weight:800; cursor:pointer;">&#128269; Suchen / Datum</button></div>';
+    leiste += '<div style="display:flex; align-items:center; gap:8px; margin:0 0 6px;"><span style="flex:1; font-size:15px; font-weight:800; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.6);">&#128203; Zu prüfen</span><button type="button" class="fpOeffnen" data-fp="zeitraum" style="border:1.5px solid #fff; background:rgba(0,0,0,.45); color:#fff; border-radius:12px; padding:5px 10px; font-size:13px; font-weight:800; cursor:pointer;">&#128269; Suchen / Datum</button></div>';
     leiste += '<div style="display:flex; gap:10px; margin:0 0 12px;">';
     leiste += zk('ueber', '#ff4d42', 'rgba(110,18,14,.86)', '&#9888;&#65039; Überfällig', ueberfaelligPruefungen);
     leiste += zk('monat', '#ffb020', 'rgba(105,66,6,.86)', 'Rest ' + monatNamen[jetzt.getMonth()], diesenMonat);
@@ -19273,6 +19267,33 @@ function kalSerieDaten(start, art, bis){
 }
 
 // ---- Termin-Karten auf der Übersicht: Bearbeiten / Kunde / Tagesbericht ----
+// Kleines Menue je Termin: Anrufen, Navi, Verschieben, Erledigt, Bearbeiten
+function terminSchnellMenu(btn){
+  var tid = btn.getAttribute('data-tid'), tel = btn.getAttribute('data-tel'), adr = btn.getAttribute('data-adr'), heute = btn.getAttribute('data-heute') === '1';
+  var t = dashTerminFinden(tid); if(!t) return;
+  var k = t.kundeId ? kundeById(t.kundeId) : null;
+  var B = 'display:flex; align-items:center; gap:12px; width:100%; text-decoration:none; text-align:left; border:none; border-top:1px solid #eee2d3; background:#fff; color:#2b211b; padding:14px 16px; font-size:16.5px; font-weight:700; cursor:pointer;';
+  var ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.5); display:flex; align-items:flex-end; justify-content:center;';
+  var h = '<div style="background:#fbf7f1; width:100%; max-width:480px; border-radius:18px 18px 0 0; overflow:hidden; padding-bottom:env(safe-area-inset-bottom);">';
+  h += '<div style="padding:14px 16px 10px;"><div style="font-weight:800; font-size:17px; color:#2b211b;">' + escapeHtml(k ? kundeAnzeigeName(k) : (t.titel || 'Termin')) + '</div><div style="font-size:13.5px; color:#6b5f55;">' + fmtDate(String(t.datum).substring(0, 10) + 'T12:00:00') + (t.zeit ? ' ' + escapeHtml(t.zeit) : '') + (adr ? ' &middot; ' + escapeHtml(adr) : '') + '</div></div>';
+  if(tel) h += '<a href="tel:' + escapeHtml(tel) + '" style="' + B + '"><span style="font-size:20px;">&#128222;</span> Anrufen <span style="color:#6b5f55; font-weight:500; font-size:14px;">' + escapeHtml(tel) + '</span></a>';
+  if(adr) h += '<a href="' + routeNaviLink(adr) + '" target="_blank" style="' + B + '"><span style="font-size:20px;">&#129517;</span> Navi starten</a>';
+  h += '<button type="button" id="tsmVerschieben" style="' + B + '"><span style="font-size:20px;">&#128260;</span> Verschieben</button>';
+  if(k) h += '<button type="button" id="tsmKunde" style="' + B + '"><span style="font-size:20px;">&#128100;</span> Kunde öffnen</button>';
+  h += '<button type="button" id="tsmBearb" style="' + B + '"><span style="font-size:20px;">&#9999;&#65039;</span> Termin bearbeiten</button>';
+  if(heute) h += '<button type="button" id="tsmErl" style="' + B + ' color:#2f7a4f;"><span style="font-size:20px;">&#9989;</span> Erledigt</button>';
+  h += '<button type="button" id="tsmZu" style="' + B + ' justify-content:center; color:#6b5f55;">Abbrechen</button></div>';
+  ov.innerHTML = h;
+  document.body.appendChild(ov);
+  ov.onclick = function(ev){ if(ev.target === ov) ov.remove(); };
+  document.getElementById('tsmZu').onclick = function(){ ov.remove(); };
+  document.getElementById('tsmVerschieben').onclick = function(){ ov.remove(); terminVerschiebenDialog(tid); };
+  document.getElementById('tsmBearb').onclick = function(){ ov.remove(); modalKalenderTermin(tid); };
+  if(k) document.getElementById('tsmKunde').onclick = function(){ ov.remove(); state.activeKundeId = k.id; state.tab = 'kundeDetail'; render(); window.scrollTo(0, 0); };
+  if(heute) document.getElementById('tsmErl').onclick = function(){ ov.remove(); kalTerminErledigt(tid, true); toast('Termin erledigt'); };
+  ov.querySelectorAll('a').forEach(function(a){ a.addEventListener('click', function(){ setTimeout(function(){ ov.remove(); }, 300); }); });
+}
 // ---- Wochenplan pro Mitarbeiter (Mo-So), zum Ansehen und Drucken ----
 function wochenplanDaten(versatz){
   var h = new Date(); h.setHours(12, 0, 0, 0);
@@ -26895,6 +26916,9 @@ function bindDynamic(){
   var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
   var dtaB = document.getElementById('dashTagesabschlussBtn'); if(dtaB) dtaB.onclick = function(){ dashKontrolleModal(1, '&#127769; Tagesabschluss'); };
   document.querySelectorAll('.dashMaengelPop').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); maengelPopup(b.getAttribute('data-kid')); }; });
+  document.querySelectorAll('.dashTerminTagBtn').forEach(function(b){ b.onclick = function(){ state.dashTerminTag = b.getAttribute('data-tag'); state.dashTerminTagAm = kalHeuteKey(); state.dashTerminAlle = false; render(); }; });
+  document.querySelectorAll('.dashTerminAlleBtn').forEach(function(b){ b.onclick = function(){ state.dashTerminAlle = true; render(); }; });
+  document.querySelectorAll('.dashTerminMenu').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); terminSchnellMenu(b); }; });
   document.querySelectorAll('.dashWochenplan').forEach(function(b){ b.onclick = function(){ modalWochenplan(0); }; });
   document.querySelectorAll('.noTerminVerschieben').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); terminVerschiebenDialog(b.getAttribute('data-tid')); }; });
   document.querySelectorAll('.noTerminErl').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); kalTerminErledigt(b.getAttribute('data-tid'), true); toast('Termin erledigt'); }; });
