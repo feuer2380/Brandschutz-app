@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 16:00';
-var APP_VERSION_TEXT = '17.12. 16:00';
+var APP_VERSION = '2026-12-17 16:15';
+var APP_VERSION_TEXT = '17.12. 16:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -24316,6 +24316,9 @@ function lieferscheinDaten(berichte, k){
         } else if(!befund || befund === 'In Ordnung'){
           befund = 'keine Mängel';
         }
+        var tTxt = String(g.taetigkeiten || '').replace(/\s+/g, ' ').trim();
+        if(tTxt && zusatz.indexOf('Durchgeführt: ' + tTxt) === -1) zusatz.push('Durchgeführt: ' + tTxt);
+        if(g.fixpunkte && g.fixpunkte.length){ var fxT = 'Nachweise: ' + fixpunkteText(g.fixpunkte).join(', '); if(zusatz.indexOf(fxT) === -1) zusatz.push(fxT); }
         var nTxt = String(g.notiz || '').replace(/\s+/g, ' ').trim();
         if(nTxt && zusatz.indexOf('Bemerkung: ' + nTxt) === -1) zusatz.push('Bemerkung: ' + nTxt);
       } else if(kat !== 'Feuerlöscher' && !z.fabrikat){
