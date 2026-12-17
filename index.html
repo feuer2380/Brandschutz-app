@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 21:45';
-var APP_VERSION_TEXT = '17.12. 21:45';
+var APP_VERSION = '2026-12-17 22:10';
+var APP_VERSION_TEXT = '17.12. 22:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -7600,6 +7600,14 @@ function renderGeraetCheck(geraetId){
       }
       html += '</div>';
       }
+      // Unterschriften fuer den Bericht beim Anschliessen
+      html += '<div style="margin-top:14px; background:#fff; border-radius:14px; padding:12px; border:1px solid #eee2d3;">';
+      html += '<div style="font-weight:800; font-size:15px;">&#9997;&#65039; Unterschriften <span style="font-weight:500; font-size:12.5px; color:#6b5f55;">(kommen auf den Bericht beim Anschließen)</span></div>';
+      html += '<label style="margin-top:8px;">Unterschrift Kunde</label><canvas class="sig" id="checkSigKunde"></canvas>';
+      html += '<button class="btn secondary small" id="checkSigClearKunde" style="margin-top:6px;">Löschen</button>';
+      html += '<label style="margin-top:12px;">Unterschrift Techniker</label><canvas class="sig" id="checkSigTechniker"></canvas>';
+      html += '<button class="btn secondary small" id="checkSigClearTechniker" style="margin-top:6px;">Löschen</button>';
+      html += '</div>';
       // ---- Klare Status-Leiste: Leer -> Voll -> Angeschlossen (die letzte Aktion gilt) ----
       var zS = pzZustand(g);
       var schritte = [
@@ -15111,6 +15119,8 @@ function modalNeuesGeraet(kundeId, vorgabe){
 function initSigPad(canvasId){
   var canvas = document.getElementById(canvasId);
   if(!canvas) return null;
+  if(canvas.__sigInit) return canvas;
+  canvas.__sigInit = true;
   var ctx = canvas.getContext('2d');
   canvas.width = canvas.offsetWidth * 2;
   canvas.height = canvas.offsetHeight * 2;
@@ -26810,6 +26820,11 @@ document.addEventListener('click', function(ev){
 });
 // Fass-/Flaschen-Knoepfe extra binden: funktionieren auch, wenn anderswo in bindDynamic ein Fehler auftritt
 function bindPzKnoepfe(){
+  ['Kunde', 'Techniker'].forEach(function(w){
+    var cv = initSigPad('checkSig' + w);
+    var cl = document.getElementById('checkSigClear' + w);
+    if(cv && cl) cl.onclick = function(){ cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); };
+  });
   var btnAbgefuellt = document.getElementById('btnAbgefuellt');
   if(btnAbgefuellt) btnAbgefuellt.onclick = function(){
     var gX = geraetById(state.activeGeraetId); if(!gX) return;
@@ -26831,11 +26846,19 @@ function bindPzKnoepfe(){
   if(btnAngeschlossen) btnAngeschlossen.onclick = function(){
     var gA = geraetById(state.activeGeraetId); if(!gA) return;
     if(btnAngeschlossen.getAttribute('data-akt') === '1'){ toast('Ist schon als angeschlossen eingetragen'); return; }
-    pzStandortDialog(gA, function(ort){
-      var stA = document.getElementById('checkStandort');
-      if(stA) stA.value = ort;
-      checkAbschliessen(gA.id, 'in_ordnung');
-    });
+    var ohneSig = !sigBild(document.getElementById('checkSigKunde')) && !sigBild(document.getElementById('checkSigTechniker'));
+    var los = function(){
+      pzStandortDialog(gA, function(ort){
+        var stA = document.getElementById('checkStandort');
+        if(stA) stA.value = ort;
+        checkAbschliessen(gA.id, 'in_ordnung');
+      });
+    };
+    if(ohneSig && document.getElementById('checkSigKunde')){
+      customConfirm('Noch keine Unterschrift. Ohne Unterschrift anschließen? (Abbrechen = zuerst oben bei „Unterschriften“ unterschreiben)', los, function(){ var c = document.getElementById('checkSigKunde'); if(c) c.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+      return;
+    }
+    los();
   };
   var btnBemSp = document.getElementById('btnBemerkungSpeichern');
   if(btnBemSp) btnBemSp.onclick = function(){
