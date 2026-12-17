@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 20:40';
-var APP_VERSION_TEXT = '17.12. 20:40';
+var APP_VERSION = '2026-12-17 21:45';
+var APP_VERSION_TEXT = '17.12. 21:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2300,7 +2300,11 @@ function renderInner(){
   m.innerHTML = neuHtml;
   m._letztesHtml = neuHtml; m._letzterTab = state.tab;
   if(state.tab !== 'scan') stopScanner();
-  bindDynamic();
+  try{ bindDynamic(); }catch(eBD){
+    console.error('bindDynamic', eBD);
+    if(!window.__bdFehlerGezeigt){ window.__bdFehlerGezeigt = true; try{ toast('Interner Fehler (bitte Screenshot an Claude): ' + String(eBD && eBD.message || eBD).substring(0, 120)); }catch(eT){} }
+  }
+  try{ bindPzKnoepfe(); }catch(ePZ){ console.error('bindPzKnoepfe', ePZ); }
   document.querySelectorAll('[data-dashalle]').forEach(function(b){ b.onclick = function(){ state.dashUebAlle = true; render(); }; });
   document.querySelectorAll('[data-dashtermin]').forEach(function(c){
     c.onclick = function(ev){ if(ev) ev.stopPropagation(); state.kalTag = c.getAttribute('data-dashtermin'); state.kalMonat = state.kalTag.substring(0, 7); state.tab = 'kalender'; render(); };
@@ -7605,7 +7609,7 @@ function renderGeraetCheck(geraetId){
       ];
       html += '<div style="margin-top:16px; background:#fff; border-radius:14px; padding:12px; border:2px solid ' + zS.farbe + ';">';
       html += '<div style="font-size:13px; color:#6b5f55; font-weight:700;">JETZT:</div>';
-      html += '<div style="font-size:22px; font-weight:900; color:' + zS.farbe + '; line-height:1.15;">' + zS.label + '</div>';
+      html += '<div style="font-size:22px; font-weight:900; color:' + zS.farbe + '; line-height:1.15;">' + (zS.key === 'angeschlossen' && g.standort && !istLagerStandort(g.standort) ? 'Angeschlossen &middot; ' + escapeHtml(g.standort) : zS.label) + '</div>';
       if(zS.seit) html += '<div style="font-size:13.5px; color:#2b211b; margin-top:2px;">seit ' + escapeHtml(fmtDatumZeitLokal(zS.seit)) + (g.pzLog && g.pzLog.length && g.pzLog[g.pzLog.length - 1].s === zS.key && g.pzLog[g.pzLog.length - 1].von ? ' &middot; von ' + escapeHtml(g.pzLog[g.pzLog.length - 1].von) : '') + '</div>';
       html += pzFuellGrossHtml(g);
       html += '<div style="font-size:12.5px; color:#6b5f55; margin:10px 0 6px;">Status ändern &ndash; antippen, was gerade passiert ist:</div>';
@@ -10098,6 +10102,36 @@ function pzFuellBalkenHtml(g, hell){
   var f = pzFuellstand(g);
   if(f.proz === null) return '<div style="height:6px; border-radius:3px; margin-top:4px; background:repeating-linear-gradient(45deg,' + (hell ? 'rgba(255,255,255,.55),rgba(255,255,255,.55) 4px,rgba(255,255,255,.2) 4px,rgba(255,255,255,.2) 8px' : '#b9b0a2,#b9b0a2 4px,#e5dfd5 4px,#e5dfd5 8px') + ');"></div>';
   return '<div style="height:6px; border-radius:3px; margin-top:4px; background:' + (hell ? 'rgba(255,255,255,.3)' : '#e5dfd5') + '; overflow:hidden;"><div style="height:100%; width:' + f.proz + '%; background:' + (hell ? '#fff' : pzFuellFarbe(f.proz)) + ';"></div></div>';
+}
+// Beim Anschliessen fragen, WO das Fass angeschlossen wird (statt "Lager")
+function pzStandortDialog(g, weiter){
+  var vorschlaege = [], dazu = function(x){ x = String(x || '').trim(); if(x && !istLagerStandort(x) && vorschlaege.indexOf(x) < 0) vorschlaege.push(x); };
+  (g.pzStandorte || []).slice().reverse().forEach(dazu);
+  dazu(g.standort);
+  (state.geraete || []).forEach(function(x){ if(x.kundeId === g.kundeId && String(x.kategorie || '').trim() === String(g.kategorie || '').trim()){ dazu(x.standort); (x.pzStandorte || []).forEach(dazu); } });
+  var k = kundeById(g.kundeId); if(k){ dazu(k.objekt); }
+  vorschlaege = vorschlaege.slice(0, 8);
+  var ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:16px;';
+  var h = '<div style="background:#fbf7f1; color:#2b211b; width:100%; max-width:420px; border-radius:16px; padding:16px;">';
+  h += '<div style="font-size:18px; font-weight:800;">&#10003; Nr. ' + escapeHtml(String(geraeteNummerWert(g))) + ' anschließen</div>';
+  h += '<div style="font-size:14px; color:#6b5f55; margin:4px 0 10px;">Wo wird es angeschlossen?</div>';
+  if(vorschlaege.length){ h += '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">'; vorschlaege.forEach(function(v){ h += '<button type="button" class="psdVor" data-v="' + escapeHtml(v) + '" style="border:1.5px solid #1e8449; background:#fff; color:#1e8449; border-radius:14px; padding:7px 12px; font-size:14.5px; font-weight:700; cursor:pointer;">' + escapeHtml(v) + '</button>'; }); h += '</div>'; }
+  h += '<input type="text" id="psdOrt" placeholder="z.B. Bar, Küche, Schremsgasse 25" value="' + escapeHtml(vorschlaege[0] || '') + '" style="width:100%; font-size:16px; padding:10px; border:1px solid #d9cbbb; border-radius:10px; box-sizing:border-box;">';
+  h += '<div style="display:flex; gap:10px; margin-top:14px;"><button type="button" id="psdAbbr" style="flex:1; border:1px solid #d9cbbb; background:#fff; border-radius:12px; padding:12px; font-size:16px;">Abbrechen</button><button type="button" id="psdOk" style="flex:2; border:none; background:#1e8449; color:#fff; border-radius:12px; padding:12px; font-size:16px; font-weight:800;">Angeschlossen</button></div></div>';
+  ov.innerHTML = h;
+  document.body.appendChild(ov);
+  var inp = document.getElementById('psdOrt');
+  ov.querySelectorAll('.psdVor').forEach(function(b){ b.onclick = function(){ inp.value = b.getAttribute('data-v'); ov.querySelectorAll('.psdVor').forEach(function(x){ x.style.background = '#fff'; x.style.color = '#1e8449'; }); b.style.background = '#1e8449'; b.style.color = '#fff'; }; });
+  document.getElementById('psdAbbr').onclick = function(){ ov.remove(); };
+  document.getElementById('psdOk').onclick = function(){
+    var ort = inp.value.trim();
+    if(!ort || istLagerStandort(ort)){ toast('Bitte eintragen, wo es angeschlossen ist'); inp.focus(); return; }
+    if(!g.pzStandorte) g.pzStandorte = [];
+    g.pzStandorte = g.pzStandorte.filter(function(x){ return x !== ort; }); g.pzStandorte.push(ort);
+    if(g.pzStandorte.length > 10) g.pzStandorte = g.pzStandorte.slice(-10);
+    ov.remove(); weiter(ort);
+  };
 }
 function pzZustand(g){
   var la = pzLetzteAktion(g);
@@ -26774,6 +26808,74 @@ document.addEventListener('click', function(ev){
   state.kundeNurFaelligFuer = b.getAttribute('data-kdfaellig') === '1' ? state.activeKundeId : null;
   render();
 });
+// Fass-/Flaschen-Knoepfe extra binden: funktionieren auch, wenn anderswo in bindDynamic ein Fehler auftritt
+function bindPzKnoepfe(){
+  var btnAbgefuellt = document.getElementById('btnAbgefuellt');
+  if(btnAbgefuellt) btnAbgefuellt.onclick = function(){
+    var gX = geraetById(state.activeGeraetId); if(!gX) return;
+    if(btnAbgefuellt.getAttribute('data-akt') === '1'){ customConfirm('Ist schon als voll eingetragen. Nochmal neu abgefüllt (heute)?', function(){ checkAbgefuellt(gX.id); }); return; }
+    customConfirm('Nr. ' + geraeteNummerWert(gX) + ' heute abgefüllt – jetzt VOLL?', function(){ checkAbgefuellt(gX.id); });
+  };
+  var btnPzLeer = document.getElementById('btnPzLeer');
+  if(btnPzLeer) btnPzLeer.onclick = function(){
+    var gL = geraetById(state.activeGeraetId); if(!gL) return;
+    if(btnPzLeer.getAttribute('data-akt') === '1'){ toast('Ist schon als leer eingetragen'); return; }
+    customConfirm('Nr. ' + geraeteNummerWert(gL) + ' ist LEER und kommt zurück ins Lager?', function(){
+      var stL = document.getElementById('checkStandort'); if(stL) gL.standort = stL.value.trim();
+      zischBemerkungUebernehmen(gL);
+      pzStatusSetzen(gL, 'leer'); gL.standort = 'Lager';
+      dbPut('geraete', gL, function(){ loadAll(function(){ render(); toast('Leer – zurück ins Lager'); }); });
+    });
+  };
+  var btnAngeschlossen = document.getElementById('btnAngeschlossen');
+  if(btnAngeschlossen) btnAngeschlossen.onclick = function(){
+    var gA = geraetById(state.activeGeraetId); if(!gA) return;
+    if(btnAngeschlossen.getAttribute('data-akt') === '1'){ toast('Ist schon als angeschlossen eingetragen'); return; }
+    pzStandortDialog(gA, function(ort){
+      var stA = document.getElementById('checkStandort');
+      if(stA) stA.value = ort;
+      checkAbschliessen(gA.id, 'in_ordnung');
+    });
+  };
+  var btnBemSp = document.getElementById('btnBemerkungSpeichern');
+  if(btnBemSp) btnBemSp.onclick = function(){
+    var g = geraetById(state.activeGeraetId);
+    if(!g) return;
+    var stB = document.getElementById('checkStandort');
+    if(stB) g.standort = stB.value.trim();
+    zischBemerkungUebernehmen(g);
+    dbPut('geraete', g, function(){ toast('Bemerkung gespeichert'); });
+  };
+  var btnDesinf = document.getElementById('btnDesinfiziert');
+  if(btnDesinf) btnDesinf.onclick = function(){
+    var g = geraetById(state.activeGeraetId);
+    if(!g) return;
+    var dEl = document.getElementById('checkDesinfDatum');
+    var datum = (dEl && dEl.value) ? dEl.value : heuteLokalKurz();
+    var stD = document.getElementById('checkStandort');
+    if(stD) g.standort = stD.value.trim();
+    zischBemerkungUebernehmen(g);
+    if(!g.desinfektionen) g.desinfektionen = [];
+    g.desinfektionen.push({ datum: datum, eingetragen: jetztLokalDatumZeit(), von: (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || '')) });
+    g.desinfektionen.sort(function(a, b){ return String(a.datum).localeCompare(String(b.datum)); });
+    g.desinfiziertAm = g.desinfektionen[g.desinfektionen.length - 1].datum;
+    dbPut('geraete', g, function(){ loadAll(function(){ render(); toast('Desinfektion eingetragen: ' + fmtDate(datum)); }); });
+  };
+  var btnLeerToggle = document.getElementById('btnLeerToggle');
+  if(btnLeerToggle) btnLeerToggle.onclick = function(){
+    var g = geraetById(state.activeGeraetId);
+    if(!g) return;
+    var standortElLeer = document.getElementById('checkStandort');
+    if(standortElLeer) g.standort = standortElLeer.value.trim();
+    zischBemerkungUebernehmen(g);
+    pzStatusSetzen(g, g.leer ? 'voll' : 'leer');
+    if(g.leer) g.standort = 'Lager';
+    else if(!g.abfuelldatum || (g.letzterAnschluss && pzTag(g.abfuelldatum) <= pzTag(g.letzterAnschluss))) g.abfuelldatum = heuteLokalKurz();
+    dbPut('geraete', g, function(){
+      loadAll(function(){ render(); toast(g.leer ? 'Leer - zurück ins Lager' : 'Wieder als voll markiert'); });
+    });
+  };
+}
 function bindDynamic(){
   if(state.tab === 'kundeDetail'){ bindVermerke(); bindUmsatz(); bindTreueKunde(); }
   bindKundenCards(document);
@@ -27025,69 +27127,6 @@ function bindDynamic(){
   var btnMangelFoto = document.getElementById('btnMangelFoto');
   if(btnMangelFoto) btnMangelFoto.onclick = function(){ fotoAnGeraet(state.activeGeraetId, function(){ render(); }); };
   fotoThumbsBinden();
-  var btnAbgefuellt = document.getElementById('btnAbgefuellt');
-  if(btnAbgefuellt) btnAbgefuellt.onclick = function(){
-    var gX = geraetById(state.activeGeraetId); if(!gX) return;
-    if(btnAbgefuellt.getAttribute('data-akt') === '1'){ customConfirm('Ist schon als voll eingetragen. Nochmal neu abgefüllt (heute)?', function(){ checkAbgefuellt(gX.id); }); return; }
-    customConfirm('Nr. ' + geraeteNummerWert(gX) + ' heute abgefüllt – jetzt VOLL?', function(){ checkAbgefuellt(gX.id); });
-  };
-  var btnPzLeer = document.getElementById('btnPzLeer');
-  if(btnPzLeer) btnPzLeer.onclick = function(){
-    var gL = geraetById(state.activeGeraetId); if(!gL) return;
-    if(btnPzLeer.getAttribute('data-akt') === '1'){ toast('Ist schon als leer eingetragen'); return; }
-    customConfirm('Nr. ' + geraeteNummerWert(gL) + ' ist LEER und kommt zurück ins Lager?', function(){
-      var stL = document.getElementById('checkStandort'); if(stL) gL.standort = stL.value.trim();
-      zischBemerkungUebernehmen(gL);
-      pzStatusSetzen(gL, 'leer'); gL.standort = 'Lager';
-      dbPut('geraete', gL, function(){ loadAll(function(){ render(); toast('Leer – zurück ins Lager'); }); });
-    });
-  };
-  var btnAngeschlossen = document.getElementById('btnAngeschlossen');
-  if(btnAngeschlossen) btnAngeschlossen.onclick = function(){
-    var gA = geraetById(state.activeGeraetId); if(!gA) return;
-    if(btnAngeschlossen.getAttribute('data-akt') === '1'){ toast('Ist schon als angeschlossen eingetragen'); return; }
-    var stA = document.getElementById('checkStandort');
-    if(stA && istLagerStandort(stA.value)) stA.value = '';
-    customConfirm('Nr. ' + geraeteNummerWert(gA) + ' jetzt ANGESCHLOSSEN (in Betrieb genommen)?' + ((stA && !stA.value) || istLagerStandort(gA.standort) ? ' Tipp: Standort oben eintragen, wo es angeschlossen ist (nicht „Lager“).' : ''), function(){ checkAbschliessen(gA.id, 'in_ordnung'); });
-  };
-  var btnBemSp = document.getElementById('btnBemerkungSpeichern');
-  if(btnBemSp) btnBemSp.onclick = function(){
-    var g = geraetById(state.activeGeraetId);
-    if(!g) return;
-    var stB = document.getElementById('checkStandort');
-    if(stB) g.standort = stB.value.trim();
-    zischBemerkungUebernehmen(g);
-    dbPut('geraete', g, function(){ toast('Bemerkung gespeichert'); });
-  };
-  var btnDesinf = document.getElementById('btnDesinfiziert');
-  if(btnDesinf) btnDesinf.onclick = function(){
-    var g = geraetById(state.activeGeraetId);
-    if(!g) return;
-    var dEl = document.getElementById('checkDesinfDatum');
-    var datum = (dEl && dEl.value) ? dEl.value : heuteLokalKurz();
-    var stD = document.getElementById('checkStandort');
-    if(stD) g.standort = stD.value.trim();
-    zischBemerkungUebernehmen(g);
-    if(!g.desinfektionen) g.desinfektionen = [];
-    g.desinfektionen.push({ datum: datum, eingetragen: jetztLokalDatumZeit(), von: (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || '')) });
-    g.desinfektionen.sort(function(a, b){ return String(a.datum).localeCompare(String(b.datum)); });
-    g.desinfiziertAm = g.desinfektionen[g.desinfektionen.length - 1].datum;
-    dbPut('geraete', g, function(){ loadAll(function(){ render(); toast('Desinfektion eingetragen: ' + fmtDate(datum)); }); });
-  };
-  var btnLeerToggle = document.getElementById('btnLeerToggle');
-  if(btnLeerToggle) btnLeerToggle.onclick = function(){
-    var g = geraetById(state.activeGeraetId);
-    if(!g) return;
-    var standortElLeer = document.getElementById('checkStandort');
-    if(standortElLeer) g.standort = standortElLeer.value.trim();
-    zischBemerkungUebernehmen(g);
-    pzStatusSetzen(g, g.leer ? 'voll' : 'leer');
-    if(g.leer) g.standort = 'Lager';
-    else if(!g.abfuelldatum || (g.letzterAnschluss && pzTag(g.abfuelldatum) <= pzTag(g.letzterAnschluss))) g.abfuelldatum = heuteLokalKurz();
-    dbPut('geraete', g, function(){
-      loadAll(function(){ render(); toast(g.leer ? 'Leer - zurück ins Lager' : 'Wieder als voll markiert'); });
-    });
-  };
   var btnReparatur = document.getElementById('btnReparatur');
   if(btnReparatur) btnReparatur.onclick = function(){ checkAbschliessen(state.activeGeraetId, 'reparatur'); };
 
