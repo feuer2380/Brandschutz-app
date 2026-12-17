@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 09:50';
-var APP_VERSION_TEXT = '17.12. 09:50';
+var APP_VERSION = '2026-12-17 13:20';
+var APP_VERSION_TEXT = '17.12. 13:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2874,6 +2874,16 @@ function dashOrtUmschalter(){
 // Monatsvergleich: gepruefte Geraete je Monat (ohne ausgeschieden)
 // ---- Einheitliche Zaehlung 'geprueft' (ueberall gleich) ----
 // zaehlt: echte Pruefung durch eine Person. Zaehlt NICHT: automatisch mit-geschlossene Doppel-Termine.
+// Scan-Runde 'Noch offen': nur Geraete, die neu sind oder jetzt (bis ca. 1 Monat) zur Pruefung faellig sind
+function geraetJetztZuPruefen(g){
+  if(!g || g.ausgeschieden) return false;
+  if(!g.letztePruefung) return true;
+  var grenze = lokTag(new Date(Date.now() + 31 * 86400000).toISOString());
+  var offeneP = (state.pruefungen || []).filter(function(p){ return p.geraetId === g.id && !p.erledigt && p.datum; });
+  if(offeneP.some(function(p){ var d = String(p.datum).length > 10 ? lokTag(p.datum) : String(p.datum).substring(0, 10); return d <= grenze && !pruefungSchonKontrolliert(p); })) return true;
+  if(!offeneP.length && g.naechstePruefung && String(g.naechstePruefung).substring(0, 10) <= grenze) return true;
+  return false;
+}
 function zaehltAlsGeprueft(p){
   if(!p || !p.erledigt || !p.erledigtAm) return false;
   if(p.mitErledigt) return false;
@@ -3048,7 +3058,7 @@ function dashKontrolleModal(tage, titel){
   document.querySelectorAll('.dkTbNeu').forEach(function(b){ b.onclick = function(){ modalTagesberichtNeu(b.getAttribute('data-kid'), { datum: b.getAttribute('data-datum'), techniker: '', von: '' }); }; });
 }
 function renderDashboard(){
-  setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} try{ sbDoppelPruefungReparieren(); }catch(eSD){} }, 800);
+  setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} try{ sbDoppelPruefungReparieren(); }catch(eSD){} try{ terminDoppelteBereinigen(); }catch(eTD){} }, 800);
   var offen = state.pruefungen.filter(function(p){ if(p.erledigt || !kundeIstAktiv(p.kundeId) || !pruefungFuerMich(p) || pruefungSchonKontrolliert(p)) return false; var gA = geraetFuerPruefung(p); return !(gA && gA.ausgeschieden); });
   var jetztFuerMonatslaenge = new Date();
   var naechsterMonatDatum = new Date(jetztFuerMonatslaenge.getFullYear(), jetztFuerMonatslaenge.getMonth() + 1, 1);
@@ -3159,7 +3169,7 @@ function renderDashboard(){
         var istNaechst = t.id === naechsteId;
         var name = tk ? kundeAnzeigeName(tk) : (t.titel || 'Termin');
         html += '<div style="display:flex; align-items:center; gap:8px; padding:8px 6px; ' + (i ? 'border-top:1px solid rgba(255,255,255,.12);' : '') + (istNaechst ? ' background:rgba(90,169,255,.18); border-radius:10px;' : '') + (t.erledigt ? ' opacity:.5;' : '') + '">';
-        html += '<div style="width:46px; flex-shrink:0; font-weight:800; font-size:14px; color:' + (vorbei ? '#ffb74d' : '#8fc3ff') + ';">' + escapeHtml(t.zeit || '&ndash;') + '</div>';
+        html += '<div style="width:46px; flex-shrink:0; font-weight:800; font-size:14px; color:' + (vorbei ? '#ffb74d' : '#8fc3ff') + ';">' + (t.zeit ? escapeHtml(t.zeit) : '&ndash;') + '</div>';
         html += '<div class="noTerminOeffnen" data-kid="' + (tk ? tk.id : '') + '" style="flex:1; min-width:0; cursor:pointer;"><div style="font-weight:700; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;' + (t.erledigt ? ' text-decoration:line-through;' : '') + '">' + escapeHtml(name) + '</div>';
         var zeile2 = [];
         if(tk && tk.objekt) zeile2.push('&#127970; ' + escapeHtml(objektKurz(tk)));
@@ -6514,7 +6524,7 @@ function schnellUebersichtHtml(){
   kids.forEach(function(kid, ki){
     var kk = kundeById(kid);
     var gs = gescannt.filter(function(g){ return g.kundeId === kid; });
-    var of = state.geraete.filter(function(g){ return g.kundeId === kid && geraetSchnellFaehig(g) && state.schnellListe.indexOf(g.id) < 0; });
+    var of = state.geraete.filter(function(g){ return g.kundeId === kid && geraetSchnellFaehig(g) && state.schnellListe.indexOf(g.id) < 0 && geraetJetztZuPruefen(g); });
     of.sort(geraeteSortierVergleich);
     h += '<div style="' + (ki ? 'margin-top:18px; padding-top:12px; border-top:3px solid var(--line);' : 'margin-top:4px;') + '">';
     if(kids.length > 1 || (kk && kk.objekt)) h += '<div style="font-weight:800; font-size:16px;">' + escapeHtml(kk ? kundeAnzeigeName(kk) : 'Unbekannt') + '</div>' + objektZeileHtml(kk);
@@ -19619,6 +19629,9 @@ function modalKalenderTermin(terminId, datumVorgabe){
     };
   });
   document.getElementById('ktSpeichern').onclick = function(){
+    // Doppel-Tippen verhindern: zweiter Klick innerhalb 3 Sekunden wird ignoriert
+    if(!window.__ktDoppeltOk && window.__ktZuletzt && Date.now() - window.__ktZuletzt < 3000) return;
+    window.__ktZuletzt = Date.now();
     var ktArtenL = []; document.querySelectorAll('.ktArt').forEach(function(x){ if(x.getAttribute('data-an') === '1') ktArtenL.push(x.getAttribute('data-art')); });
     var titel = document.getElementById('ktTitel').value.trim() || ktArtenL.join(' + ');
     var datum = document.getElementById('ktDatum').value;
@@ -21046,6 +21059,34 @@ function sbLetzteKontrolle(g){
 function lokTag(iso){ var x = new Date(iso); if(isNaN(x)) return String(iso || '').substring(0, 10); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
 // Reparatur: beim Pruefbericht wurde statt der schon erledigten Pruefung die NAECHSTE offene Pruefung (Folgetermin) mit heutigem Datum erledigt
 var sbDoppelReparaturFertig = false;
+// Genau gleiche Termine (gleicher Kunde, Tag, Uhrzeit, Titel) nur einmal behalten
+function terminDoppelteBereinigen(){
+  if(!state.rolle || !istVollsicht()) return;
+  var heuteK = kalHeuteKey(), gruppen = {}, weg = [];
+  (state.termine || []).forEach(function(t){
+    if(!t || t.erledigt || !t.kundeId) return;
+    var d = String(t.datum || '').substring(0, 10);
+    if(d < heuteK) return;
+    var key = t.kundeId + '|' + d + '|' + (t.zeit || '') + '|' + String(t.titel || '').trim().toLowerCase();
+    (gruppen[key] = gruppen[key] || []).push(t);
+  });
+  Object.keys(gruppen).forEach(function(key){
+    var l = gruppen[key];
+    if(l.length < 2) return;
+    l.sort(function(a, b){ return String(a.erstelltAm || '').localeCompare(String(b.erstelltAm || '')); });
+    var behalten = l[0], geaendert = false;
+    l.slice(1).forEach(function(x){
+      (x.personen || []).forEach(function(pn){ if(!behalten.personen) behalten.personen = []; if(behalten.personen.indexOf(pn) < 0){ behalten.personen.push(pn); geaendert = true; } });
+      if(!behalten.notiz && x.notiz){ behalten.notiz = x.notiz; geaendert = true; }
+      weg.push(x.id);
+    });
+    if(geaendert) dbPut('termine', behalten, function(){});
+  });
+  if(!weg.length) return;
+  state.termine = state.termine.filter(function(t){ return weg.indexOf(t.id) < 0; });
+  var i = 0;
+  (function weiter(){ if(i >= weg.length){ render(); toast(weg.length + ' doppelte' + (weg.length === 1 ? 'r Termin' : ' Termine') + ' entfernt'); return; } dbDelete('termine', weg[i++], weiter); })();
+}
 function sbDoppelPruefungReparieren(){
   if(sbDoppelReparaturFertig || !state.rolle || !istVollsicht()) return;
   sbDoppelReparaturFertig = true;
