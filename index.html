@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 13:30';
-var APP_VERSION_TEXT = '17.12. 13:30';
+var APP_VERSION = '2026-12-17 16:00';
+var APP_VERSION_TEXT = '17.12. 16:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1948,6 +1948,28 @@ function pruefungenAufraeumenAuto(){
       }
     });
   }catch(eR){}
+  // Geräte mit Termin, aber ohne offene Prüfung (z.B. nach "Reparatur nötig" oder abgelegtem Mangel) wieder einplanen,
+  // damit sie in der Übersicht und unter Prüfungen wieder erscheinen
+  try{
+    var offenG = {};
+    state.pruefungen.forEach(function(p){ if(!p.erledigt && p.geraetId) offenG[p.geraetId] = true; });
+    var kAktiv = {};
+    (state.kunden || []).forEach(function(k){ if(k && !k.geloescht && !k.stillgelegt) kAktiv[k.id] = true; });
+    var fehlend = state.geraete.filter(function(g){
+      return g && !g.ausgeschieden && !g.geloescht && kAktiv[g.kundeId] && g.naechstePruefung && !offenG[g.id] && !istFuellKategorie((g.kategorie || '').trim());
+    });
+    if(fehlend.length){
+      var fi = 0;
+      (function weiterF(){
+        if(fi >= fehlend.length){ toast(fehlend.length + ' Gerät(e) ohne Termin wieder eingeplant'); return; }
+        var gF = fehlend[fi++];
+        var lp = String(gF.letztePruefung || '').substring(0, 10);
+        var np = String(gF.naechstePruefung || '').substring(0, 10);
+        if(lp && np <= lp){ gF.naechstePruefung = naechsterTerminBeiAbschluss(gF, lp + 'T12:00:00'); dbPut('geraete', gF, function(){ neuenOffenenTerminAnlegen(gF, weiterF, true); }); }
+        else neuenOffenenTerminAnlegen(gF, weiterF, true);
+      })();
+    }
+  }catch(eF){ console.error(eF); }
   var betroffen = state.geraete.filter(function(g){
     if(g.ausgeschieden || !g.letztePruefung) return false;
     var bis = String(g.letztePruefung).substring(0, 10);
@@ -3622,6 +3644,44 @@ function renderDashboard(){
   }
   html += '</div>';
 
+  // ---- Jahresübersicht: laufender Monat + die nächsten 11 Monate, rollierend ----
+  html += '<div id="dAnk_jahr" class="dAnk"></div>';
+  (function(){
+    var jetztJ = new Date();
+    var heuteJ = heuteLokalIso();
+    var mKurz = ['Jän','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+    var monate = [];
+    for(var mi = 0; mi < 12; mi++){
+      var dm = new Date(jetztJ.getFullYear(), jetztJ.getMonth() + mi, 1, 12);
+      monate.push({ key: dm.getFullYear() + '-' + ('0' + (dm.getMonth() + 1)).slice(-2), m: dm.getMonth(), j: dm.getFullYear(), liste: [] });
+    }
+    var proKey = {}; monate.forEach(function(x){ proKey[x.key] = x; });
+    offen.forEach(function(pJ){
+      var d = String(pJ.datum || '').substring(0, 10);
+      if(!d || d < heuteJ) return; // Überfälliges steht im eigenen Kasten
+      var x = proKey[d.substring(0, 7)];
+      if(x) x.liste.push(pJ);
+    });
+    var gew = proKey[state.dashJahrMon] ? state.dashJahrMon : monate[0].key;
+    html += '<div class="section-title">Jahresübersicht &ndash; was wann zu prüfen ist</div>';
+    html += '<div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; margin-bottom:10px;">';
+    monate.forEach(function(x){
+      var kunden = {}; x.liste.forEach(function(pK){ kunden[pK.kundeId || '?'] = true; });
+      var nK = Object.keys(kunden).length;
+      var an = x.key === gew;
+      html += '<button type="button" data-mon="' + x.key + '" onclick="state.dashJahrMon = this.getAttribute(\'data-mon\'); state.dashReiter = \'jahr\'; window.__dashScroll = true; render();" style="border-radius:12px; padding:8px 4px; text-align:center; min-width:0; cursor:pointer; border:2px solid ' + (an ? '#c23f12' : (x.liste.length ? '#1d5fa8' : '#d8d0c4')) + '; background:' + (an ? '#c23f12' : (x.liste.length ? '#eaf2fb' : '#f6f2ec')) + '; color:' + (an ? '#fff' : '#1a1410') + ';">' +
+        '<div style="font-size:12px; font-weight:700;">' + mKurz[x.m] + ' ' + String(x.j).substring(2) + '</div>' +
+        '<div style="font-size:22px; font-weight:800; line-height:1.1;">' + nK + '</div>' +
+        '<div style="font-size:10.5px; opacity:.85;">' + (nK === 1 ? 'Kunde' : 'Kunden') + ' &middot; ' + x.liste.length + ' Ger.</div></button>';
+    });
+    html += '</div>';
+    var gx = proKey[gew];
+    html += '<div class="monatBox nov"><div class="monatKopf monatNext">' + monatNamen[gx.m] + ' ' + gx.j + (gx.key === monate[0].key ? ' (Rest)' : '') + ' <span class="monatAnz">' + gx.liste.length + '</span></div>';
+    if(!gx.liste.length) html += '<div class="empty kompakt"><span class="ic">&#10003;</span>In diesem Monat ist nichts fällig</div>';
+    else { gx.liste.sort(function(a, b){ return String(a.datum).localeCompare(String(b.datum)); }); html += renderPruefungsGruppenHtml(gx.liste); }
+    html += '</div>';
+  })();
+
   html += '<div id="dAnk_innen" class="dAnk"></div>';
   html += '<div class="section-title">Fällige Innenrevisionen</div>';
   var innenrevListe = [];
@@ -3745,6 +3805,7 @@ function renderDashboard(){
   rt('ueber', 'Überfällig', ueberfaelligPruefungen.length, '#c23f12', ['ueber'], mz(ueberfaelligPruefungen.length, 'Gerät', 'Geräte'));
   rt('monat', 'Rest ' + (monatNamen[jetzt.getMonth()].length > 6 ? monatNamen[jetzt.getMonth()].substring(0, 3) + '.' : monatNamen[jetzt.getMonth()]), diesenMonat.length, '#b26a00', ['monat'], 'noch offen');
   rt('naechst', monatNamen[naechsterMonatIndex] + ' ' + naechsterMonatJahr, bald.length, '#1d5fa8', ['naechst'], 'fällig');
+  rt('jahr', 'Jahresübersicht', '', '#1d5fa8', ['jahr']);
   if(dashZ.termine) rt('termine', 'Termine', dashZ.termine, '#1565c0', ['termine'], 'in 7 Tagen');
   if(dashZ.maengel) rt('maengel', 'Mängel', dashZ.maengel, '#8a5a00', ['maengel'], 'offen');
   if(dashZ.lager) rt('lager', 'Lager', dashZ.lager, '#c23f12', ['lager'], 'Artikel knapp');
@@ -3861,6 +3922,7 @@ function renderDashboard(){
   var sk = function(onc, sym, t, rot, id){ var fb = SKF[rot === true ? 'rot' : rot] || ['rgba(30,36,48,.9)', 'rgba(255,255,255,.25)']; return '<button type="button"' + (id ? ' id="' + id + '"' : '') + (onc ? ' onclick="' + onc + '"' : '') + ' style="flex:0 0 auto; width:84px; display:flex; flex-direction:column; align-items:center; gap:4px; background:' + fb[0] + '; border:1.5px solid ' + fb[1] + '; border-radius:14px; padding:10px 4px 8px; color:#fff; cursor:pointer;"><span style="font-size:28px; line-height:1;">' + sym + '</span><span style="font-size:11.5px; font-weight:700; white-space:nowrap;">' + t + '</span></button>'; };
   leiste += '<div style="' + GLAS + ' border:1.5px solid rgba(255,255,255,.18); border-radius:16px; padding:10px; margin:0 0 12px; display:flex; gap:8px; overflow-x:auto; -webkit-overflow-scrolling:touch;">';
   leiste += sk("state.dashReiter = 'alles'; window.__dashScroll = true; render();", '&#129519;', 'Geräte', true);
+  leiste += sk("state.dashReiter = 'jahr'; window.__dashScroll = true; render();", '&#128198;', 'Jahr', 'blau');
   leiste += sk("state.tab = 'kalender'; render(); window.scrollTo(0, 0);", '&#128197;', 'Kalender', 'blau');
   leiste += sk('', '&#127769;', 'Tagesabschluss', 'lila', 'dashTagesabschlussBtn');
   leiste += sk("state.dashReiter = 'innen'; window.__dashScroll = true; render();", '&#128295;', 'Innenrevision');
@@ -7465,7 +7527,7 @@ function renderGeraetCheck(geraetId){
   if(!g.ausgeschieden){
     var istBegehungCheck = (g.kategorie === 'Brandschutzbegehung');
     if(!istPerchtlZisch){
-      var heuteKurzCheck = new Date().toISOString().substring(0,10);
+      var heuteKurzCheck = heuteLokalIso();
       html += '<label style="margin-top:10px;">Datum der Prüfung</label>';
       html += '<input type="date" id="checkDatum" value="' + heuteKurzCheck + '">';
       html += '<div class="meta" style="margin-top:2px;">Nur ändern, wenn ihr rückwirkend eine Prüfung eintragt.</div>';
@@ -8353,12 +8415,20 @@ function naechsterWerktag(datum){
   return datum;
 }
 
+function heuteLokalIso(){ return lokTag(new Date().toISOString()); }
+// Datum + Monate, rechnet mit dem lokalen Kalendertag (kein Sommerzeit-Versatz) und bleibt im Zielmonat (31.01. + 1 Monat = 28./29.02.)
+function datumPlusMonate(datumIso, monate){
+  var t = datumIso ? lokTag(datumIso) : heuteLokalIso();
+  var y = parseInt(t.substring(0, 4), 10), m = parseInt(t.substring(5, 7), 10) - 1, d = parseInt(t.substring(8, 10), 10);
+  var ziel = new Date(y, m + monate, 1, 12, 0, 0);
+  var letzter = new Date(ziel.getFullYear(), ziel.getMonth() + 1, 0).getDate();
+  ziel.setDate(Math.min(d, letzter));
+  return ziel;
+}
 function naechsterTerminNach(datumIso, intervallMonate){
-  var basis = datumIso ? new Date(datumIso) : new Date();
   var monate = intervallMonate || 24;
-  basis.setMonth(basis.getMonth() + monate);
-  basis = naechsterWerktag(basis);
-  return basis.toISOString().substring(0,10);
+  var basis = naechsterWerktag(datumPlusMonate(datumIso, monate));
+  return lokTag(basis.toISOString());
 }
 
 function naechsterTerminBeiAbschluss(g, jetztIso){
@@ -8545,7 +8615,7 @@ function korrigiereZuAbfuellung(geraetId, pruefungId){
         dbDelete('pruefungen', zielId, function(){ geloeschteIds.push(zielId); idxL++; naechstesLoeschen(); });
       };
       var weiterMachen = function(){
-        var neueOffenePruefung = { id: uid(), kundeId: g.kundeId || null, geraetId: g.id, typ: g.typ || '', datum: frueheresDatum || new Date().toISOString().substring(0,10), erledigt: false };
+        var neueOffenePruefung = { id: uid(), kundeId: g.kundeId || null, geraetId: g.id, typ: g.typ || '', datum: frueheresDatum || heuteLokalIso(), erledigt: false };
         dbPut('pruefungen', neueOffenePruefung, function(){
           var frueherErledigte = state.pruefungen.filter(function(x){ return x.geraetId === geraetId && x.erledigt === true && heutigeIds.indexOf(x.id) === -1; });
           frueherErledigte.sort(function(a,b){ return new Date(b.erledigtAm||b.datum||0) - new Date(a.erledigtAm||a.datum||0); });
@@ -8554,7 +8624,7 @@ function korrigiereZuAbfuellung(geraetId, pruefungId){
           g.naechstePruefung = neueOffenePruefung.datum;
           g.letztePruefung = vorherDatumStr ? vorherDatumStr.substring(0,10) : null;
           g.letzterAnschluss = (vorherigeErledigung && vorherigeErledigung.erledigtAm) ? vorherigeErledigung.erledigtAm : null;
-          var heuteKurz = new Date().toISOString().substring(0,10);
+          var heuteKurz = heuteLokalIso();
           var hatHeutigeFuellung = (g.fuellungen || []).some(function(f){ return (f.datum || '').substring(0,10) === heuteKurz; });
           if(!hatHeutigeFuellung){
             g.abfuelldatum = heuteKurz;
@@ -8825,8 +8895,8 @@ function schnellErgebnisSetzen(geraetId, ergebnis, datumOverride){
 function schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride){
   var g = geraetById(geraetId);
   if(!g) return;
-  var pruefDatumKurz = datumOverride || new Date().toISOString().substring(0,10);
-  var istRueckwirkend = pruefDatumKurz !== new Date().toISOString().substring(0,10);
+  var pruefDatumKurz = datumOverride || heuteLokalIso();
+  var istRueckwirkend = pruefDatumKurz !== heuteLokalIso();
   var jetztIso = pruefDatumKurz + 'T' + (istRueckwirkend ? '12:00:00' : new Date().toISOString().substring(11));
   var ergebnisLabel = ergebnis === 'in_ordnung' ? (istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()) ? 'Angeschlossen' : 'In Ordnung') : (ergebnis === 'begehung' ? 'Begehung durchgeführt' : (ergebnis === 'reparatur' ? 'Reparatur nötig' : 'Ausgeschieden'));
   var offenePruefung = state.pruefungen.filter(function(p){ return p.geraetId === g.id && !p.erledigt; })[0];
@@ -8887,6 +8957,7 @@ function schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride){
         });
       });
     } else {
+      neuenOffenenTerminAnlegen(g, function(){}, true);
       loadAll(function(){ render(); toast('Gespeichert: Reparatur nötig'); var gR = geraetById(geraetId); if(gR && ergebnis === 'reparatur') setTimeout(function(){ schnellMangelFenster(gR); }, 200); });
     }
   });
@@ -8914,7 +8985,7 @@ function checkAbgefuellt(geraetId){
   var standortEl = document.getElementById('checkStandort');
   if(standortEl) g.standort = standortEl.value.trim();
   zischBemerkungUebernehmen(g);
-  var heuteKurz = new Date().toISOString().substring(0,10);
+  var heuteKurz = heuteLokalIso();
   g.abfuelldatum = heuteKurz;
   g.leer = false;
             g.leerSeit = null;
@@ -8973,7 +9044,7 @@ function checkAbschliessenAusfuehren(geraetId, ergebnis){
   var jetztIso = new Date().toISOString();
   var checkDatumEl = document.getElementById('checkDatum');
   if(checkDatumEl && checkDatumEl.value){
-    var heuteKurzAbschluss = new Date().toISOString().substring(0,10);
+    var heuteKurzAbschluss = heuteLokalIso();
     if(checkDatumEl.value !== heuteKurzAbschluss){
       jetztIso = checkDatumEl.value + 'T' + jetztIso.substring(11);
     }
@@ -9067,12 +9138,13 @@ function checkAbschliessenAusfuehren(geraetId, ergebnis){
           });
         });
       } else {
+        // Mangel: Gerät bleibt zum bisherigen Termin fällig -> offene Prüfung bleibt bestehen
         if(begehungWarGestartet && ergebnis === 'reparatur'){
           dbPut('geraete', g, function(){
-            nachAbschluss('Prüfung abgeschlossen: ' + ergebnisLabel);
+            neuenOffenenTerminAnlegen(g, function(){ nachAbschluss('Prüfung abgeschlossen: ' + ergebnisLabel); }, true);
           });
         } else {
-          nachAbschluss('Prüfung abgeschlossen: ' + ergebnisLabel);
+          neuenOffenenTerminAnlegen(g, function(){ nachAbschluss('Prüfung abgeschlossen: ' + ergebnisLabel); }, true);
         }
       }
     }
@@ -9761,7 +9833,7 @@ function rwaPaketSpeichern(teile, reparaturIds, datumKurz, fertig){
     p.ergebnis = istRep ? 'Reparatur nötig' : 'In Ordnung';
     p.rwaPaket = true;
     dbPut('pruefungen', p, function(){
-      if(istRep){ weiter(); return; }
+      if(istRep){ neuenOffenenTerminAnlegen(g, weiter, true); return; }
       g.letztePruefung = jetztIso.substring(0, 10);
       g.naechstePruefung = naechsterTerminBeiAbschluss(g, jetztIso);
       dbPut('geraete', g, function(){ neuenOffenenTerminAnlegen(g, weiter); });
@@ -11480,7 +11552,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
       var istRWA = (kat === 'RWA-Anlage');
       html += '<h3 style="margin:18px 0 6px 0; font-size:15px;">' + escapeHtml(kat) + '</h3>';
       var standardSpalten = zeigtInnenrevision ? '<th>Baujahr</th><th>Letzte Innenrevision</th><th>Prüfdatum</th><th>nä. Prüfung</th><th>Innenrevision-Status</th>' : (istRauchmelder ? '<th>Baujahr</th><th>Ablauf (10 Jahre)</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : (istRWA ? '<th>Baujahr</th><th>Letzter Akkutausch</th><th>Nächster Akkutausch</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : '<th>Baujahr</th><th>Prüfdatum</th><th>nä. Prüfung</th>'));
-      html += '<table class="pb-tabelle"><thead><tr><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
+      html += '<table class="pb-tabelle"><thead><tr><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Durchgeführt</th><th>Nachweise</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
       gruppen[kat].sort(function(a, b){ return geraeteSortierVergleich(a, b); });
       gruppen[kat].forEach(function(g, i){
         var bjStatus = (!istPZ && !istBegehung && g.baujahr && zeigtInnenrevision && istInnenrevisionspflichtig(g)) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null;
@@ -11498,7 +11570,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
         } else if(istBegehung){
           var rhyM = parseInt(g.intervallMonate, 10) || 0;
           var rhyText = rhyM === 1 ? 'monatlich' : (rhyM === 3 ? 'vierteljährlich' : (rhyM === 6 ? 'halbjährlich' : (rhyM === 12 ? 'jährlich' : (rhyM ? 'alle ' + rhyM + ' Monate' : '-'))));
-          mittelspalten = '<td>' + rhyText + '</td><td>' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</td><td>' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</td><td>' + (g.maengel ? escapeHtml(g.maengel) : (g.letztePruefung ? 'keine' : '-')) + '</td>';
+          mittelspalten = '<td>' + rhyText + '</td><td>' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</td><td>' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</td><td>' + (g.taetigkeiten ? escapeHtml(g.taetigkeiten) : '-') + '</td><td>' + ((g.fixpunkte && g.fixpunkte.length) ? fixpunkteText(g.fixpunkte).map(escapeHtml).join('<br>') : '-') + '</td><td>' + (g.maengel ? escapeHtml(g.maengel) : (g.letztePruefung ? 'keine' : '-')) + '</td>';
         } else if(zeigtInnenrevision){
           mittelspalten = '<td>' + ausstZelle(g.baujahr) + '</td><td>' + (g.letzteInnenrevision ? fmtDate(g.letzteInnenrevision) : '-') + '</td><td>' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</td><td>' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</td>' + statusSpalte;
         } else if(istRauchmelder){
@@ -11950,7 +12022,7 @@ function renderStatistik(){
     });
     html += '</div>';
     if(statFilter === 'benutzerdefiniert'){
-      var heuteKurz = new Date().toISOString().substring(0,10);
+      var heuteKurz = heuteLokalIso();
       html += '<div class="row" style="gap:8px; margin-bottom:10px;">';
       html += '<div style="flex:1;"><label style="margin-top:0;">Von</label><input type="date" id="statVonInput" value="' + (state.statVon || heuteKurz) + '"></div>';
       html += '<div style="flex:1;"><label style="margin-top:0;">Bis</label><input type="date" id="statBisInput" value="' + (state.statBis || heuteKurz) + '"></div>';
@@ -12525,7 +12597,7 @@ function exportAlleDaten(){
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
   a.href = url;
-  a.download = 'brandschutz-backup-' + new Date().toISOString().substring(0,10) + '.json';
+  a.download = 'brandschutz-backup-' + heuteLokalIso() + '.json';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -12615,8 +12687,7 @@ function modalPruefungenVerschieben(kundeId){
   document.querySelectorAll('[data-monate]').forEach(function(b){
     b.onclick = function(){
       var monate = parseInt(b.getAttribute('data-monate'), 10);
-      var d = new Date();
-      d.setMonth(d.getMonth() + monate);
+      var d = datumPlusMonate(heuteLokalIso(), monate);
       var iso = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
       document.getElementById('verschiebenDatum').value = iso;
     };
@@ -12650,7 +12721,7 @@ function modalPruefungenVerschieben(kundeId){
 function modalPruefungenKorrigieren(kundeId){
   var k = kundeById(kundeId);
   if(!k) return;
-  var heuteIso = new Date().toISOString().substring(0,10);
+  var heuteIso = heuteLokalIso();
   var vorEineWoche = new Date();
   vorEineWoche.setDate(vorEineWoche.getDate() - 7);
   var vorEineWocheIso = vorEineWoche.toISOString().substring(0,10);
@@ -13490,8 +13561,12 @@ function modalGeraetBearbeiten(geraetId){
   html += '<label>Zusatzdaten</label><input id="fZusatzdaten" type="text" value="' + escapeHtml(g.zusatzdaten || '') + '">';
   html += '<button type="button" class="btn secondary small" id="btnFuellhistorie" style="margin-top:8px;">Füllhistorie anzeigen (' + ((g.fuellungen ? g.fuellungen.length : 0)) + ')</button>';
   html += '</div>';
+  html += '<div id="fjBlockTaetig" style="display:none;">';
+  html += '<label>Durchgeführte Tätigkeiten</label><textarea id="fTaetigkeiten" rows="3" placeholder="z.B. Räumungsübung durchgeführt, Brandschutzordnung besprochen, Fluchtwege kontrolliert">' + escapeHtml(g.taetigkeiten || '') + '</textarea>';
+  html += fixpunkteFormHtml(g.fixpunkte);
+  html += '</div>';
   html += '<div id="fjBlockMaengel" style="display:none;">';
-  html += '<label>Mängel</label><textarea id="fMaengel" rows="4" placeholder="Festgestellte Mängel eintragen...">' + escapeHtml(g.maengel || '') + '</textarea>';
+  html += '<label>Mängel</label><textarea id="fMaengel" rows="4" placeholder="Nur echte festgestellte Mängel eintragen (leer = keine Mängel)">' + escapeHtml(g.maengel || '') + '</textarea>';
   html += '</div>';
   html += '<div id="fjBlockSeriennr">';
   html += '<label>Seriennummer</label><input id="fSeriennr" type="text" value="' + escapeHtml(g.seriennummer || '') + '" placeholder="z.B. auf dem Typenschild">';
@@ -13611,6 +13686,12 @@ function modalGeraetBearbeiten(geraetId){
       neuesterEintrag.standort = g.standort;
     }
     var letztePruefungVal = document.getElementById('fLetztePruefung').value;
+    // Wurde ein neues Prüfdatum eingetragen, die "Nächste Prüfung" aber nicht weitergestellt: automatisch nach Intervall rechnen,
+    // sonst würde der Termin sofort wieder geschlossen und das Gerät verschwindet aus der Übersicht
+    if(letztePruefungVal && (!datum || datum <= letztePruefungVal) && letztePruefungVal !== alteLetztePruefung && !istFuellKategorie((g.kategorie || '').trim())){
+      var gTmp = { intervallMonate: parseInt((document.getElementById('fIntervall') || {}).value, 10) || g.intervallMonate };
+      datum = naechsterTerminNach(letztePruefungVal + 'T12:00:00', gTmp.intervallMonate);
+    }
     g.letztePruefung = letztePruefungVal || null;
     g.naechstePruefung = datum || null;
     var fAbfuelldatumEl = document.getElementById('fAbfuelldatum');
@@ -13631,6 +13712,12 @@ function modalGeraetBearbeiten(geraetId){
     if(fNotizEl) g.notiz = fNotizEl.value.trim();
     var fMaengelEl = document.getElementById('fMaengel');
     g.maengel = fMaengelEl ? fMaengelEl.value.trim() : g.maengel;
+    var fTaetEl = document.getElementById('fTaetigkeiten');
+    if(fTaetEl && (g.kategorie || '').trim() === 'Brandschutzbegehung'){
+      g.taetigkeiten = fTaetEl.value.trim();
+      var fxW = fixpunkteFormWert();
+      if(fxW) g.fixpunkte = fxW;
+    }
     dbPut('geraete', g, function(){
       var offenePruefung = state.pruefungen.filter(function(p){ return p.geraetId === g.id && !p.erledigt; })[0];
       var pruefungGeradeErledigt = letztePruefungVal && letztePruefungVal !== alteLetztePruefung;
@@ -13735,7 +13822,7 @@ function modalGeraetBearbeiten(geraetId){
 
   try {
     document.getElementById('btnDatumHeute').onclick = function(){
-      document.getElementById('fDatum').value = new Date().toISOString().substring(0,10);
+      document.getElementById('fDatum').value = heuteLokalIso();
     };
     document.getElementById('btnDatum1J').onclick = function(){
       var basisWert = document.getElementById('fLetztePruefung') ? document.getElementById('fLetztePruefung').value : '';
@@ -13756,7 +13843,7 @@ function modalGeraetBearbeiten(geraetId){
     if(btnInnenrevErledigt){
       btnInnenrevErledigt.onclick = function(){
         customConfirm('Innenrevision jetzt als heute durchgeführt markieren?', function(){
-          g.letzteInnenrevision = new Date().toISOString().substring(0,10);
+          g.letzteInnenrevision = heuteLokalIso();
           dbPut('geraete', g, function(){
             loadAll(function(){ render(); closeModal(); toast('Innenrevision vermerkt'); });
           });
@@ -14183,7 +14270,62 @@ function bindEinfuegenAltesSystem(kundeIdFuerListe){
   };
 }
 
+// ---------- Fixpunkte / Nachweise bei Brandschutzbegehungen (bleiben in jedem Bericht stehen) ----------
+var FIXPUNKT_VORLAGEN = ['Räumungsübung', 'Löscherschulung', 'Brandschutzordnung erneuert', 'Brandschutzunterweisung'];
+function fixpunkteText(liste){
+  return (liste || []).filter(function(x){ return x && x.was; }).map(function(x){ return x.was + (x.datum ? ': ' + fmtDate(x.datum + 'T12:00:00') : ''); });
+}
+function fixpunkteZeileHtml(was, datum){
+  return '<div class="fixZeile" style="display:flex; gap:6px; align-items:center; margin-top:6px;">' +
+    '<input type="text" class="fixWas" value="' + escapeHtml(was || '') + '" placeholder="z.B. Räumungsübung" style="flex:1; min-width:0;">' +
+    '<input type="date" class="fixDatum" value="' + escapeHtml(datum || '') + '" style="flex:0 0 150px;">' +
+    '<button type="button" class="btn small secondary fixWeg" style="flex:0 0 44px;" aria-label="Zeile löschen">&#128465;</button></div>';
+}
+function fixpunkteFormHtml(liste){
+  var h = '<label style="margin-top:10px;">Nachweise / Fixpunkte (stehen in jedem Bericht)</label>';
+  h += '<div class="meta" style="margin-bottom:4px;">z.B. Räumungsübung, Löscherschulung, Brandschutzordnung erneuert &ndash; mit Datum. Bleibt gespeichert, bis du es änderst.</div>';
+  h += '<div id="fixListe">';
+  (liste || []).forEach(function(x){ h += fixpunkteZeileHtml(x.was, x.datum); });
+  h += '</div>';
+  h += '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">';
+  FIXPUNKT_VORLAGEN.forEach(function(v){ h += '<button type="button" class="btn small secondary fixVorlage" data-was="' + escapeHtml(v) + '" style="width:auto; flex:0 0 auto;">+ ' + escapeHtml(v) + '</button>'; });
+  h += '<button type="button" class="btn small secondary fixVorlage" data-was="" style="width:auto; flex:0 0 auto;">+ Eigener Punkt</button>';
+  h += '</div>';
+  return h;
+}
+function fixpunkteFormInit(){
+  var liste = document.getElementById('fixListe');
+  if(!liste) return;
+  var heute = new Date(); var hs = heute.getFullYear() + '-' + ('0' + (heute.getMonth() + 1)).slice(-2) + '-' + ('0' + heute.getDate()).slice(-2);
+  var vs = document.querySelectorAll('.fixVorlage');
+  for(var i = 0; i < vs.length; i++){
+    vs[i].onclick = function(){
+      var d = document.createElement('div');
+      d.innerHTML = fixpunkteZeileHtml(this.getAttribute('data-was'), hs);
+      liste.appendChild(d.firstChild);
+      if(!this.getAttribute('data-was')){ var ins = liste.querySelectorAll('.fixWas'); if(ins.length) ins[ins.length - 1].focus(); }
+    };
+  }
+  liste.onclick = function(ev){
+    var b = ev.target && ev.target.closest ? ev.target.closest('.fixWeg') : null;
+    if(b){ var z = b.closest('.fixZeile'); if(z) z.parentNode.removeChild(z); }
+  };
+}
+function fixpunkteFormWert(){
+  var liste = document.getElementById('fixListe');
+  if(!liste) return null;
+  var out = [];
+  var zs = liste.querySelectorAll('.fixZeile');
+  for(var i = 0; i < zs.length; i++){
+    var was = (zs[i].querySelector('.fixWas').value || '').trim();
+    var datum = zs[i].querySelector('.fixDatum').value || '';
+    if(was) out.push({ was: was, datum: datum });
+  }
+  return out;
+}
+
 function bindKategorieToggle(kundeIdFuerReserve){
+  try { fixpunkteFormInit(); } catch(eFx){ console.error(eFx); }
   var sel = document.getElementById('fKategorie');
   var block = document.getElementById('fjBlockBaujahr');
   var blockAkku = document.getElementById('fjBlockAkku');
@@ -14203,6 +14345,8 @@ function bindKategorieToggle(kundeIdFuerReserve){
     var istLoescherArt = (sel.value === 'Feuerlöscher' || istFuellKategorie(sel.value));
     // Mängel-Feld bei Anlagen/Türen/Klappen/Begehung (nicht bei Löschern, dort über Prüfergebnis)
     if(blockMaengel) blockMaengel.style.display = (istBegehung || !istLoescherArt) ? '' : 'none';
+    var blockTaetig = document.getElementById('fjBlockTaetig');
+    if(blockTaetig) blockTaetig.style.display = istBegehung ? '' : 'none';
     if(blockSeriennr) blockSeriennr.style.display = istBegehung ? 'none' : '';
     // Fluorfrei-Häkchen nur bei Feuerlöschern sinnvoll
     var ffBox = document.getElementById('fjFluorfreiBox');
@@ -14531,8 +14675,12 @@ function modalNeuesGeraet(kundeId, vorgabe){
   html += '<label>Abfülldatum</label><input id="fAbfuelldatum" type="date">';
   html += '<label>Zusatzdaten</label><input id="fZusatzdaten" type="text">';
   html += '</div>';
+  html += '<div id="fjBlockTaetig" style="display:none;">';
+  html += '<label>Durchgeführte Tätigkeiten</label><textarea id="fTaetigkeiten" rows="3" placeholder="z.B. Räumungsübung durchgeführt, Brandschutzordnung besprochen, Fluchtwege kontrolliert"></textarea>';
+  html += fixpunkteFormHtml([]);
+  html += '</div>';
   html += '<div id="fjBlockMaengel" style="display:none;">';
-  html += '<label>Mängel</label><textarea id="fMaengel" rows="4" placeholder="Festgestellte Mängel eintragen..."></textarea>';
+  html += '<label>Mängel</label><textarea id="fMaengel" rows="4" placeholder="Nur echte festgestellte Mängel eintragen (leer = keine Mängel)"></textarea>';
   html += '</div>';
   html += '<div id="fjBlockSeriennr">';
   html += '<label>Seriennummer</label><input id="fSeriennr" type="text" placeholder="z.B. auf dem Typenschild">';
@@ -14583,6 +14731,8 @@ function modalNeuesGeraet(kundeId, vorgabe){
       abfuelldatum: document.getElementById('fAbfuelldatum').value || null,
       zusatzdaten: document.getElementById('fZusatzdaten').value.trim(),
       maengel: document.getElementById('fMaengel').value.trim(),
+      taetigkeiten: document.getElementById('fTaetigkeiten') ? document.getElementById('fTaetigkeiten').value.trim() : '',
+      fixpunkte: fixpunkteFormWert() || [],
       letzterAkkutausch: document.getElementById('fLetzterAkkutausch') ? (document.getElementById('fLetzterAkkutausch').value || null) : null,
       akkuIntervallJahre: document.getElementById('fAkkuIntervall') ? parseInt(document.getElementById('fAkkuIntervall').value, 10) : null
     };
@@ -14742,6 +14892,10 @@ function modalErledigt(pruefungId){
             loadAll(function(){ render(); closeModal(); toast('Prüfung abgeschlossen: ' + ergebnisLabel); modalBerichtAnsicht(p.id); });
           });
         });
+      } else if(gZu){
+        neuenOffenenTerminAnlegen(gZu, function(){
+          loadAll(function(){ render(); closeModal(); toast('Prüfung abgeschlossen: ' + ergebnisLabel); modalBerichtAnsicht(p.id); });
+        }, true);
       } else {
         loadAll(function(){ render(); closeModal(); toast('Prüfung abgeschlossen: ' + ergebnisLabel); modalBerichtAnsicht(p.id); });
       }
@@ -15644,7 +15798,7 @@ function modalDokumenteListe(kundeId){
   html += '<label style="margin-top:8px;">Bezeichnung</label>';
   html += '<input type="text" id="dokName" placeholder="z.B. Gesamtübersicht Brandschutzbegehung">';
   html += '<label style="margin-top:8px;">Datum</label>';
-  html += '<input type="date" id="dokDatum" value="' + new Date().toISOString().substring(0,10) + '">';
+  html += '<input type="date" id="dokDatum" value="' + heuteLokalIso() + '">';
   html += '<button class="btn block" id="dokHochladenBtn" style="margin-top:12px;">Dokument speichern</button>';
 
   html += '<div class="section-title" style="margin-top:20px;">Abgelegte Dokumente</div>';
@@ -15670,7 +15824,7 @@ function modalDokumenteListe(kundeId){
     var file = fileEl.files && fileEl.files[0];
     if(!file){ toast('Bitte zuerst eine PDF-Datei auswählen'); return; }
     var name = document.getElementById('dokName').value.trim() || file.name;
-    var datum = document.getElementById('dokDatum').value || new Date().toISOString().substring(0,10);
+    var datum = document.getElementById('dokDatum').value || heuteLokalIso();
     var reader = new FileReader();
     reader.onload = function(){
       var dok = { id: uid(), kundeId: kundeId, name: name, datum: datum, dataUrl: reader.result };
@@ -19966,6 +20120,144 @@ function versionPruefen(manuell){
   }).catch(function(){ zeige('', '', true); });
 }
 
+// ---------- Datenprüfung: findet doppelte Kunden, verwaiste Geräte/Prüfungen und falsche Termine ----------
+function datenpruefungErmitteln(){
+  var norm = function(t){ return String(t || '').toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,' ').trim(); };
+  var kunden = (state.kunden || []).filter(function(k){ return k && !k.geloescht; });
+  var kundeOk = {}; kunden.forEach(function(k){ kundeOk[k.id] = k; });
+  var geraete = (state.geraete || []).filter(function(g){ return g && !g.geloescht; });
+  var gMap = {}; geraete.forEach(function(g){ gMap[g.id] = g; });
+  var pr = (state.pruefungen || []).filter(function(p){ return p; });
+  var heute = heuteLokalIso();
+  var E = { kundenDoppelt: [], geraetOhneKunde: [], ohneTermin: [], terminVorLetzter: [], doppeltOffen: [], datumAbweichend: [], keineOffene: [], offenOhneGeraet: [], kundeFalsch: [], seriennrDoppelt: [] };
+  // A doppelte Kunden: gleicher Name + gleiches Objekt/Adresse, oder gleiche Kundennummer + gleiches Objekt
+  var grp = {};
+  kunden.forEach(function(k){
+    var ort = norm(k.objekt || k.objektAdresse || k.adresse || '');
+    var keys = [];
+    if(norm(k.name)) keys.push('n|' + norm(k.name) + '|' + ort);
+    if(String(k.kundennummer || '').trim()) keys.push('k|' + String(k.kundennummer).trim() + '|' + ort);
+    keys.forEach(function(key){ (grp[key] = grp[key] || []).push(k); });
+  });
+  var gesehen = {};
+  Object.keys(grp).forEach(function(key){
+    var l = grp[key]; if(l.length < 2) return;
+    var sig = l.map(function(k){ return k.id; }).sort().join(',');
+    if(gesehen[sig]) return; gesehen[sig] = true;
+    E.kundenDoppelt.push(l);
+  });
+  // Geräte
+  var offenProG = {};
+  pr.forEach(function(p){ if(!p.erledigt && p.geraetId){ (offenProG[p.geraetId] = offenProG[p.geraetId] || []).push(p); } });
+  var snr = {};
+  geraete.forEach(function(g){
+    if(g.ausgeschieden) return;
+    var kat = String(g.kategorie || 'Feuerlöscher').trim();
+    var fuell = istFuellKategorie(kat);
+    if(!g.kundeId || !kundeOk[g.kundeId]){ E.geraetOhneKunde.push(g); return; }
+    var sn = String(g.seriennummer || '').trim().toLowerCase();
+    if(sn && sn !== 'keine' && sn !== '-' && sn !== 'k.a.'){ (snr[sn] = snr[sn] || []).push(g); }
+    if(fuell) return;
+    var np = String(g.naechstePruefung || '').substring(0, 10);
+    var lp = String(g.letztePruefung || '').substring(0, 10);
+    if(!np){ E.ohneTermin.push(g); return; }
+    if(lp && np <= lp) E.terminVorLetzter.push(g);
+    var off = offenProG[g.id] || [];
+    if(off.length > 1) E.doppeltOffen.push({ g: g, liste: off });
+    else if(off.length === 1 && String(off[0].datum || '').substring(0, 10) !== np) E.datumAbweichend.push({ g: g, p: off[0] });
+    else if(!off.length) E.keineOffene.push(g);
+    off.forEach(function(p){ if(p.kundeId && p.kundeId !== g.kundeId) E.kundeFalsch.push({ g: g, p: p }); });
+  });
+  Object.keys(snr).forEach(function(k){ if(snr[k].length > 1) E.seriennrDoppelt.push(snr[k]); });
+  // offene Prüfungen ohne (aktives) Gerät
+  pr.forEach(function(p){
+    if(p.erledigt || !p.geraetId) return;
+    var g = gMap[p.geraetId];
+    if(!g || g.ausgeschieden || !kundeOk[g.kundeId]) E.offenOhneGeraet.push(p);
+  });
+  E.heute = heute;
+  return E;
+}
+
+function modalDatenpruefung(){
+  var E = datenpruefungErmitteln();
+  var kName = function(kid){ var k = kundeById(kid); return k ? kundeAnzeigeName(k) + (k.objekt ? ' &middot; ' + escapeHtml(objektKurz(k)) : '') : '<i>kein Kunde</i>'; };
+  var gName = function(g){ return escapeHtml((g.kategorie || '') + (g.typ ? ' – ' + g.typ : '')) + (g.standort ? ' <span class="meta">(' + escapeHtml(g.standort) + ')</span>' : ''); };
+  var oeffnen = function(kid){ return kid ? ' <button type="button" class="btn small secondary dpKunde" data-kid="' + escapeHtml(kid) + '" style="width:auto; padding:4px 10px; font-size:12px;">öffnen</button>' : ''; };
+  var gesamt = 0;
+  var h = '<div class="modal-head"><h3>&#128269; Datenprüfung</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Prüft alle Kunden, Geräte und Prüfungen auf Doppelte und Widersprüche. Mit &bdquo;Beheben&ldquo; werden nur eindeutige Fälle automatisch korrigiert.</div>';
+  function abschnitt(titel, anzahl, erklaerung, inhalt, fixId, fixText){
+    if(!anzahl) return '';
+    gesamt += anzahl;
+    var a = '<div class="card" style="padding:10px 12px; margin-top:10px;"><div style="display:flex; justify-content:space-between; gap:8px; align-items:center;"><b>' + titel + '</b><span class="badge warn">' + anzahl + '</span></div>';
+    a += '<div class="meta" style="margin:4px 0 6px;">' + erklaerung + '</div>';
+    if(fixId) a += '<button type="button" class="btn small" id="' + fixId + '" style="margin-bottom:8px;">' + fixText + '</button>';
+    a += '<div style="max-height:260px; overflow:auto; font-size:13px; line-height:1.5;">' + inhalt + '</div></div>';
+    return a;
+  }
+  var t;
+  t = ''; E.kundenDoppelt.forEach(function(l){ t += '<div style="border-bottom:1px solid #eee; padding:4px 0;">' + l.map(function(k){ return escapeHtml(kundeAnzeigeName(k)) + (k.kundennummer ? ' <span class="meta">Nr. ' + escapeHtml(k.kundennummer) + '</span>' : '') + ' <span class="meta">(' + geraeteVonKunde(k.id).length + ' Geräte)</span>' + oeffnen(k.id); }).join('<br>') + ' <button type="button" class="btn small secondary dpMerge" data-kid="' + escapeHtml(l[0].id) + '" style="width:auto; padding:4px 10px; font-size:12px;">zusammenführen</button></div>'; });
+  h += abschnitt('Kunden möglicherweise doppelt', E.kundenDoppelt.length, 'Gleicher Name oder gleiche Kundennummer beim selben Objekt. Bitte selbst prüfen und bei Bedarf zusammenführen.', t);
+  t = ''; E.offenOhneGeraet.forEach(function(p){ t += '<div>' + fmtDate(p.datum) + ' &middot; ' + escapeHtml(p.typ || '') + ' &middot; ' + kName(p.kundeId) + '</div>'; });
+  h += abschnitt('Offene Prüfungen ohne aktives Gerät', E.offenOhneGeraet.length, 'Gerät gelöscht oder ausgeschieden, die offene Prüfung zählt aber noch in der Übersicht mit.', t, 'dpFixOhneGeraet', 'Diese offenen Prüfungen löschen');
+  t = ''; E.doppeltOffen.forEach(function(e){ t += '<div>' + kName(e.g.kundeId) + ': ' + gName(e.g) + ' &middot; ' + e.liste.length + ' offene (' + e.liste.map(function(p){ return fmtDate(p.datum); }).join(', ') + ')</div>'; });
+  h += abschnitt('Gerät mit mehreren offenen Prüfungen', E.doppeltOffen.length, 'Pro Gerät sollte genau eine offene Prüfung bestehen, sonst wird es doppelt gezählt.', t, 'dpFixDoppelt', 'Auf eine offene Prüfung reduzieren');
+  t = ''; E.datumAbweichend.forEach(function(e){ t += '<div>' + kName(e.g.kundeId) + ': ' + gName(e.g) + ' &middot; Gerät ' + fmtDate(e.g.naechstePruefung) + ', Prüfung ' + fmtDate(e.p.datum) + '</div>'; });
+  h += abschnitt('Termin im Gerät und in der Prüfung verschieden', E.datumAbweichend.length, 'Die Übersicht und der Gerätebericht zeigen unterschiedliche Daten. Beheben übernimmt das Datum aus dem Gerät.', t, 'dpFixDatum', 'Datum aus dem Gerät übernehmen');
+  t = ''; E.keineOffene.forEach(function(g){ t += '<div>' + kName(g.kundeId) + ': ' + gName(g) + ' &middot; nächste ' + fmtDate(g.naechstePruefung) + '</div>'; });
+  h += abschnitt('Gerät ohne offene Prüfung', E.keineOffene.length, 'Das Gerät hat einen Termin, taucht aber nicht unter Prüfungen/Übersicht auf.', t, 'dpFixKeine', 'Offene Prüfung anlegen');
+  t = ''; E.kundeFalsch.forEach(function(e){ t += '<div>' + gName(e.g) + ': Prüfung bei ' + kName(e.p.kundeId) + ', Gerät bei ' + kName(e.g.kundeId) + '</div>'; });
+  h += abschnitt('Prüfung beim falschen Kunden', E.kundeFalsch.length, 'Meist nach dem Verschieben eines Geräts. Beheben ordnet die Prüfung dem Kunden des Geräts zu.', t, 'dpFixKunde', 'Kunde korrigieren');
+  t = ''; E.terminVorLetzter.forEach(function(g){ t += '<div>' + kName(g.kundeId) + ': ' + gName(g) + ' &middot; letzte ' + fmtDate(g.letztePruefung) + ', nächste ' + fmtDate(g.naechstePruefung) + oeffnen(g.kundeId) + '</div>'; });
+  h += abschnitt('Nächste Prüfung liegt vor der letzten', E.terminVorLetzter.length, 'Bitte beim Gerät das Datum „Nächste Prüfung“ korrigieren.', t);
+  t = ''; E.ohneTermin.forEach(function(g){ t += '<div>' + kName(g.kundeId) + ': ' + gName(g) + oeffnen(g.kundeId) + '</div>'; });
+  h += abschnitt('Gerät ohne nächsten Prüftermin', E.ohneTermin.length, 'Diese Geräte erscheinen nie als fällig. Bitte Datum eintragen.', t);
+  t = ''; E.geraetOhneKunde.forEach(function(g){ t += '<div>' + gName(g) + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + '</div>'; });
+  h += abschnitt('Gerät ohne (gültigen) Kunden', E.geraetOhneKunde.length, 'Der Kunde wurde gelöscht oder fehlt. Diese Geräte sieht man nirgends.', t);
+  t = ''; E.seriennrDoppelt.forEach(function(l){ t += '<div style="border-bottom:1px solid #eee; padding:4px 0;">SN ' + escapeHtml(l[0].seriennummer) + ': ' + l.map(function(g){ return kName(g.kundeId) + ' &ndash; ' + gName(g) + oeffnen(g.kundeId); }).join('<br>') + '</div>'; });
+  h += abschnitt('Seriennummer mehrfach vergeben', E.seriennrDoppelt.length, 'Gleiches Gerät doppelt erfasst oder Tippfehler.', t);
+  if(!gesamt) h += '<div class="card" style="margin-top:10px; color:#1e7b34; font-weight:700;">&#10003; Keine Probleme gefunden.</div>';
+  h += '<button type="button" class="btn block secondary" id="dpQr" style="margin-top:12px;">Doppelte QR-Codes / Externe IDs prüfen</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('dpQr').onclick = function(){ closeModal(); setTimeout(function(){ modalDoppelteQr(''); }, 50); };
+  document.querySelectorAll('.dpKunde').forEach(function(b){ b.onclick = function(){ closeModal(); state.activeKundeId = b.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
+  document.querySelectorAll('.dpMerge').forEach(function(b){ b.onclick = function(){ closeModal(); setTimeout(function(){ modalKundenZusammenfuehren(b.getAttribute('data-kid')); }, 50); }; });
+  function reihe(arbeit, fertigText){
+    var i = 0;
+    (function weiter(){
+      if(i >= arbeit.length){ toast(fertigText); setTimeout(modalDatenpruefung, 900); return; }
+      arbeit[i++](weiter);
+    })();
+  }
+  var b;
+  if((b = document.getElementById('dpFixOhneGeraet'))) b.onclick = function(){
+    customConfirm(E.offenOhneGeraet.length + ' offene Prüfungen ohne aktives Gerät löschen?', function(){
+      reihe(E.offenOhneGeraet.map(function(p){ return function(cb){ state.pruefungen = state.pruefungen.filter(function(x){ return x.id !== p.id; }); dbDelete('pruefungen', p.id, cb); }; }), 'Gelöscht');
+    });
+  };
+  if((b = document.getElementById('dpFixDoppelt'))) b.onclick = function(){
+    var arbeit = [];
+    E.doppeltOffen.forEach(function(e){
+      var np = String(e.g.naechstePruefung || '').substring(0, 10);
+      var l = e.liste.slice().sort(function(a, c){ return String(a.datum).localeCompare(String(c.datum)); });
+      var behalten = l.filter(function(p){ return String(p.datum || '').substring(0, 10) === np && p.zustaendig; })[0] || l.filter(function(p){ return String(p.datum || '').substring(0, 10) === np; })[0] || l[0];
+      l.forEach(function(p){ if(p !== behalten) arbeit.push(function(cb){ state.pruefungen = state.pruefungen.filter(function(x){ return x.id !== p.id; }); dbDelete('pruefungen', p.id, cb); }); });
+    });
+    customConfirm(arbeit.length + ' überzählige offene Prüfungen löschen? (Pro Gerät bleibt die mit dem Gerätedatum.)', function(){ reihe(arbeit, 'Doppelte entfernt'); });
+  };
+  if((b = document.getElementById('dpFixDatum'))) b.onclick = function(){
+    reihe(E.datumAbweichend.map(function(e){ return function(cb){ e.p.datum = String(e.g.naechstePruefung).substring(0, 10); dbPut('pruefungen', e.p, cb); }; }), 'Daten angeglichen');
+  };
+  if((b = document.getElementById('dpFixKeine'))) b.onclick = function(){
+    reihe(E.keineOffene.map(function(g){ return function(cb){ neuenOffenenTerminAnlegen(g, cb); }; }), 'Offene Prüfungen angelegt');
+  };
+  if((b = document.getElementById('dpFixKunde'))) b.onclick = function(){
+    reihe(E.kundeFalsch.map(function(e){ return function(cb){ e.p.kundeId = e.g.kundeId; dbPut('pruefungen', e.p, cb); }; }), 'Kunden korrigiert');
+  };
+}
+
 function modalMehrMenu(){
   var html = '';
   html += '<div class="modal-head"><h3>Mehr</h3><button class="close" id="mClose">&times;</button></div>';
@@ -19996,6 +20288,7 @@ function modalMehrMenu(){
     html += '<button type="button" class="btn block secondary" id="mehrTagesberichte" style="justify-content:flex-start; gap:10px; margin-top:8px;">';
     html += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:19px; height:19px; flex-shrink:0;"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg>';
     html += 'Berichte &amp; Rechnungen (Tages-/Prüfberichte)</button>';
+    html += '<button type="button" class="btn block secondary" id="mehrDatenpruefung" style="justify-content:flex-start; gap:10px; margin-top:8px;">&#128269; Datenprüfung (Doppelte &amp; Fehler finden)</button>';
     html += '<button type="button" class="btn block secondary" id="mehrDoppelQr" style="justify-content:flex-start; gap:10px; margin-top:8px;">&#9888; Doppelte QR-Codes prüfen</button>';
     html += '<button type="button" class="btn block secondary" id="mehrAltImport" style="justify-content:flex-start; gap:10px; margin-top:8px;">&#11015; Geräte aus altem Programm übernehmen (PC-Knopf)</button>';
   }
@@ -20016,6 +20309,7 @@ function modalMehrMenu(){
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('mehrGeraetAbmelden').onclick = function(){ closeModal(); geraetAbmelden(); };
   if(document.getElementById('mehrTreue')) document.getElementById('mehrTreue').onclick = function(){ closeModal(); setTimeout(modalTreueUebersicht, 50); };
+  if(document.getElementById('mehrDatenpruefung')) document.getElementById('mehrDatenpruefung').onclick = function(){ closeModal(); setTimeout(modalDatenpruefung, 50); };
   if(document.getElementById('mehrDoppelQr')) document.getElementById('mehrDoppelQr').onclick = function(){ closeModal(); setTimeout(function(){ modalDoppelteQr(''); }, 50); };
   if(document.getElementById('mehrAltImport')) document.getElementById('mehrAltImport').onclick = function(){ closeModal(); setTimeout(modalAltImportEinrichten, 50); };
   if(document.getElementById('mehrTagesberichte')) document.getElementById('mehrTagesberichte').onclick = function(){ closeModal(); setTimeout(function(){ modalTagesberichtUebersicht(); }, 50); };
@@ -20151,7 +20445,7 @@ function modalBrandschutzplan(kundeId){
     var name = document.getElementById('bsplanName').value.trim() || file.name;
     var reader = new FileReader();
     reader.onload = function(){
-      var neuerPlan = { id: uid(), kundeId: kundeId, name: name, dataUrl: reader.result, hochgeladenAm: new Date().toISOString().substring(0,10) };
+      var neuerPlan = { id: uid(), kundeId: kundeId, name: name, dataUrl: reader.result, hochgeladenAm: heuteLokalIso() };
       dbPut('brandschutzplaene', neuerPlan, function(){
         stateDazu('brandschutzplaene', neuerPlan);
         toast('Brandschutzplan gespeichert');
@@ -20868,7 +21162,7 @@ function modalBegehungsberichtBearbeiten(kundeId, berichtId){
   var bericht = bestehend || {
     id: uid(),
     kundeId: kundeId,
-    datum: new Date().toISOString().substring(0,10),
+    datum: heuteLokalIso(),
     objektBeschreibung: '',
     eintraege: []
   };
@@ -21221,7 +21515,7 @@ function modalSammelbericht(kundeId, nurIds){
   if(sbDazu.length) html += '<div class="card" style="padding:8px 10px; background:#fff4e5; font-size:13px; margin-bottom:8px;">&#9432; ' + sbDazu.length + ' weitere' + (sbDazu.length === 1 ? 's Gerät wurde' : ' Geräte wurden') + ' heute geprüft (nicht gescannt) und ist hier automatisch dabei: ' + sbDazu.map(function(id){ var gg = geraetById(id); return 'Nr. ' + (gg ? gg.nr : '?'); }).join(', ') + '</div>';
   html += '<label>Prüfbericht-Nr.</label><input id="sbBerichtNr" type="text" value="SB-' + fmtDate(new Date().toISOString()).split('.').reverse().join('') + '">';
   html += '<label style="margin-top:10px;">Prüfdatum für alle Geräte setzen</label>';
-  html += '<div class="row" style="gap:8px;"><input type="date" id="sbPruefdatumAlle" style="flex:1; min-width:0;" value="' + new Date().toISOString().substring(0,10) + '"><button type="button" class="btn small secondary" id="sbPruefdatumAlleBtn" style="flex:0 0 auto;">Für alle übernehmen</button></div>';
+  html += '<div class="row" style="gap:8px;"><input type="date" id="sbPruefdatumAlle" style="flex:1; min-width:0;" value="' + heuteLokalIso() + '"><button type="button" class="btn small secondary" id="sbPruefdatumAlleBtn" style="flex:0 0 auto;">Für alle übernehmen</button></div>';
   html += '<div class="meta" style="margin-top:10px;">Geräte für den Bericht auswählen (nur angehakte kommen auf den Bericht und werden als geprüft eingetragen):</div>';
   html += '<div class="row" style="gap:8px; margin-top:4px;"><button type="button" class="btn small secondary" id="sbAlleAus" style="flex:1;">Alle auswählen</button><button type="button" class="btn small secondary" id="sbKeineAus" style="flex:1;">Alle abwählen</button></div>';
 
@@ -21272,10 +21566,11 @@ function modalSammelbericht(kundeId, nurIds){
         }
         if(istFuellKategorie((g.kategorie || 'Feuerlöscher').trim())){
           var fuellLabel = (g.kategorie === 'CO2-Flaschen') ? 'Neufüllung Gasflasche am' : 'Neufüllung Sodawasser am';
-          html += '<label style="margin-top:6px;">' + fuellLabel + '</label><input type="date" id="sbAbfuell_' + g.id + '" data-orig="' + (g.abfuelldatum ? g.abfuelldatum.substring(0,10) : '') + '" value="' + (g.abfuelldatum || new Date().toISOString().substring(0,10)) + '">';
+          html += '<label style="margin-top:6px;">' + fuellLabel + '</label><input type="date" id="sbAbfuell_' + g.id + '" data-orig="' + (g.abfuelldatum ? g.abfuelldatum.substring(0,10) : '') + '" value="' + (g.abfuelldatum || heuteLokalIso()) + '">';
         }
         if(((g.kategorie || 'Feuerlöscher').trim()) === 'Brandschutzbegehung'){
-          html += '<label style="margin-top:6px;">Mängel</label><textarea id="sbMaengel_' + g.id + '" rows="3" placeholder="Festgestellte Mängel eintragen...">' + escapeHtml(g.maengel || '') + '</textarea>';
+          html += '<label style="margin-top:6px;">Durchgeführte Tätigkeiten</label><textarea id="sbTaet_' + g.id + '" rows="2" placeholder="z.B. Räumungsübung durchgeführt">' + escapeHtml(g.taetigkeiten || '') + '</textarea>';
+          html += '<label style="margin-top:6px;">Mängel</label><textarea id="sbMaengel_' + g.id + '" rows="3" placeholder="Nur echte Mängel (leer = keine Mängel)">' + escapeHtml(g.maengel || '') + '</textarea>';
         }
       }
       var mpSb = mangelPruefungFuer(g);
@@ -21508,6 +21803,8 @@ function modalSammelbericht(kundeId, nurIds){
       var maengelEl = istBegehung ? document.getElementById('sbMaengel_' + g.id) : null;
       var maengelVal = maengelEl ? maengelEl.value.trim() : '';
       if(maengelEl){ g.maengel = maengelVal; }
+      var taetEl = istBegehung ? document.getElementById('sbTaet_' + g.id) : null;
+      if(taetEl){ g.taetigkeiten = taetEl.value.trim(); }
       var ergebnis;
       if(istRWA){
         var ausscheidenBox = document.querySelector('.sbAusscheidenRWA[data-gid="' + g.id + '"]');
@@ -21544,6 +21841,8 @@ function modalSammelbericht(kundeId, nurIds){
             akkuTausch: akkuVal || null,
             akkuAnzahl: akkuVal ? (parseInt((document.getElementById('sbAkkuAnz_' + g.id) || {}).value, 10) || 1) : null,
             maengel: g.maengel || null,
+            taetigkeiten: g.taetigkeiten || null,
+            fixpunkte: (g.fixpunkte && g.fixpunkte.length) ? g.fixpunkte : null,
             dienstErgebnisse: null
           });
           idx++;
@@ -21601,6 +21900,8 @@ function modalSammelbericht(kundeId, nurIds){
             akkuTausch: akkuVal || null,
             akkuAnzahl: akkuVal ? (parseInt((document.getElementById('sbAkkuAnz_' + g.id) || {}).value, 10) || 1) : null,
             maengel: g.maengel || null,
+            taetigkeiten: g.taetigkeiten || null,
+            fixpunkte: (g.fixpunkte && g.fixpunkte.length) ? g.fixpunkte : null,
             dienstErgebnisse: istRWA ? einzelErgebnisse[g.id].map(function(d){ return { text: d.text, ok: d.ok, stufe: d.stufe || (d.ok ? 'ok' : 'mangel'), notiz: d.ok ? '' : String(d.notiz || '').trim() }; }) : null,
             ersatzteile: (istRWA && document.getElementById('sbRwaErsatz_' + g.id)) ? document.getElementById('sbRwaErsatz_' + g.id).value.split('\n').map(function(z){ return z.trim(); }).filter(function(z){ return z; }) : null
           });
@@ -21618,9 +21919,9 @@ function modalSammelbericht(kundeId, nurIds){
           g.naechstePruefung = naechsterTerminBeiAbschluss(g, pruefdatumWert + 'T12:00:00');
           dbPut('geraete', g, function(){ neuenOffenenTerminAnlegen(g, function(){ weiter(g.naechstePruefung); }); });
         } else if(akkuVal || abfuellVal || maengelEl){
-          dbPut('geraete', g, function(){ weiter(g.naechstePruefung); });
+          dbPut('geraete', g, function(){ neuenOffenenTerminAnlegen(g, function(){ weiter(g.naechstePruefung); }, true); });
         } else {
-          weiter(g.naechstePruefung);
+          neuenOffenenTerminAnlegen(g, function(){ weiter(g.naechstePruefung); }, true);
         }
       });
     }
@@ -21705,6 +22006,12 @@ function buildRwaBerichtHtml(sb, k){
     });
     if(g.akkuTausch){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d6eef8; width:110px;">Ersatzteil:</td><td>' + (g.akkuAnzahl || 1) + ' &nbsp; Akku' + ((g.akkuAnzahl || 1) > 1 ? 's' : '') + ' getauscht am ' + fmtDate(g.akkuTausch) + '</td></tr></table></td></tr>';
+    }
+    if(g.taetigkeiten){
+      h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d6eef8; width:110px;">Durchgeführt:</td><td>' + escapeHtml(g.taetigkeiten) + '</td></tr></table></td></tr>';
+    }
+    if(g.fixpunkte && g.fixpunkte.length){
+      h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d8efd9; width:110px;">Nachweise:</td><td>' + fixpunkteText(g.fixpunkte).map(escapeHtml).join('<br>') + '</td></tr></table></td></tr>';
     }
     if(g.notiz || g.maengel){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:' + (g.maengel ? '#fff176' : '#d6eef8') + '; width:110px;">Bemerkung:</td><td>' + escapeHtml([g.maengel, g.notiz].filter(function(x){ return x; }).join(' / ')) + '</td></tr></table></td></tr>';
@@ -21881,6 +22188,12 @@ function buildSammelberichtHtml(sb, k){
       }
       if(g.akkuTausch){
         html += '<div class="pos-dienst"><span class="dname">Ersatzteil: ' + (g.akkuAnzahl > 1 ? g.akkuAnzahl + ' Akkus' : 'Akku') + ' inkl. Montage und Entsorgung</span><span class="meta2">Akkutausch: ' + fmtDate(g.akkuTausch) + '</span></div>';
+      }
+      if(g.taetigkeiten){
+        html += '<div class="pos-notiz"><strong>Durchgeführt:</strong> ' + escapeHtml(g.taetigkeiten) + '</div>';
+      }
+      if(g.fixpunkte && g.fixpunkte.length){
+        html += '<div class="pos-notiz"><strong>Nachweise:</strong> ' + fixpunkteText(g.fixpunkte).map(escapeHtml).join(' &middot; ') + '</div>';
       }
       if(g.maengel){
         html += '<div class="pos-notiz"><strong>Festgestellte Mängel:</strong> ' + escapeHtml(g.maengel) + '</div>';
@@ -26266,7 +26579,7 @@ function bindDynamic(){
       customConfirm('Innenrevision für dieses Gerät jetzt als heute durchgeführt markieren?', function(){
         var g = geraetById(state.activeGeraetId);
         if(g){
-          g.letzteInnenrevision = new Date().toISOString().substring(0,10);
+          g.letzteInnenrevision = heuteLokalIso();
           dbPut('geraete', g, function(){
             loadAll(function(){ render(); toast('Innenrevision vermerkt'); });
           });
