@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 19:50';
-var APP_VERSION_TEXT = '17.12. 19:50';
+var APP_VERSION = '2026-12-17 20:30';
+var APP_VERSION_TEXT = '17.12. 20:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10029,20 +10029,41 @@ function pzLetzteAktion(g){
   return ev.filter(function(e){ return e.s !== 'leer'; })[0] || ev[0];
 }
 // ---- Fuellstand (geschaetzt): voll = 100 %, leer = 0 %, angeschlossen = nach bisheriger Laufzeit ----
-function pzLaufzeitTage(g){
-  var tage = [];
-  var sammeln = function(x){ (pzZyklenVon(x) || []).forEach(function(zy){ var t = pzZyklusTage(zy).angeschlossen; if(t !== null && t > 0 && t < 400) tage.push(t); }); };
-  sammeln(g);
-  var quelle = 'Fass';
-  if(tage.length < 2){
-    var gross = pzGroesseText(g) || '', kat = String(g.kategorie || '').trim();
-    tage = [];
-    (state.geraete || []).forEach(function(x){ if(!x.ausgeschieden && String(x.kategorie || '').trim() === kat && (pzGroesseText(x) || '') === gross && x.kundeId === g.kundeId) sammeln(x); });
-    quelle = 'Kunde';
+// Lernt laufend mit: jede Runde (angeschlossen -> leer) ergibt einen Verbrauch in Liter (bzw. kg) pro Tag.
+// Neuere Runden zaehlen staerker (Zapfverhalten aendert sich). Grundlage: dieser Kunde, gleiche Art (Soda/Bier/CO2).
+function pzVerbrauch(g){
+  var kat = String(g.kategorie || '').trim(), inhalt = kat === 'CO2-Flaschen' ? 'CO2' : pzInhalt(g);
+  var runden = [];
+  (state.geraete || []).forEach(function(x){
+    if(x.kundeId !== g.kundeId || String(x.kategorie || '').trim() !== kat) return;
+    if(kat !== 'CO2-Flaschen' && pzInhalt(x) !== inhalt) return;
+    var menge = pzGroesseWert(x);
+    (pzZyklenVon(x) || []).forEach(function(zy){
+      var t = pzZyklusTage(zy).angeschlossen;
+      if(t === null || t < 1 || t > 400) return;
+      runden.push({ ende: String(zy.leer || ''), tage: t, menge: menge, eigen: x.id === g.id });
+    });
+  });
+  if(!runden.length) return null;
+  runden.sort(function(a, b){ return a.ende.localeCompare(b.ende); });
+  runden = runden.slice(-8);
+  var mitMenge = runden.filter(function(r){ return r.menge > 0; });
+  var res = { n: runden.length };
+  if(mitMenge.length && pzGroesseWert(g) > 0){
+    var sw = 0, sr = 0;
+    mitMenge.forEach(function(r, k){ var w = k + 1; sw += w; sr += w * (r.menge / r.tage); });
+    res.rate = sr / sw;
+    res.tage = Math.max(1, Math.round(pzGroesseWert(g) / res.rate));
+  } else {
+    var sw2 = 0, st = 0;
+    runden.forEach(function(r, k){ var w = k + 1; sw2 += w; st += w * r.tage; });
+    res.tage = Math.max(1, Math.round(st / sw2));
   }
-  if(!tage.length) return null;
-  tage.sort(function(a, b){ return a - b; });
-  return { tage: tage[Math.floor(tage.length / 2)], n: tage.length, quelle: quelle };
+  return res;
+}
+function pzLaufzeitTage(g){
+  var v = pzVerbrauch(g);
+  return v ? { tage: v.tage, n: v.n, rate: v.rate } : null;
 }
 function pzFuellstand(g){
   var z = pzZustand(g);
@@ -10053,7 +10074,7 @@ function pzFuellstand(g){
   if(!lz || seit === null) return { proz: null, text: 'in Betrieb' + (seit !== null ? ' seit ' + seit + ' T.' : '') };
   var proz = Math.max(5, Math.min(100, Math.round(100 - seit / lz.tage * 100)));
   var rest = lz.tage - seit;
-  return { proz: proz, text: 'ca. ' + proz + ' %', rest: rest, lz: lz.tage, seit: seit };
+  return { proz: proz, text: 'ca. ' + proz + ' %', rest: rest, lz: lz.tage, seit: seit, n: lz.n, rate: lz.rate };
 }
 function pzFuellFarbe(proz){ return proz === null ? '#8a8070' : (proz <= 15 ? '#c23f12' : (proz <= 40 ? '#e0a800' : '#1e8449')); }
 // Grosse Anzeige (Fass-Seite)
@@ -10067,7 +10088,7 @@ function pzFuellGrossHtml(g){
   [25, 50, 75].forEach(function(m){ h += '<div style="position:absolute; left:0; width:10px; bottom:' + m + '%; border-top:2px solid rgba(43,33,27,.5);"></div>'; });
   h += '</div>';
   h += '<div style="min-width:0;"><div style="font-size:24px; font-weight:900; color:' + farbe + '; line-height:1.1;">' + (proz === null ? '?' : proz + ' %') + '</div>';
-  if(f.rest !== undefined) h += '<div style="font-size:13.5px; color:#2b211b;">' + (f.rest > 0 ? 'voraussichtlich leer in ca. <b>' + f.rest + ' Tag' + (f.rest === 1 ? '' : 'en') + '</b>' : '<b style="color:#c23f12;">müsste schon leer sein</b> &ndash; bitte nachsehen') + '</div><div style="font-size:11.5px; color:#6b5f55;">geschätzt: ' + f.seit + ' von üblich ' + f.lz + ' Tagen</div>';
+  if(f.rest !== undefined) h += '<div style="font-size:13.5px; color:#2b211b;">' + (f.rest > 0 ? 'voraussichtlich leer in ca. <b>' + f.rest + ' Tag' + (f.rest === 1 ? '' : 'en') + '</b>' : '<b style="color:#c23f12;">müsste schon leer sein</b> &ndash; bitte nachsehen') + '</div><div style="font-size:11.5px; color:#6b5f55;">geschätzt: ' + f.seit + ' von ca. ' + f.lz + ' Tagen &middot; gelernt aus ' + f.n + ' Fass-Runde' + (f.n === 1 ? '' : 'n') + (f.rate ? ' &middot; Verbrauch ca. ' + (Math.round(f.rate * 10) / 10).toString().replace('.', ',') + ' ' + (String(g.kategorie || '').trim() === 'CO2-Flaschen' ? 'kg' : 'L') + '/Tag' : '') + '</div>';
   else if(proz === null) h += '<div style="font-size:13px; color:#6b5f55;">Füllstand noch nicht schätzbar &ndash; wird genauer, sobald das Fass einmal leer gemeldet wurde.</div>';
   h += '</div></div>';
   return h;
@@ -10350,6 +10371,37 @@ function pzSortieren(l, spKey){
   });
 }
 // Lager-Board: jedes Fass / jede Flasche eine farbige Kachel, antippen -> alles Weitere
+// Gezeichnetes Fass (Keg) bzw. CO2-Flasche mit Fuellstand
+function pzFassSvg(proz, sp, istCo2, bier){
+  var farbe = sp === 'leer' ? '#e9e2d8' : (sp === 'voll' ? '#2f8ae0' : (proz === null ? '#9bbf9f' : pzFuellFarbe(proz)));
+  if(bier && sp !== 'leer') farbe = sp === 'voll' ? '#e0a020' : farbe;
+  var rand = sp === 'leer' ? '#c23f12' : '#4a4038';
+  var p = proz === null ? 55 : Math.max(0, Math.min(100, proz));
+  var id = 'pzc' + Math.random().toString(36).slice(2, 8);
+  var h = '<svg width="46" height="62" viewBox="0 0 46 62" style="display:block; margin:2px auto 2px;">';
+  if(istCo2){
+    // Flasche: Ventil + Koerper
+    var top = 14, bot = 58, hoehe = bot - top, fy = bot - hoehe * p / 100;
+    h += '<defs><clipPath id="' + id + '"><rect x="11" y="14" width="24" height="44" rx="9"/></clipPath></defs>';
+    h += '<rect x="19" y="2" width="8" height="6" rx="1.5" fill="#6b5f55"/><rect x="16" y="7" width="14" height="7" rx="3" fill="#8a8070"/>';
+    h += '<rect x="11" y="14" width="24" height="44" rx="9" fill="#fff"/>';
+    h += '<rect x="11" y="' + fy + '" width="24" height="' + (bot - fy) + '" fill="' + farbe + '" clip-path="url(#' + id + ')"' + (proz === null ? ' opacity=".6"' : '') + '/>';
+    h += '<rect x="11" y="14" width="24" height="44" rx="9" fill="none" stroke="' + rand + '" stroke-width="2.5"/>';
+  } else {
+    // Keg: Zylinder mit Ringen
+    var top2 = 10, bot2 = 58, hoehe2 = bot2 - top2, fy2 = bot2 - hoehe2 * p / 100;
+    h += '<defs><clipPath id="' + id + '"><rect x="6" y="10" width="34" height="48" rx="5"/></clipPath></defs>';
+    h += '<rect x="16" y="3" width="14" height="5" rx="2" fill="#8a8070"/>';
+    h += '<rect x="6" y="10" width="34" height="48" rx="5" fill="#fff"/>';
+    h += '<rect x="6" y="' + fy2 + '" width="34" height="' + (bot2 - fy2) + '" fill="' + farbe + '" clip-path="url(#' + id + ')"' + (proz === null ? ' opacity=".6"' : '') + '/>';
+    h += '<line x1="6" y1="22" x2="40" y2="22" stroke="' + rand + '" stroke-width="1.5" opacity=".55"/><line x1="6" y1="46" x2="40" y2="46" stroke="' + rand + '" stroke-width="1.5" opacity=".55"/>';
+    h += '<rect x="6" y="10" width="34" height="48" rx="5" fill="none" stroke="' + rand + '" stroke-width="2.5"/>';
+  }
+  if(sp === 'leer') h += '<text x="23" y="40" text-anchor="middle" font-size="11" font-weight="800" fill="#c23f12">LEER</text>';
+  else if(proz === null) h += '<text x="23" y="40" text-anchor="middle" font-size="13" font-weight="900" fill="#2b211b">?</text>';
+  h += '</svg>';
+  return h;
+}
 function pzUebersichtHtml(kat, liste){
   var nurDesinf = !!(state.pzNurDesinf && state.pzNurDesinf[kat]);
   var heute = heuteLokalKurz();
@@ -10371,37 +10423,38 @@ function pzUebersichtHtml(kat, liste){
   var leg = function(f, n, t){ return '<span style="display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:700;"><span style="width:14px; height:14px; border-radius:4px; background:' + f + '; display:inline-block;"></span>' + n + ' ' + t + '</span>'; };
   h += '<div style="display:flex; flex-wrap:wrap; gap:12px; margin:8px 0 4px 0;">' + leg(PZ_FARBE.betrieb, alle.betrieb, 'angeschlossen') + leg(PZ_FARBE.voll, alle.voll, 'voll') + leg(PZ_FARBE.leer, alle.leer, 'leer') + '</div>';
   if(desinfAnz) h += '<button type="button" class="pzStop" data-pzdesinffilter="' + escapeHtml(kat) + '" style="margin-top:4px; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:700; cursor:pointer; ' + (nurDesinf ? 'background:#fff; color:' + PZ_D.orange + '; border:2px solid ' + PZ_D.orange + ';' : 'background:' + PZ_D.orange + '; color:#fff; border:2px solid ' + PZ_D.orange + ';') + '">' + (nurDesinf ? '&#10005; alle zeigen' : '&#129532; ' + desinfAnz + '&times; Desinfektion fällig &ndash; nur diese zeigen') + '</button>';
-  // Kacheln
-  h += '<div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; margin-top:10px;">';
-  sichtbar.forEach(function(g){
-    var sp = pzSpur(g);
-    var f = PZ_FARBE[sp];
-    var di = pzDesinfInfo(g);
-    var wort = sp === 'betrieb' ? 'angeschl.' : (sp === 'voll' ? 'voll' : 'leer');
-    var unten = '';
-    if(sp === 'leer'){
-      var tl = g.leerSeit ? pzTageZwischen(g.leerSeit, heute) : null;
-      unten = tl !== null && tl >= 0 ? 'seit ' + tl + ' T.' : '';
-    } else if(g.abfuelldatum){
-      var t = pzTageZwischen(g.abfuelldatum, heute);
-      unten = t !== null && t >= 0 ? t + ' T. Inhalt' : '';
-    } else if(sp === 'betrieb' && (g.letzterAnschluss || g.letztePruefung)){
-      var ta = pzTageZwischen(g.letzterAnschluss || g.letztePruefung, heute);
-      unten = ta !== null && ta >= 0 ? ta + ' T. dran' : '';
-    }
-    var ort = sp === 'betrieb' && g.standort && !istLagerStandort(g.standort) ? g.standort : '';
-    var bier = !istCo2 && pzInhalt(g) === 'Bier';
-    h += '<div data-pzdetail="' + g.id + '" class="pzStop" style="position:relative; cursor:pointer; background:' + f + '; color:#fff; border-radius:12px; padding:8px 8px 7px 8px; min-height:92px; box-shadow:0 2px 0 rgba(0,0,0,.18); display:flex; flex-direction:column; justify-content:space-between; overflow:hidden;">';
-    if(!di.keine && di.faellig) h += '<span style="position:absolute; top:5px; right:5px; background:#fff; color:' + (g.desinfiziertAm ? PZ_D.orange : PZ_D.rot) + '; border-radius:10px; font-size:10px; font-weight:800; padding:1px 5px;">&#129532;!</span>';
-    h += '<div><div style="font-size:22px; font-weight:900; line-height:1;">' + escapeHtml(String(g.nr || '?')) + '</div><div style="font-size:12px; font-weight:700; opacity:.9; margin-top:2px;">' + escapeHtml(pzGroesseText(g) || '') + (bier ? ' &#127866;' : '') + '</div></div>';
-    h += '<div><div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.3px;">' + wort + '</div>';
-    if(sp === 'betrieb'){ var fsK = pzFuellstand(g); if(fsK.proz !== null) unten = (fsK.rest !== undefined && fsK.rest <= 0 ? '&#9888;&#65039; leer?' : 'ca. ' + fsK.proz + ' %') + (unten ? ' &middot; ' + unten : ''); }
-    if(unten) h += '<div style="font-size:11px; opacity:.92; white-space:nowrap;">' + unten + '</div>';
-    h += pzFuellBalkenHtml(g, true);
-    if(ort) h += '<div style="font-size:10px; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(ort) + '</div>';
-    h += '</div></div>';
+  // Drei Bereiche mit gezeichneten Faessern/Flaschen, Fuellstand sichtbar
+  var bereiche = [
+    { sp: 'betrieb', titel: '&#10003; Angeschlossen &ndash; beim Kunden in Betrieb', farbe: PZ_FARBE.betrieb },
+    { sp: 'voll', titel: '&#128167; Voll &ndash; bereit zum Anschließen', farbe: PZ_FARBE.voll },
+    { sp: 'leer', titel: '&#9675; Leer &ndash; abfüllen', farbe: PZ_FARBE.leer }
+  ];
+  bereiche.forEach(function(b){
+    var l = sichtbar.filter(function(g){ return pzSpur(g) === b.sp; });
+    if(!l.length) return;
+    h += '<div style="margin-top:12px; font-weight:800; font-size:14px; color:' + b.farbe + '; border-bottom:2px solid ' + b.farbe + '; padding-bottom:2px;">' + b.titel + ' (' + l.length + ')</div>';
+    h += '<div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px 4px; margin-top:6px;">';
+    l.forEach(function(g){
+      var sp = b.sp, di = pzDesinfInfo(g);
+      var fs = pzFuellstand(g);
+      var proz = sp === 'leer' ? 0 : (sp === 'voll' ? 100 : fs.proz);
+      var unten = '', warn = false;
+      if(sp === 'leer'){ var tl = g.leerSeit ? pzTageZwischen(g.leerSeit, heute) : null; unten = tl !== null && tl >= 0 ? 'seit ' + tl + ' T.' : 'leer'; warn = tl !== null && tl > 30; }
+      else if(sp === 'voll'){ var t = g.abfuelldatum ? pzTageZwischen(g.abfuelldatum, heute) : null; unten = t !== null && t >= 0 ? t + ' T. im Fass' : 'voll'; }
+      else { if(fs.rest !== undefined && fs.rest <= 0){ unten = 'leer?'; warn = true; } else if(proz !== null) unten = 'ca. ' + proz + ' %'; else { var ta = fs.seit !== undefined ? fs.seit : (g.letzterAnschluss ? pzTageZwischen(g.letzterAnschluss, heute) : null); unten = ta !== null ? ta + ' T. dran' : 'in Betrieb'; } }
+      var ort = sp === 'betrieb' && g.standort && !istLagerStandort(g.standort) ? g.standort : '';
+      var bier = !istCo2 && pzInhalt(g) === 'Bier';
+      h += '<div data-pzdetail="' + g.id + '" class="pzStop" style="position:relative; cursor:pointer; text-align:center; padding:4px 2px 6px; border-radius:12px; background:' + (warn ? '#fff1ec' : '#fff') + '; border:1.5px solid ' + (warn ? '#e0463c' : '#eee2d3') + ';">';
+      if(!di.keine && di.faellig) h += '<span style="position:absolute; top:2px; right:3px; font-size:11px;" title="Desinfektion fällig">&#129532;</span>';
+      h += pzFassSvg(proz, sp, istCo2, bier);
+      h += '<div style="font-size:15px; font-weight:900; line-height:1.1; color:#2b211b;">Nr. ' + escapeHtml(String(g.nr || '?')) + '</div>';
+      h += '<div style="font-size:11px; color:#6b5f55; font-weight:700;">' + escapeHtml(pzGroesseText(g) || '') + (bier ? ' &#127866;' : '') + '</div>';
+      h += '<div style="font-size:11.5px; font-weight:800; color:' + (warn ? '#c23f12' : b.farbe) + '; white-space:nowrap;">' + (warn && sp === 'betrieb' ? '&#9888;&#65039; ' : '') + unten + '</div>';
+      if(ort) h += '<div style="font-size:10px; color:#6b5f55; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(ort) + '</div>';
+      h += '</div>';
+    });
+    h += '</div>';
   });
-  h += '</div>';
   if(!sichtbar.length) h += '<div class="meta" style="margin-top:8px;">Keine.</div>';
   h += '<div class="meta" style="font-size:11px; margin-top:6px;">Kachel antippen &rarr; Befüllen, Anschließen, Leer, Desinfektion, Bearbeiten.' + (desinfAnz ? ' &#129532;! = Desinfektion fällig.' : '') + '</div>';
   h += '</div>';
