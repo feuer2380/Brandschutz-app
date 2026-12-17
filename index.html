@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 18:40';
-var APP_VERSION_TEXT = '17.12. 18:40';
+var APP_VERSION = '2026-12-17 19:50';
+var APP_VERSION_TEXT = '17.12. 19:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3215,6 +3215,11 @@ function renderDashboard(){
         if(!t.erledigt){
           if(mlN) html += '<button type="button" class="dashMaengelPop" data-kid="' + tk.id + '" style="' + ICO + ' width:auto; padding:0 5px; border:1px solid #ff9f2e; background:rgba(255,159,46,.15); color:#ffc27a; font-size:12px; font-weight:800;">&#128736;&#65039;' + mlN + '</button>';
           html += '<button type="button" class="dashTerminMenu" data-tid="' + escapeHtml(t.id) + '" data-tel="' + escapeHtml(tTel) + '" data-adr="' + escapeHtml(tAdr) + '" data-heute="' + (tagWahl === 'heute' ? '1' : '') + '" style="' + ICO + ' border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-size:18px; font-weight:800;">&#8942;</button>';
+          if(tagWahl === 'heute'){
+            var tbDa = tk ? (state.tagesberichte || []).filter(function(x){ return x.kundeId === tk.id && String(x.datum || '').substring(0, 10) === heuteKeyMT; })[0] : null;
+            if(tbDa) html += '<button type="button" class="dashTbAnsicht" data-tbid="' + escapeHtml(tbDa.id) + '" title="Tagesbericht ansehen" style="' + ICO + ' border:1px solid #43c46b; background:rgba(67,196,107,.18); color:#7dffa0; font-size:14px;">&#128221;</button>';
+            else html += '<button type="button" class="dashTbNeu" data-tid="' + escapeHtml(t.id) + '" title="Tagesbericht ausfüllen" style="' + ICO + ' border:1px solid #ffd21a; background:rgba(255,210,26,.12); color:#ffd21a; font-size:14px;">&#128221;</button>';
+          }
           if(tagWahl === 'heute') html += '<button type="button" class="noTerminErl" data-tid="' + escapeHtml(t.id) + '" style="' + ICO + ' border:1px solid #43c46b; background:transparent; color:#7dffa0; font-weight:800;">&#10003;</button>';
           else if(tAdr) html += '<a href="' + routeNaviLink(tAdr) + '" target="_blank" style="' + ICO + ' background:#1e6fd9; color:#fff;">&#129517;</a>';
         }
@@ -7591,20 +7596,36 @@ function renderGeraetCheck(geraetId){
       }
       html += '</div>';
       }
-      // Wo ist das Fass gerade + naechster Schritt (gleiche Logik wie in der Fass-Uebersicht beim Kunden)
-      var spScan = PZ_SPUREN.filter(function(x){ return x.key === pzSpur(g); })[0];
-      if(spScan){
-        html += '<div style="margin-top:16px; background:' + spScan.farbe + '; color:#fff; border-radius:12px; padding:10px 14px; font-weight:800; font-size:15px;">' + spScan.icon + ' ' + spScan.titel + '</div>';
-        var diScan = pzDesinfInfo(g);
-        if(diScan.faellig) html += '<div style="margin-top:8px; background:#fdecea; color:#b3261e; border-radius:10px; padding:8px 12px; font-weight:700;">&#129532; ' + (g.desinfiziertAm ? 'Desinfektion fällig &ndash; zuletzt ' + fmtDate(g.desinfiziertAm) : 'Noch nie desinfiziert') + ' (mind. 1&times; im Jahr)</div>';
+      // ---- Klare Status-Leiste: Leer -> Voll -> Angeschlossen (die letzte Aktion gilt) ----
+      var zS = pzZustand(g);
+      var schritte = [
+        { key: 'leer', id: 'btnPzLeer', icon: '&#9675;', txt: 'Leer', unter: 'zurück ins Lager', farbe: '#c23f12' },
+        { key: 'voll', id: 'btnAbgefuellt', icon: '&#128167;', txt: 'Voll', unter: 'abgefüllt', farbe: '#1d5fa8' },
+        { key: 'angeschlossen', id: 'btnAngeschlossen', icon: '&#10003;', txt: 'Angeschlossen', unter: 'in Betrieb', farbe: '#1e8449' }
+      ];
+      html += '<div style="margin-top:16px; background:#fff; border-radius:14px; padding:12px; border:2px solid ' + zS.farbe + ';">';
+      html += '<div style="font-size:13px; color:#6b5f55; font-weight:700;">JETZT:</div>';
+      html += '<div style="font-size:22px; font-weight:900; color:' + zS.farbe + '; line-height:1.15;">' + zS.label + '</div>';
+      if(zS.seit) html += '<div style="font-size:13.5px; color:#2b211b; margin-top:2px;">seit ' + escapeHtml(fmtDatumZeitLokal(zS.seit)) + (g.pzLog && g.pzLog.length && g.pzLog[g.pzLog.length - 1].s === zS.key && g.pzLog[g.pzLog.length - 1].von ? ' &middot; von ' + escapeHtml(g.pzLog[g.pzLog.length - 1].von) : '') + '</div>';
+      html += pzFuellGrossHtml(g);
+      html += '<div style="font-size:12.5px; color:#6b5f55; margin:10px 0 6px;">Status ändern &ndash; antippen, was gerade passiert ist:</div>';
+      html += '<div style="display:flex; gap:6px;">';
+      schritte.forEach(function(st){
+        var an = zS.key === st.key;
+        html += '<button type="button" id="' + st.id + '" data-akt="' + (an ? '1' : '') + '" style="flex:1; min-width:0; border:2px solid ' + st.farbe + '; background:' + (an ? st.farbe : '#fff') + '; color:' + (an ? '#fff' : st.farbe) + '; border-radius:12px; padding:10px 2px; font-weight:800; font-size:13px; cursor:pointer;">' + st.icon + ' ' + st.txt + '<div style="font-size:11px; font-weight:600; opacity:.85;">' + (an ? 'aktuell' : st.unter) + '</div></button>';
+      });
+      html += '</div>';
+      var diScan = pzDesinfInfo(g);
+      if(diScan.faellig) html += '<div style="margin-top:8px; background:#fdecea; color:#b3261e; border-radius:10px; padding:8px 12px; font-weight:700;">&#129532; ' + (g.desinfiziertAm ? 'Desinfektion fällig &ndash; zuletzt ' + fmtDate(g.desinfiziertAm) : 'Desinfektion noch nie eingetragen') + '</div>';
+      // Verlauf
+      var verlauf = (g.pzLog || []).slice(-5).reverse();
+      if(verlauf.length){
+        var stTxt = { leer: 'Leer', voll: 'Voll / abgefüllt', angeschlossen: 'Angeschlossen' };
+        html += '<div style="margin-top:10px; font-size:12.5px; color:#6b5f55;"><b>Verlauf:</b>';
+        verlauf.forEach(function(v){ html += '<div>' + escapeHtml(fmtDatumZeitLokal(v.am)) + ' &ndash; ' + (stTxt[v.s] || v.s) + (v.von ? ' (' + escapeHtml(v.von) + ')' : '') + '</div>'; });
+        html += '</div>';
       }
-      html += '<button type="button" class="btn block" id="btnAbgefuellt" style="background:#1d5fa8; margin-top:16px;">&#128167; Abgefüllt (heute) &ndash; Wasser/CO2 neu befüllt</button>';
-      html += '<button type="button" class="btn block" id="btnAngeschlossen" style="background:var(--ok); margin-top:10px;">&#10003; Angeschlossen &ndash; Flasche in Betrieb genommen</button>';
-      if(g.leer && g.leerSeit){
-        var tageBisLeerScan = g.letzterAnschluss ? Math.round((new Date(g.leerSeit) - new Date(g.letzterAnschluss)) / 86400000) : null;
-        html += '<div class="meta" style="margin-top:8px; color:#c23f12; font-weight:600;">Leer seit ' + escapeHtml(fmtDatumZeitLokal(g.leerSeit)) + (tageBisLeerScan !== null ? ' &middot; ' + tageBisLeerScan + ' Tag' + (tageBisLeerScan === 1 ? '' : 'e') + ' im Einsatz ab Anschluss' : '') + '</div>';
-      }
-      html += '<button type="button" class="btn block secondary" id="btnLeerToggle" style="margin-top:10px;' + (g.leer ? ' background:#c98a1c; color:#fff; border-color:#c98a1c;' : ' color:#c98a1c; border-color:#e6c9a3;') + '">' + (g.leer ? '&#10003; Als leer markiert &ndash; wieder voll melden' : '&#128683; Behälter ist leer melden') + '</button>';
+      html += '</div>';
     } else {
     html += '<label>Bemerkung (optional)</label><textarea id="checkBemerkung" rows="2" placeholder="z.B. Manometer im grünen Bereich"></textarea>';
     html += '<label style="margin-top:10px;">Unterschrift Kunde</label>';
@@ -8585,17 +8606,50 @@ function reparaturMangelGemeldet(p){
 }
 
 // Doppelt pruefen sperren: wurde schon (innerhalb 24 h) geprueft -> Hinweis; nur der Chef darf bewusst nochmal speichern
+// Eine versehentlich eingetragene Pruefung / Anschluss rueckgaengig machen: Pruefung wieder offen, Geraet wie vorher
+function pruefungRueckgaengig(pid, cb){
+  var p = (state.pruefungen || []).filter(function(x){ return x.id === pid; })[0];
+  if(!p || !p.erledigt){ if(cb) cb(); return; }
+  var g = geraetById(p.geraetId);
+  var jobs = [];
+  var war = p.ergebnis;
+  // Folge-Pruefung, die beim Abschliessen neu angelegt wurde, wieder entfernen
+  (state.pruefungen || []).forEach(function(x){ if(x !== p && x.geraetId === p.geraetId && !x.erledigt) jobs.push(['del', 'pruefungen', x.id]); });
+  p.erledigt = false; delete p.erledigtAm; delete p.erledigtVon; delete p.ergebnis; delete p.mitErledigt;
+  p.rueckgaengigAm = new Date().toISOString();
+  jobs.push(['put', 'pruefungen', p]);
+  if(g){
+    var frueher = (state.pruefungen || []).filter(function(x){ return x.geraetId === g.id && x.erledigt && x !== p; }).sort(function(a, b){ return String(b.erledigtAm || b.datum).localeCompare(String(a.erledigtAm || a.datum)); });
+    var gueltig = frueher.filter(function(x){ return x.ergebnis !== 'Reparatur nötig'; })[0];
+    g.letztePruefung = gueltig ? lokTag(gueltig.erledigtAm || gueltig.datum) : null;
+    g.naechstePruefung = String(p.datum || '').substring(0, 10) || g.naechstePruefung;
+    if(war === 'Angeschlossen'){
+      var anFrueher = frueher.filter(function(x){ return x.ergebnis === 'Angeschlossen'; })[0];
+      g.letzterAnschluss = anFrueher ? anFrueher.erledigtAm : null;
+    }
+    jobs.push(['put', 'geraete', g]);
+  }
+  var i = 0;
+  (function weiter(){
+    if(i >= jobs.length){ loadAll(function(){ render(); toast('Rückgängig gemacht: „' + (war || 'Prüfung') + '“ ist gelöscht'); if(cb) cb(); }); return; }
+    var j = jobs[i++];
+    if(j[0] === 'del') dbDelete(j[1], j[2], weiter); else dbPut(j[1], j[2], weiter);
+  })();
+}
 function schonGeprueftSperre(g, vorh, nochmal, zurueck){
   var h = '<div class="modal-head"><h3>&#9940; Schon geprüft</h3></div>';
   h += '<div style="font-size:15px; margin-bottom:14px;"><b>Nr. ' + geraeteNummerWert(g) + ' &middot; ' + escapeHtml(g.typ || 'Gerät') + '</b>' + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '<br>';
   h += 'wurde am <b>' + fmtDate(vorh.erledigtAm) + ' um ' + fmtZeit(vorh.erledigtAm) + ' Uhr</b> schon geprüft' + (vorh.erledigtVon ? ' von ' + escapeHtml(zustaendigKurz(vorh.erledigtVon)) : '') + ' (Ergebnis: ' + escapeHtml(vorh.ergebnis || '-') + ').<br><br>Ein zweites Mal wird es nicht eingetragen &ndash; sonst zählt es doppelt.</div>';
   h += '<button class="btn block" id="sgOk">OK, weiter</button>';
+  if(istVollsicht() || vorh.erledigtVon === state.mitarbeiterName) h += '<button class="btn block secondary" id="sgUndo" style="margin-top:10px; color:#1d5fa8; border-color:#1d5fa8;">&#8634; Das war ein Fehler &ndash; Eintrag rückgängig machen</button>';
   if(state.rolle === 'chef' && nochmal) h += '<button class="btn block secondary" id="sgNochmal" style="margin-top:10px; color:#b3261e; border-color:#b3261e;">Trotzdem nochmal eintragen (nur Chef)</button>';
   openModal(h);
   try{ scanPiep(false); }catch(e){}
   document.getElementById('sgOk').onclick = function(){ closeModal(); if(zurueck) zurueck(); else render(); };
   var n = document.getElementById('sgNochmal');
   if(n) n.onclick = function(){ closeModal(); nochmal(); };
+  var u = document.getElementById('sgUndo');
+  if(u) u.onclick = function(){ closeModal(); pruefungRueckgaengig(vorh.id, function(){ if(zurueck) zurueck(); else render(); }); };
 }
 function letzteErledigungInnerhalb24h(geraetId){
   var grenze = new Date();
@@ -8992,7 +9046,7 @@ function schnellErgebnisSetzenAusfuehren(geraetId, ergebnis, datumOverride){
       g.letztePruefung = jetztIso.substring(0,10);
       g.naechstePruefung = naechsterTerminBeiAbschluss(g, jetztIso);
       if(ergebnis === 'in_ordnung' && istFuellKategorie((g.kategorie || 'Feuerlöscher').trim())){
-        g.letzterAnschluss = jetztLokalDatumZeit();
+        g.letzterAnschluss = jetztLokalDatumZeit(); pzStatusSetzen(g, 'angeschlossen', g.letzterAnschluss);
       }
       dbPut('geraete', g, function(){
         neuenOffenenTerminAnlegen(g, function(){
@@ -9030,8 +9084,7 @@ function checkAbgefuellt(geraetId){
   zischBemerkungUebernehmen(g);
   var heuteKurz = heuteLokalIso();
   g.abfuelldatum = heuteKurz;
-  g.leer = false;
-            g.leerSeit = null;
+  pzStatusSetzen(g, 'voll');
   if(!g.fuellungen) g.fuellungen = [];
   var mengeInfoAbf = mengeAusTyp(g.typ, g.kategorie);
   g.fuellungen.push({ datum: jetztLokalDatumZeit(), menge: mengeInfoAbf.wert, einheit: mengeInfoAbf.einheit, standort: g.standort || '', abfuelldatum: g.abfuelldatum });
@@ -9173,7 +9226,7 @@ function checkAbschliessenAusfuehren(geraetId, ergebnis){
         g.naechstePruefung = naechsterTerminBeiAbschluss(g, jetztIso);
         if(ergebnis === 'begehung') g.begehungStart = null;
         if(istFuellKategorie((g.kategorie || 'Feuerlöscher').trim())){
-          g.letzterAnschluss = jetztLokalDatumZeit();
+          g.letzterAnschluss = jetztLokalDatumZeit(); pzStatusSetzen(g, 'angeschlossen', g.letzterAnschluss);
         }
         dbPut('geraete', g, function(){
           neuenOffenenTerminAnlegen(g, function(){
@@ -9943,13 +9996,98 @@ function rwaPaketPruefen(kundeId, key, erg){
 }
 
 // ---------- Perchtl Zisch / CO2: kompakte Flaschen-Karte beim Kunden ----------
+// ---- Fass/Flasche: EIN klarer Zustand. Es gilt immer die LETZTE Aktion (Abgefuellt / Angeschlossen / Leer) ----
+function pzZeitWert(x, nurDatum){
+  if(!x) return 0;
+  var t = String(x);
+  if(t.length <= 10) t += nurDatum ? 'T00:00:00' : 'T12:00:00';
+  var d = new Date(t); return isNaN(d.getTime()) ? 0 : d.getTime();
+}
+function pzWer(){ return state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || ''); }
+function pzStatusSetzen(g, status, wann){
+  var jetztT = wann || jetztLokalDatumZeit();
+  g.pzStatus = status; g.pzStatusAm = jetztT;
+  if(status === 'leer'){ g.leer = true; g.leerSeit = jetztT; }
+  else { g.leer = false; g.leerSeit = null; }
+  if(!g.pzLog) g.pzLog = [];
+  g.pzLog.push({ s: status, am: jetztT, von: pzWer() });
+  if(g.pzLog.length > 60) g.pzLog = g.pzLog.slice(-60);
+}
+function pzLetzteAktion(g){
+  var ev = [];
+  if(g.pzStatus && g.pzStatusAm) ev.push({ s: g.pzStatus, t: pzZeitWert(g.pzStatusAm), am: g.pzStatusAm });
+  if(g.leer) ev.push({ s: 'leer', t: g.leerSeit ? pzZeitWert(g.leerSeit) : 1, am: g.leerSeit || '' });
+  if(g.letzterAnschluss) ev.push({ s: 'angeschlossen', t: pzZeitWert(g.letzterAnschluss), am: g.letzterAnschluss });
+  var fl = (g.fuellungen && g.fuellungen.length) ? g.fuellungen[g.fuellungen.length - 1].datum : null;
+  var abf = g.abfuelldatum ? pzZeitWert(g.abfuelldatum, true) : 0;
+  var flT = fl ? pzZeitWert(fl) : 0;
+  if(abf || flT) ev.push({ s: 'voll', t: Math.max(abf, flT && pzTag(fl) === pzTag(g.abfuelldatum) ? flT : abf), am: g.abfuelldatum || fl });
+  if(!ev.length) return null;
+  ev.sort(function(a, b){ return b.t - a.t; });
+  // "leer" gilt, solange das Leer-Kennzeichen gesetzt ist
+  if(g.leer) return ev.filter(function(e){ return e.s === 'leer'; })[0];
+  return ev.filter(function(e){ return e.s !== 'leer'; })[0] || ev[0];
+}
+// ---- Fuellstand (geschaetzt): voll = 100 %, leer = 0 %, angeschlossen = nach bisheriger Laufzeit ----
+function pzLaufzeitTage(g){
+  var tage = [];
+  var sammeln = function(x){ (pzZyklenVon(x) || []).forEach(function(zy){ var t = pzZyklusTage(zy).angeschlossen; if(t !== null && t > 0 && t < 400) tage.push(t); }); };
+  sammeln(g);
+  var quelle = 'Fass';
+  if(tage.length < 2){
+    var gross = pzGroesseText(g) || '', kat = String(g.kategorie || '').trim();
+    tage = [];
+    (state.geraete || []).forEach(function(x){ if(!x.ausgeschieden && String(x.kategorie || '').trim() === kat && (pzGroesseText(x) || '') === gross && x.kundeId === g.kundeId) sammeln(x); });
+    quelle = 'Kunde';
+  }
+  if(!tage.length) return null;
+  tage.sort(function(a, b){ return a - b; });
+  return { tage: tage[Math.floor(tage.length / 2)], n: tage.length, quelle: quelle };
+}
+function pzFuellstand(g){
+  var z = pzZustand(g);
+  if(z.key === 'leer') return { proz: 0, text: 'leer' };
+  if(z.key === 'voll') return { proz: 100, text: 'voll' };
+  var lz = pzLaufzeitTage(g);
+  var seit = z.seit ? pzTageZwischen(z.seit, heuteLokalKurz()) : null;
+  if(!lz || seit === null) return { proz: null, text: 'in Betrieb' + (seit !== null ? ' seit ' + seit + ' T.' : '') };
+  var proz = Math.max(5, Math.min(100, Math.round(100 - seit / lz.tage * 100)));
+  var rest = lz.tage - seit;
+  return { proz: proz, text: 'ca. ' + proz + ' %', rest: rest, lz: lz.tage, seit: seit };
+}
+function pzFuellFarbe(proz){ return proz === null ? '#8a8070' : (proz <= 15 ? '#c23f12' : (proz <= 40 ? '#e0a800' : '#1e8449')); }
+// Grosse Anzeige (Fass-Seite)
+function pzFuellGrossHtml(g){
+  var f = pzFuellstand(g);
+  var proz = f.proz, farbe = pzFuellFarbe(proz);
+  var hoehe = proz === null ? 50 : proz;
+  var h = '<div style="display:flex; align-items:center; gap:14px; margin:10px 0 4px;">';
+  h += '<div style="position:relative; width:54px; height:86px; flex-shrink:0; border:3px solid #2b211b; border-radius:12px 12px 10px 10px; background:#f2efe9; overflow:hidden;">';
+  h += '<div style="position:absolute; left:0; right:0; bottom:0; height:' + hoehe + '%; background:' + (proz === null ? 'repeating-linear-gradient(45deg,#b9b0a2,#b9b0a2 6px,#d8d1c5 6px,#d8d1c5 12px)' : farbe) + ';"></div>';
+  [25, 50, 75].forEach(function(m){ h += '<div style="position:absolute; left:0; width:10px; bottom:' + m + '%; border-top:2px solid rgba(43,33,27,.5);"></div>'; });
+  h += '</div>';
+  h += '<div style="min-width:0;"><div style="font-size:24px; font-weight:900; color:' + farbe + '; line-height:1.1;">' + (proz === null ? '?' : proz + ' %') + '</div>';
+  if(f.rest !== undefined) h += '<div style="font-size:13.5px; color:#2b211b;">' + (f.rest > 0 ? 'voraussichtlich leer in ca. <b>' + f.rest + ' Tag' + (f.rest === 1 ? '' : 'en') + '</b>' : '<b style="color:#c23f12;">müsste schon leer sein</b> &ndash; bitte nachsehen') + '</div><div style="font-size:11.5px; color:#6b5f55;">geschätzt: ' + f.seit + ' von üblich ' + f.lz + ' Tagen</div>';
+  else if(proz === null) h += '<div style="font-size:13px; color:#6b5f55;">Füllstand noch nicht schätzbar &ndash; wird genauer, sobald das Fass einmal leer gemeldet wurde.</div>';
+  h += '</div></div>';
+  return h;
+}
+// Kleiner Balken (Listen)
+function pzFuellBalkenHtml(g, hell){
+  var f = pzFuellstand(g);
+  if(f.proz === null) return '<div style="height:6px; border-radius:3px; margin-top:4px; background:repeating-linear-gradient(45deg,' + (hell ? 'rgba(255,255,255,.55),rgba(255,255,255,.55) 4px,rgba(255,255,255,.2) 4px,rgba(255,255,255,.2) 8px' : '#b9b0a2,#b9b0a2 4px,#e5dfd5 4px,#e5dfd5 8px') + ');"></div>';
+  return '<div style="height:6px; border-radius:3px; margin-top:4px; background:' + (hell ? 'rgba(255,255,255,.3)' : '#e5dfd5') + '; overflow:hidden;"><div style="height:100%; width:' + f.proz + '%; background:' + (hell ? '#fff' : pzFuellFarbe(f.proz)) + ';"></div></div>';
+}
 function pzZustand(g){
-  var neuBefuellt = !!(g.abfuelldatum && g.letzterAnschluss && String(g.abfuelldatum).substring(0, 10) > String(g.letzterAnschluss).substring(0, 10));
-  if(g.leer) return { key: 'leer', label: 'Leer', farbe: '#c23f12', hell: '#fbe9e3' };
-  if(istLagerStandort(g.standort)) return { key: 'voll', label: g.abfuelldatum ? 'Voll &middot; im Lager' : 'Im Lager', farbe: '#1d5fa8', hell: '#e6eef8' };
-  if(neuBefuellt || (!g.letzterAnschluss && g.abfuelldatum)) return { key: 'voll', label: 'Voll &middot; nicht angeschlossen', farbe: '#1d5fa8', hell: '#e6eef8' };
-  if(g.letzterAnschluss || g.letztePruefung) return { key: 'angeschlossen', label: 'Angeschlossen', farbe: '#1e8449', hell: '#e5f4ea' };
-  return { key: 'voll', label: 'Noch nicht erfasst', farbe: '#8a8070', hell: '#f2efe9' };
+  var la = pzLetzteAktion(g);
+  var lager = istLagerStandort(g.standort);
+  if(!la){
+    if(g.letztePruefung) return { key: 'angeschlossen', label: 'Angeschlossen', farbe: '#1e8449', hell: '#e5f4ea', seit: '' };
+    return { key: 'voll', label: 'Noch nicht erfasst', farbe: '#8a8070', hell: '#f2efe9', seit: '' };
+  }
+  if(la.s === 'leer') return { key: 'leer', label: 'Leer', farbe: '#c23f12', hell: '#fbe9e3', seit: la.am };
+  if(la.s === 'angeschlossen') return { key: 'angeschlossen', label: 'Angeschlossen' + (lager ? ' (Standort: Lager?)' : ''), farbe: '#1e8449', hell: '#e5f4ea', seit: la.am };
+  return { key: 'voll', label: lager ? 'Voll &middot; im Lager' : 'Voll &middot; nicht angeschlossen', farbe: '#1d5fa8', hell: '#e6eef8', seit: la.am };
 }
 function pzTageText(von){
   if(!von) return '';
@@ -9965,8 +10103,9 @@ function pzTageText(von){
 //            -> ANGESCHLOSSEN (haengt am Durchlaufkuehler) -> leer -> zurueck ins Lager
 var PZ_DESINF_TAGE = 365;
 function pzSpur(g){
-  if(g.leer) return 'leer';
-  return pzZustand(g).key === 'angeschlossen' ? 'betrieb' : 'voll';
+  var zk = pzZustand(g).key;
+  if(zk === 'leer') return 'leer';
+  return zk === 'angeschlossen' ? 'betrieb' : 'voll';
 }
 // Desinfektion nur bei Keg-Behaeltern (Sodawasser/Bier) - CO2-Flaschen sind nur Gasfuellung
 function pzBrauchtDesinf(g){ return ((g.kategorie || '').trim()) !== 'CO2-Flaschen'; }
@@ -10256,7 +10395,9 @@ function pzUebersichtHtml(kat, liste){
     if(!di.keine && di.faellig) h += '<span style="position:absolute; top:5px; right:5px; background:#fff; color:' + (g.desinfiziertAm ? PZ_D.orange : PZ_D.rot) + '; border-radius:10px; font-size:10px; font-weight:800; padding:1px 5px;">&#129532;!</span>';
     h += '<div><div style="font-size:22px; font-weight:900; line-height:1;">' + escapeHtml(String(g.nr || '?')) + '</div><div style="font-size:12px; font-weight:700; opacity:.9; margin-top:2px;">' + escapeHtml(pzGroesseText(g) || '') + (bier ? ' &#127866;' : '') + '</div></div>';
     h += '<div><div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.3px;">' + wort + '</div>';
+    if(sp === 'betrieb'){ var fsK = pzFuellstand(g); if(fsK.proz !== null) unten = (fsK.rest !== undefined && fsK.rest <= 0 ? '&#9888;&#65039; leer?' : 'ca. ' + fsK.proz + ' %') + (unten ? ' &middot; ' + unten : ''); }
     if(unten) h += '<div style="font-size:11px; opacity:.92; white-space:nowrap;">' + unten + '</div>';
+    h += pzFuellBalkenHtml(g, true);
     if(ort) h += '<div style="font-size:10px; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(ort) + '</div>';
     h += '</div></div>';
   });
@@ -10300,7 +10441,7 @@ function pzTabelleHtml(liste){
     var gr = pzGroesseText(g) || String(g.typ || '').replace(/^(Sodawasser|Bier|CO2|Flasche)\s*/i, '');
     h += '<tr data-pzdetail="' + g.id + '" class="pzStop" style="cursor:pointer; background:' + PZ_D.zeile + ';">';
     h += '<td style="' + td + ' border-left:4px solid ' + PZ_FARBE[sp] + '; padding-left:6px;"><b style="font-size:14px;">' + escapeHtml(String(g.nr || '')) + '</b><div class="meta" style="font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(gr) + '</div></td>';
-    h += '<td style="' + td + '">' + zustand + '</td>';
+    h += '<td style="' + td + '">' + zustand + pzFuellBalkenHtml(g, false) + '</td>';
     h += '<td style="' + td + '">' + (abgef || '&ndash;') + '</td>';
     h += '<td style="' + td + '">' + (tage || '&ndash;') + '</td>';
     if(mitDesinf) h += '<td style="' + td + '">' + (desinf || '&ndash;') + '</td>';
@@ -13778,9 +13919,7 @@ function modalGeraetBearbeiten(geraetId){
     var abfuelldatumGeaendert = fAbfuelldatumEl && g.abfuelldatum && g.abfuelldatum !== altesAbfuelldatumVorSpeichern;
     if(abfuelldatumGeaendert && istFuellKategorie((g.kategorie || '').trim())){
       if(!g.fuellungen) g.fuellungen = [];
-      g.letzterAnschluss = g.abfuelldatum + 'T12:00:00';
-      g.leer = false;
-            g.leerSeit = null;
+      if(!g.letzterAnschluss || String(g.abfuelldatum).substring(0, 10) > String(g.letzterAnschluss).substring(0, 10)) pzStatusSetzen(g, 'voll');
       var mengeInfoBearb = mengeAusTyp(g.typ, g.kategorie);
       g.fuellungen.push({ datum: g.abfuelldatum + 'T12:00:00', menge: mengeInfoBearb.wert, einheit: mengeInfoBearb.einheit, standort: g.standort || '', abfuelldatum: g.abfuelldatum });
     }
@@ -19279,6 +19418,7 @@ function terminSchnellMenu(btn){
   h += '<div style="padding:14px 16px 10px;"><div style="font-weight:800; font-size:17px; color:#2b211b;">' + escapeHtml(k ? kundeAnzeigeName(k) : (t.titel || 'Termin')) + '</div><div style="font-size:13.5px; color:#6b5f55;">' + fmtDate(String(t.datum).substring(0, 10) + 'T12:00:00') + (t.zeit ? ' ' + escapeHtml(t.zeit) : '') + (adr ? ' &middot; ' + escapeHtml(adr) : '') + '</div></div>';
   if(tel) h += '<a href="tel:' + escapeHtml(tel) + '" style="' + B + '"><span style="font-size:20px;">&#128222;</span> Anrufen <span style="color:#6b5f55; font-weight:500; font-size:14px;">' + escapeHtml(tel) + '</span></a>';
   if(adr) h += '<a href="' + routeNaviLink(adr) + '" target="_blank" style="' + B + '"><span style="font-size:20px;">&#129517;</span> Navi starten</a>';
+  h += '<button type="button" id="tsmTb" style="' + B + '"><span style="font-size:20px;">&#128221;</span> Tagesbericht ausfüllen</button>';
   h += '<button type="button" id="tsmVerschieben" style="' + B + '"><span style="font-size:20px;">&#128260;</span> Verschieben</button>';
   if(k) h += '<button type="button" id="tsmKunde" style="' + B + '"><span style="font-size:20px;">&#128100;</span> Kunde öffnen</button>';
   h += '<button type="button" id="tsmBearb" style="' + B + '"><span style="font-size:20px;">&#9999;&#65039;</span> Termin bearbeiten</button>';
@@ -19289,6 +19429,7 @@ function terminSchnellMenu(btn){
   ov.onclick = function(ev){ if(ev.target === ov) ov.remove(); };
   document.getElementById('tsmZu').onclick = function(){ ov.remove(); };
   document.getElementById('tsmVerschieben').onclick = function(){ ov.remove(); terminVerschiebenDialog(tid); };
+  document.getElementById('tsmTb').onclick = function(){ ov.remove(); dashTerminTagesbericht(tid); };
   document.getElementById('tsmBearb').onclick = function(){ ov.remove(); modalKalenderTermin(tid); };
   if(k) document.getElementById('tsmKunde').onclick = function(){ ov.remove(); state.activeKundeId = k.id; state.tab = 'kundeDetail'; render(); window.scrollTo(0, 0); };
   if(heute) document.getElementById('tsmErl').onclick = function(){ ov.remove(); kalTerminErledigt(tid, true); toast('Termin erledigt'); };
@@ -21726,6 +21867,7 @@ function modalSammelbericht(kundeId, nurIds){
     var letzte = letztePruefungFuerGeraet(g.id);
     if(letzte && letzte.ergebnis === 'Reparatur nötig' && !letzte.behobenAm) auswahl[g.id] = 'reparatur';
     else if(letzte && letzte.ergebnis === 'Ausgeschieden') auswahl[g.id] = 'ausscheiden';
+    else if(istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()) && pzSpur(g) !== 'betrieb') auswahl[g.id] = 'nur_abfuellen';
     else auswahl[g.id] = 'in_ordnung';
   });
 
@@ -22019,10 +22161,8 @@ function modalSammelbericht(kundeId, nurIds){
         var hh = jetzt.getHours(); if(hh<10) hh = '0'+hh;
         var mm = jetzt.getMinutes(); if(mm<10) mm = '0'+mm;
         g.abfuelldatum = abfuellVal + 'T' + hh + ':' + mm;
-        g.leer = false;
-            g.leerSeit = null;
         var anschlussZeitpunkt3 = jetztLokalDatumZeit();
-        g.letzterAnschluss = anschlussZeitpunkt3;
+        pzStatusSetzen(g, 'voll', anschlussZeitpunkt3);
         if(!g.fuellungen) g.fuellungen = [];
         var mengeInfo = mengeAusTyp(g.typ, g.kategorie);
         g.fuellungen.push({ datum: anschlussZeitpunkt3, menge: mengeInfo.wert, einheit: mengeInfo.einheit, standort: g.standort || '', abfuelldatum: g.abfuelldatum });
@@ -22049,6 +22189,8 @@ function modalSammelbericht(kundeId, nurIds){
       var ergebnisLabel = ergebnis === 'in_ordnung' ? (istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()) ? 'Angeschlossen' : 'In Ordnung') : (ergebnis === 'nur_abfuellen' ? 'Abgefüllt' : (ergebnis === 'reparatur' ? 'Reparatur nötig' : 'Ausgeschieden'));
       var notiz = (document.getElementById('sbNotiz_' + g.id).value || '').trim();
 
+      if(istPZ && ergebnis === 'in_ordnung'){ g.letzterAnschluss = jetztLokalDatumZeit(); pzStatusSetzen(g, 'angeschlossen', g.letzterAnschluss); }
+      if(istPZ && ergebnis === 'nur_abfuellen' && pzZustand(g).key !== 'voll') pzStatusSetzen(g, 'voll');
       if(ergebnis === 'nur_abfuellen'){
         dbPut('geraete', g, function(){
           var bjSnapAbf = (istInnenrevisionspflichtig(g) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null);
@@ -26828,9 +26970,30 @@ function bindDynamic(){
   if(btnMangelFoto) btnMangelFoto.onclick = function(){ fotoAnGeraet(state.activeGeraetId, function(){ render(); }); };
   fotoThumbsBinden();
   var btnAbgefuellt = document.getElementById('btnAbgefuellt');
-  if(btnAbgefuellt) btnAbgefuellt.onclick = function(){ checkAbgefuellt(state.activeGeraetId); };
+  if(btnAbgefuellt) btnAbgefuellt.onclick = function(){
+    var gX = geraetById(state.activeGeraetId); if(!gX) return;
+    if(btnAbgefuellt.getAttribute('data-akt') === '1'){ customConfirm('Ist schon als voll eingetragen. Nochmal neu abgefüllt (heute)?', function(){ checkAbgefuellt(gX.id); }); return; }
+    customConfirm('Nr. ' + geraeteNummerWert(gX) + ' heute abgefüllt – jetzt VOLL?', function(){ checkAbgefuellt(gX.id); });
+  };
+  var btnPzLeer = document.getElementById('btnPzLeer');
+  if(btnPzLeer) btnPzLeer.onclick = function(){
+    var gL = geraetById(state.activeGeraetId); if(!gL) return;
+    if(btnPzLeer.getAttribute('data-akt') === '1'){ toast('Ist schon als leer eingetragen'); return; }
+    customConfirm('Nr. ' + geraeteNummerWert(gL) + ' ist LEER und kommt zurück ins Lager?', function(){
+      var stL = document.getElementById('checkStandort'); if(stL) gL.standort = stL.value.trim();
+      zischBemerkungUebernehmen(gL);
+      pzStatusSetzen(gL, 'leer'); gL.standort = 'Lager';
+      dbPut('geraete', gL, function(){ loadAll(function(){ render(); toast('Leer – zurück ins Lager'); }); });
+    });
+  };
   var btnAngeschlossen = document.getElementById('btnAngeschlossen');
-  if(btnAngeschlossen) btnAngeschlossen.onclick = function(){ checkAbschliessen(state.activeGeraetId, 'in_ordnung'); };
+  if(btnAngeschlossen) btnAngeschlossen.onclick = function(){
+    var gA = geraetById(state.activeGeraetId); if(!gA) return;
+    if(btnAngeschlossen.getAttribute('data-akt') === '1'){ toast('Ist schon als angeschlossen eingetragen'); return; }
+    var stA = document.getElementById('checkStandort');
+    if(stA && istLagerStandort(stA.value)) stA.value = '';
+    customConfirm('Nr. ' + geraeteNummerWert(gA) + ' jetzt ANGESCHLOSSEN (in Betrieb genommen)?' + ((stA && !stA.value) || istLagerStandort(gA.standort) ? ' Tipp: Standort oben eintragen, wo es angeschlossen ist (nicht „Lager“).' : ''), function(){ checkAbschliessen(gA.id, 'in_ordnung'); });
+  };
   var btnBemSp = document.getElementById('btnBemerkungSpeichern');
   if(btnBemSp) btnBemSp.onclick = function(){
     var g = geraetById(state.activeGeraetId);
@@ -26862,8 +27025,7 @@ function bindDynamic(){
     var standortElLeer = document.getElementById('checkStandort');
     if(standortElLeer) g.standort = standortElLeer.value.trim();
     zischBemerkungUebernehmen(g);
-    g.leer = !g.leer;
-    g.leerSeit = g.leer ? jetztLokalDatumZeit() : null;
+    pzStatusSetzen(g, g.leer ? 'voll' : 'leer');
     if(g.leer) g.standort = 'Lager';
     else if(!g.abfuelldatum || (g.letzterAnschluss && pzTag(g.abfuelldatum) <= pzTag(g.letzterAnschluss))) g.abfuelldatum = heuteLokalKurz();
     dbPut('geraete', g, function(){
@@ -26918,6 +27080,8 @@ function bindDynamic(){
   document.querySelectorAll('.dashMaengelPop').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); maengelPopup(b.getAttribute('data-kid')); }; });
   document.querySelectorAll('.dashTerminTagBtn').forEach(function(b){ b.onclick = function(){ state.dashTerminTag = b.getAttribute('data-tag'); state.dashTerminTagAm = kalHeuteKey(); state.dashTerminAlle = false; render(); }; });
   document.querySelectorAll('.dashTerminAlleBtn').forEach(function(b){ b.onclick = function(){ state.dashTerminAlle = true; render(); }; });
+  document.querySelectorAll('.dashTbNeu').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); dashTerminTagesbericht(b.getAttribute('data-tid')); }; });
+  document.querySelectorAll('.dashTbAnsicht').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); modalTagesberichtAnsicht(b.getAttribute('data-tbid')); }; });
   document.querySelectorAll('.dashTerminMenu').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); terminSchnellMenu(b); }; });
   document.querySelectorAll('.dashWochenplan').forEach(function(b){ b.onclick = function(){ modalWochenplan(0); }; });
   document.querySelectorAll('.noTerminVerschieben').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); terminVerschiebenDialog(b.getAttribute('data-tid')); }; });
