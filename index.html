@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 13:20';
-var APP_VERSION_TEXT = '17.12. 13:20';
+var APP_VERSION = '2026-12-17 13:30';
+var APP_VERSION_TEXT = '17.12. 13:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3178,6 +3178,7 @@ function renderDashboard(){
         if(zeile2.length) html += '<div style="font-size:12.5px; color:#c9cdd4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + zeile2.join(' &middot; ') + '</div>';
         html += '</div>';
         if(tAdr && !t.erledigt) html += '<a href="' + routeNaviLink(tAdr) + '" target="_blank" style="flex-shrink:0; text-decoration:none; background:#1e6fd9; color:#fff; border-radius:9px; padding:6px 9px; font-size:13px; font-weight:700;">&#129517;</a>';
+        if(!t.erledigt) html += '<button type="button" class="noTerminVerschieben" data-tid="' + escapeHtml(t.id) + '" title="Verschieben" style="flex-shrink:0; border:1px solid #ffb020; background:transparent; color:#ffd27a; border-radius:9px; padding:6px 8px; font-size:13px; font-weight:700; cursor:pointer;">&#128260;</button>';
         if(!t.erledigt) html += '<button type="button" class="noTerminErl" data-tid="' + escapeHtml(t.id) + '" style="flex-shrink:0; border:1px solid #43c46b; background:transparent; color:#7dffa0; border-radius:9px; padding:6px 9px; font-size:13px; font-weight:700; cursor:pointer;">&#10003;</button>';
         html += '</div>';
       });
@@ -18970,6 +18971,46 @@ function kalSerieDaten(start, art, bis){
 }
 
 // ---- Termin-Karten auf der Übersicht: Bearbeiten / Kunde / Tagesbericht ----
+// Termin direkt von der Uebersicht verschieben (Morgen / Montag / +1 Woche / Datum)
+function terminVerschiebenDialog(tid){
+  var t = dashTerminFinden(tid); if(!t) return;
+  var tk = function(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+  var h0 = new Date(); h0.setHours(12, 0, 0, 0);
+  var morgen = new Date(h0.getTime() + 86400000);
+  var mo = new Date(h0); mo.setDate(mo.getDate() + (((8 - mo.getDay()) % 7) || 7));
+  var woche = new Date(String(t.datum).substring(0, 10) + 'T12:00:00'); if(isNaN(woche)) woche = new Date(h0); woche.setDate(woche.getDate() + 7);
+  var k = t.kundeId ? kundeById(t.kundeId) : null;
+  var name = k ? kundeAnzeigeName(k) : (t.titel || 'Termin');
+  var schnell = function(id, txt, d){ return '<button type="button" class="tvSchnell" data-d="' + tk(d) + '" style="flex:1; min-width:0; border:1.5px solid #d9cbbb; background:#fff; border-radius:12px; padding:9px 4px; font-size:14px; font-weight:700; cursor:pointer;">' + txt + '<br><span style="font-size:12px; font-weight:500; color:#6b5f55;">' + ['So','Mo','Di','Mi','Do','Fr','Sa'][d.getDay()] + ' ' + d.getDate() + '.' + (d.getMonth() + 1) + '.</span></button>'; };
+  var ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:16px;';
+  ov.innerHTML = '<div style="background:#fbf7f1; color:#2b211b; width:100%; max-width:420px; border-radius:16px; padding:16px;">' +
+    '<div style="font-size:18px; font-weight:800; margin-bottom:4px;">&#128260; Termin verschieben</div>' +
+    '<div style="font-size:14px; color:#6b5f55; margin-bottom:10px;"><b>' + escapeHtml(name) + '</b><br>bisher ' + fmtDate(String(t.datum).substring(0, 10) + 'T12:00:00') + (t.zeit ? ' ' + escapeHtml(t.zeit) : '') + '</div>' +
+    '<div style="display:flex; gap:8px; margin-bottom:10px;">' + schnell('m', 'Morgen', morgen) + schnell('mo', 'Montag', mo) + schnell('w', '+1 Woche', woche) + '</div>' +
+    '<div style="display:flex; gap:8px;"><div style="flex:2;"><label style="font-size:12.5px; color:#6b5f55;">Neues Datum</label><input type="date" id="tvDatum" value="' + tk(mo) + '" style="width:100%; font-size:16px; padding:9px; border:1px solid #d9cbbb; border-radius:10px;"></div><div style="flex:1;"><label style="font-size:12.5px; color:#6b5f55;">Uhrzeit</label><input type="time" id="tvZeit" value="' + escapeHtml(t.zeit || '') + '" style="width:100%; font-size:16px; padding:9px; border:1px solid #d9cbbb; border-radius:10px;"></div></div>' +
+    '<div style="display:flex; gap:10px; margin-top:14px;"><button type="button" id="tvAbbr" style="flex:1; border:1px solid #d9cbbb; background:#fff; border-radius:12px; padding:12px; font-size:16px;">Abbrechen</button><button type="button" id="tvOk" style="flex:2; border:none; background:#e8541e; color:#fff; border-radius:12px; padding:12px; font-size:16px; font-weight:800;">Verschieben</button></div>' +
+    '<button type="button" id="tvGanz" style="width:100%; margin-top:10px; border:none; background:transparent; color:#1565c0; font-size:14px; text-decoration:underline; cursor:pointer;">Ganzen Termin bearbeiten</button></div>';
+  document.body.appendChild(ov);
+  ov.querySelectorAll('.tvSchnell').forEach(function(b){ b.onclick = function(){
+    document.getElementById('tvDatum').value = b.getAttribute('data-d');
+    ov.querySelectorAll('.tvSchnell').forEach(function(x){ x.style.background = '#fff'; x.style.borderColor = '#d9cbbb'; });
+    b.style.background = '#fde3d6'; b.style.borderColor = '#e8541e';
+  }; });
+  document.getElementById('tvAbbr').onclick = function(){ ov.remove(); };
+  document.getElementById('tvGanz').onclick = function(){ ov.remove(); modalKalenderTermin(t.id); };
+  document.getElementById('tvOk').onclick = function(){
+    var neu = document.getElementById('tvDatum').value, zeit = document.getElementById('tvZeit').value;
+    if(!neu){ toast('Bitte ein Datum wählen'); return; }
+    var altD = String(t.datum).substring(0, 10);
+    t.datum = neu + String(t.datum || '').substring(10);
+    t.zeit = zeit || '';
+    t.verschobenVon = altD + (t.verschobenVon ? ', ' + t.verschobenVon : '');
+    t.verschobenAm = new Date().toISOString();
+    ov.remove();
+    dbPut('termine', t, function(){ toast('Termin verschoben auf ' + fmtDate(neu + 'T12:00:00') + (zeit ? ' ' + zeit : '')); render(); });
+  };
+}
 function dashTerminFinden(id){
   return (state.termine || []).filter(function(x){ return x.id === id; })[0] || null;
 }
@@ -26329,6 +26370,7 @@ function bindDynamic(){
   if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ if(!window.__tbUeb) window.__tbUeb = { monat: 'alle', such: '', status: 'offen', art: 'alle' }; else { window.__tbUeb.status = 'offen'; window.__tbUeb.monat = 'alle'; } modalTagesberichtUebersicht(); };
   var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
   var dtaB = document.getElementById('dashTagesabschlussBtn'); if(dtaB) dtaB.onclick = function(){ dashKontrolleModal(1, '&#127769; Tagesabschluss'); };
+  document.querySelectorAll('.noTerminVerschieben').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); terminVerschiebenDialog(b.getAttribute('data-tid')); }; });
   document.querySelectorAll('.noTerminErl').forEach(function(b){ b.onclick = function(ev){ if(ev) ev.stopPropagation(); kalTerminErledigt(b.getAttribute('data-tid'), true); toast('Termin erledigt'); }; });
   document.querySelectorAll('.noTerminOeffnen').forEach(function(b){ b.onclick = function(){ var kid = b.getAttribute('data-kid'); if(kid && kundeById(kid)){ state.activeKundeId = kid; state.tab = 'kundeDetail'; } else state.tab = 'kalender'; render(); window.scrollTo(0, 0); }; });
   document.querySelectorAll('.fpOeffnen').forEach(function(b){ b.onclick = function(){ modalFaelligePruefungen(b.getAttribute('data-fp')); }; });
