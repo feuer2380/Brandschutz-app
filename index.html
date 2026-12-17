@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-16 23:59';
-var APP_VERSION_TEXT = '16.12. 23:59';
+var APP_VERSION = '2026-12-17 09:50';
+var APP_VERSION_TEXT = '17.12. 09:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3139,6 +3139,43 @@ function renderDashboard(){
     }).sort(function(a, b){ return (String(a.datum).substring(0, 10) + (a.zeit || '99:99')).localeCompare(String(b.datum).substring(0, 10) + (b.zeit || '99:99')); });
     var mtHeute = (state.termine || []).filter(function(t){ return !t.erledigt && String(t.datum || '').substring(0, 10) === heuteKeyMT; }).length;
     var mtNext = mtAlle[0] || null;
+    // Alle Termine von HEUTE gleich oben als Liste
+    var mtHeuteListe = (state.termine || []).filter(function(t){
+      if(String(t.datum || '').substring(0, 10) !== heuteKeyMT) return false;
+      var pl = t.personen || [];
+      if(istEingeschraenkt() && pl.indexOf('alle') < 0 && pl.indexOf(state.mitarbeiterName) < 0) return false;
+      return true;
+    }).sort(function(a, b){ return (a.zeit || '99:99').localeCompare(b.zeit || '99:99'); });
+    if(mtHeuteListe.length){
+      var nOffenH = mtHeuteListe.filter(function(t){ return !t.erledigt; }).length;
+      var naechsteId = null;
+      mtHeuteListe.forEach(function(t){ if(!naechsteId && !t.erledigt && (!t.zeit || t.zeit >= jetztZeit)) naechsteId = t.id; });
+      html += '<div style="background:rgba(16,18,23,.88); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); border:2px solid #5aa9ff; border-radius:16px; padding:12px; margin:0 0 10px; color:#fff;">';
+      html += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;"><span style="flex:1; font-size:16px; font-weight:800;">&#128197; Heute &ndash; ' + mtHeuteListe.length + ' Termin' + (mtHeuteListe.length === 1 ? '' : 'e') + '</span><span style="font-size:12.5px; color:#b9bec7;">' + (nOffenH ? nOffenH + ' offen' : '&#9989; alle erledigt') + '</span></div>';
+      mtHeuteListe.forEach(function(t, i){
+        var tk = t.kundeId ? kundeById(t.kundeId) : null;
+        var tAdr = tk ? routeAdresse(tk) : (t.adresse || '');
+        var vorbei = !t.erledigt && t.zeit && t.zeit < jetztZeit;
+        var istNaechst = t.id === naechsteId;
+        var name = tk ? kundeAnzeigeName(tk) : (t.titel || 'Termin');
+        html += '<div style="display:flex; align-items:center; gap:8px; padding:8px 6px; ' + (i ? 'border-top:1px solid rgba(255,255,255,.12);' : '') + (istNaechst ? ' background:rgba(90,169,255,.18); border-radius:10px;' : '') + (t.erledigt ? ' opacity:.5;' : '') + '">';
+        html += '<div style="width:46px; flex-shrink:0; font-weight:800; font-size:14px; color:' + (vorbei ? '#ffb74d' : '#8fc3ff') + ';">' + escapeHtml(t.zeit || '&ndash;') + '</div>';
+        html += '<div class="noTerminOeffnen" data-kid="' + (tk ? tk.id : '') + '" style="flex:1; min-width:0; cursor:pointer;"><div style="font-weight:700; font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;' + (t.erledigt ? ' text-decoration:line-through;' : '') + '">' + escapeHtml(name) + '</div>';
+        var zeile2 = [];
+        if(tk && tk.objekt) zeile2.push('&#127970; ' + escapeHtml(objektKurz(tk)));
+        if(tk && t.titel) zeile2.push(escapeHtml(t.titel));
+        else if(tk && t.arten && t.arten.length) zeile2.push(escapeHtml(t.arten.join(' + ')));
+        if(zeile2.length) html += '<div style="font-size:12.5px; color:#c9cdd4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + zeile2.join(' &middot; ') + '</div>';
+        html += '</div>';
+        if(tAdr && !t.erledigt) html += '<a href="' + routeNaviLink(tAdr) + '" target="_blank" style="flex-shrink:0; text-decoration:none; background:#1e6fd9; color:#fff; border-radius:9px; padding:6px 9px; font-size:13px; font-weight:700;">&#129517;</a>';
+        if(!t.erledigt) html += '<button type="button" class="noTerminErl" data-tid="' + escapeHtml(t.id) + '" style="flex-shrink:0; border:1px solid #43c46b; background:transparent; color:#7dffa0; border-radius:9px; padding:6px 9px; font-size:13px; font-weight:700; cursor:pointer;">&#10003;</button>';
+        html += '</div>';
+      });
+      html += '</div>';
+      // naechster Termin nur noch zeigen, wenn er NICHT heute ist
+      if(mtNext && String(mtNext.datum).substring(0, 10) === heuteKeyMT) mtNext = null;
+      if(!nOffenH || !naechsteId){ mtNext = mtAlle.filter(function(t){ return String(t.datum).substring(0, 10) !== heuteKeyMT; })[0] || null; }
+    }
     if(mtNext){
       var mtK = mtNext.kundeId ? kundeById(mtNext.kundeId) : null;
       var mtAdr = mtK ? routeAdresse(mtK) : '';
@@ -3267,6 +3304,8 @@ function renderDashboard(){
     });
   }catch(eOB){}
   html += '<div id="dAnk_heute" class="dAnk"></div>';
+  var heuteTagKeyOff = zeitTagKey(new Date().toISOString());
+  if(state.dashTagOffsetTag !== heuteTagKeyOff){ state.dashTagOffset = 0; state.dashTagOffsetTag = heuteTagKeyOff; }
   var tagOffset = state.dashTagOffset || 0;
   var tagDatum = new Date(); tagDatum.setHours(12, 0, 0, 0); tagDatum.setDate(tagDatum.getDate() + tagOffset);
   var tagKeyAnzeige = zeitTagKey(tagDatum.toISOString());
