@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-17 23:20';
-var APP_VERSION_TEXT = '17.12. 23:20';
+var APP_VERSION = '2026-12-17 23:45';
+var APP_VERSION_TEXT = '17.12. 23:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10374,78 +10374,147 @@ function pzRundenMenge(g, zy){
   var w = pzGroesseWert(g);
   return (w > 0 && w < 9000) ? w : null;
 }
-// Abnehmer = der Ort, wo das Fass angeschlossen wurde (z. B. Bier und Steuer, Nigl Leopold). Gleiche Namen in anderer Schreibweise werden zusammengefasst.
+// Alle Anschluesse eines Fasses aus ALLEN gespeicherten Quellen (Pruefungen, Berichte, Runden, Fuellungen) - pro Tag einmal
+function pzAnschluesse(g){
+  var tage = {};
+  var dazu = function(am, ort){
+    var t = pzTag(am); if(!t) return;
+    if(!tage[t]) tage[t] = { tag: t, am: String(am), ort: '' };
+    if(ort && !istLagerStandort(ort) && !tage[t].ort) tage[t].ort = String(ort).trim();
+  };
+  (state.pruefungen || []).forEach(function(p){ if(p.geraetId === g.id && p.erledigt && p.ergebnis === 'Angeschlossen' && p.erledigtAm) dazu(p.erledigtAm, ''); });
+  (state.sammelberichte || []).forEach(function(sb){ (sb.geraeteSnapshot || []).forEach(function(x){ if(x.geraetId === g.id && x.ergebnis === 'Angeschlossen') dazu(sb.datum, x.standort); }); });
+  (g.zyklen || []).forEach(function(zy){ if(zy.angeschlossen) dazu(zy.angeschlossen, zy.ort); });
+  if(g.letzterAnschluss) dazu(g.letzterAnschluss, '');
+  (g.pzLog || []).forEach(function(l){ if(l.s === 'angeschlossen') dazu(l.am, ''); });
+  var fl = (g.fuellungen || []).slice().sort(function(a, b){ return String(a.datum).localeCompare(String(b.datum)); });
+  var istCo2 = String(g.kategorie || '').trim() === 'CO2-Flaschen';
+  var liste = Object.keys(tage).sort().map(function(t){ return tage[t]; });
+  liste.forEach(function(a, idx){
+    // Ort: von Hand nachgetragen > gespeichert > Fuellung davor (falls nicht Lager) > aktueller Standort beim letzten Anschluss
+    var hand = g.anschlussOrte && g.anschlussOrte[a.tag];
+    var vorher = fl.filter(function(f){ return pzTag(f.datum) <= a.tag; });
+    var fVor = vorher[vorher.length - 1];
+    if(hand) a.ort = hand;
+    if(!a.ort && fVor && fVor.standort && !istLagerStandort(fVor.standort) && pzTag(fVor.datum) === a.tag) a.ort = fVor.standort;
+    if(!a.ort && idx === liste.length - 1 && g.standort && !istLagerStandort(g.standort) && pzZustand(g).key === 'angeschlossen') a.ort = g.standort;
+    a.ort = a.ort || '';
+    // Menge: Fuellung davor, sonst Groesse aus dem Typ
+    var menge = null;
+    if(fVor){ var info = fuellungLesen(fVor, g.kategorie, g.standort); if(typeof info.menge === 'number' && info.menge > 0) menge = info.einheit === 'g' ? info.menge / 1000 : info.menge; }
+    if(menge === null){ var w = pzGroesseWert(g); if(w > 0 && w < 9000) menge = w; }
+    a.menge = menge;
+    var zy = (g.zyklen || []).filter(function(z){ return z.angeschlossen && pzTag(z.angeschlossen) === a.tag; })[0];
+    a.art = istCo2 ? 'co2' : (((zy && zy.inhalt) || pzInhalt(g)) === 'Bier' ? 'bier' : 'soda');
+  });
+  return liste;
+}
+// Abnehmer = der Ort, wo angeschlossen wurde. Gleiche Namen in anderer Schreibweise werden zusammengefasst.
 function pzOrtSchluessel(o){ return String(o || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.,]/g, '').trim(); }
 function pzVerbrauchDaten(jahr){
-  var orte = {}, jahre = {};
+  var arten = { co2: {}, soda: {}, bier: {} }, jahre = {}, ohneOrt = [];
   (state.geraete || []).forEach(function(g){
     var kat = String(g.kategorie || '').trim();
     if(!istFuellKategorie(kat)) return;
-    var istCo2 = kat === 'CO2-Flaschen';
-    (pzZyklenVon(g) || []).forEach(function(zy){
-      if(!zy.angeschlossen) return;
-      var j = String(zy.angeschlossen).substring(0, 4);
+    pzAnschluesse(g).forEach(function(a){
+      var j = a.tag.substring(0, 4);
       jahre[j] = 1;
       if(jahr && j !== String(jahr)) return;
-      var art = istCo2 ? 'co2' : ((zy.inhalt || pzInhalt(g)) === 'Bier' ? 'bier' : 'soda');
-      var menge = pzRundenMenge(g, zy);
-      var ortTxt = String(zy.ort || (!istLagerStandort(g.standort) ? g.standort : '') || '').trim() || 'ohne Ort';
+      var ortTxt = a.ort || 'ohne Ort';
+      if(!a.ort) ohneOrt.push({ g: g, a: a });
       var key = pzOrtSchluessel(ortTxt);
-      if(!orte[key]) orte[key] = { namen: {}, sum: { soda: 0, bier: 0, co2: 0, n: 0, ohneMenge: 0 }, monate: {} };
-      var O = orte[key];
+      var T = arten[a.art];
+      if(!T[key]) T[key] = { namen: {}, n: 0, menge: 0, ohneMenge: 0, monate: {} };
+      var O = T[key];
       O.namen[ortTxt] = (O.namen[ortTxt] || 0) + 1;
-      var mo = String(zy.angeschlossen).substring(5, 7);
-      if(!O.monate[mo]) O.monate[mo] = { soda: 0, bier: 0, co2: 0, n: 0 };
-      O.sum.n++; O.monate[mo].n++;
-      if(menge === null) O.sum.ohneMenge++;
-      else { O.sum[art] += menge; O.monate[mo][art] += menge; }
+      var mo = a.tag.substring(5, 7);
+      if(!O.monate[mo]) O.monate[mo] = { n: 0, menge: 0 };
+      O.n++; O.monate[mo].n++;
+      if(a.menge === null) O.ohneMenge++; else { O.menge += a.menge; O.monate[mo].menge += a.menge; }
     });
   });
-  Object.keys(orte).forEach(function(k){ var nm = orte[k].namen; var gross = function(x){ return (x.match(/[A-ZÄÖÜ]/g) || []).length; }; orte[k].name = Object.keys(nm).sort(function(a, b){ return (nm[b] - nm[a]) || (gross(b) - gross(a)); })[0]; });
-  return { orte: orte, jahre: Object.keys(jahre).sort().reverse() };
+  var gross = function(x){ return (x.match(/[A-ZÄÖÜ]/g) || []).length; };
+  Object.keys(arten).forEach(function(art){ Object.keys(arten[art]).forEach(function(k){ var nm = arten[art][k].namen; arten[art][k].name = Object.keys(nm).sort(function(a, b){ return (nm[b] - nm[a]) || (gross(b) - gross(a)); })[0]; }); });
+  return { arten: arten, jahre: Object.keys(jahre).sort().reverse(), ohneOrt: ohneOrt };
 }
 function pzVerbrauchHtml(jahr, druck){
   var d = pzVerbrauchDaten(jahr);
   var MON = ['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
-  var zahl = function(x, einheit){ if(!x) return '<span style="color:#bbb;">&ndash;</span>'; return (Math.round(x * 10) / 10).toString().replace('.', ',') + '&nbsp;' + einheit; };
-  var keys = Object.keys(d.orte).sort(function(a, b){
-    if(a === 'ohne ort') return 1; if(b === 'ohne ort') return -1;
-    return (d.orte[b].sum.n - d.orte[a].sum.n) || d.orte[a].name.localeCompare(d.orte[b].name);
+  var zahl = function(x, e){ if(!x) return '&ndash;'; return (Math.round(x * 10) / 10).toString().replace('.', ',') + '&nbsp;' + e; };
+  var th = 'padding:6px 5px; text-align:left; font-size:11px; text-transform:uppercase; background:#2b211b; color:#fff;';
+  var td = 'padding:6px 5px; border-bottom:1px solid #e5dfd5; font-size:13px; vertical-align:top;';
+  var cols = '<colgroup><col style="width:52%"><col style="width:20%"><col style="width:28%"></colgroup>';
+  var h = druck ? '<div style="padding:14px; font-family:-apple-system,Arial,sans-serif; color:#111; max-width:680px;"><h2 style="margin:0;">Verbrauch ' + escapeHtml(String(jahr || '')) + '</h2><div style="font-size:12px; color:#555; margin-bottom:6px;">Wolfgang Janiba Brandschutztechnik GmbH &middot; Stand ' + fmtDate(new Date().toISOString()) + ' &middot; gezählt: angeschlossene Flaschen/Fässer</div>' : '';
+  var abschnitte = [
+    { art: 'soda', titel: '&#128167; Sodawasser', einheit: 'L', farbe: '#1d6fc0' },
+    { art: 'bier', titel: '&#127866; Bier', einheit: 'L', farbe: '#b8860b' },
+    { art: 'co2', titel: '&#129514; CO2', einheit: 'kg', farbe: '#555' }
+  ];
+  var irgendwas = false;
+  abschnitte.forEach(function(ab){
+    var T = d.arten[ab.art];
+    var keys = Object.keys(T).sort(function(a, b){ if(a === 'ohne ort') return 1; if(b === 'ohne ort') return -1; return (T[b].n - T[a].n) || T[a].name.localeCompare(T[b].name); });
+    if(!keys.length) return;
+    irgendwas = true;
+    var ges = { n: 0, menge: 0 };
+    keys.forEach(function(k){ ges.n += T[k].n; ges.menge += T[k].menge; });
+    h += '<div style="margin-top:16px;' + (druck ? ' page-break-inside:avoid;' : '') + '"><div style="background:' + ab.farbe + '; color:#fff; border-radius:10px; padding:7px 12px; font-weight:800; font-size:16px;">' + ab.titel + ' ' + escapeHtml(String(jahr)) + ' &middot; ' + ges.n + ' Stück &middot; ' + zahl(ges.menge, ab.einheit) + '</div>';
+    h += '<table style="width:100%; border-collapse:collapse; table-layout:fixed; margin-top:4px;">' + cols + '<tr><th style="' + th + '">Kunde</th><th style="' + th + '">Stück</th><th style="' + th + '">Menge</th></tr>';
+    keys.forEach(function(k){ var O = T[k]; h += '<tr><td style="' + td + ' word-wrap:break-word;' + (k === 'ohne ort' ? ' color:#a66a00;' : '') + '">' + escapeHtml(O.name) + '</td><td style="' + td + '">' + O.n + '</td><td style="' + td + '">' + zahl(O.menge, ab.einheit) + (O.ohneMenge ? ' <span style="font-size:10px; color:#a66a00;">(+' + O.ohneMenge + ' ohne Größe)</span>' : '') + '</td></tr>'; });
+    h += '</table>';
+    // Monate je Kunde
+    keys.forEach(function(k){
+      var O = T[k];
+      var inhalt = '<table style="width:100%; border-collapse:collapse; table-layout:fixed; margin:4px 0;">' + cols + '<tr><th style="' + th + '">Monat</th><th style="' + th + '">Stück</th><th style="' + th + '">Menge</th></tr>';
+      Object.keys(O.monate).sort().forEach(function(mo){ inhalt += '<tr><td style="' + td + '">' + (MON[parseInt(mo, 10) - 1] || mo) + '</td><td style="' + td + '">' + O.monate[mo].n + '</td><td style="' + td + '">' + zahl(O.monate[mo].menge, ab.einheit) + '</td></tr>'; });
+      inhalt += '<tr style="font-weight:800; background:#f6f1ea;"><td style="' + td + '">Jahr ' + escapeHtml(String(jahr)) + '</td><td style="' + td + '">' + O.n + '</td><td style="' + td + '">' + zahl(O.menge, ab.einheit) + '</td></tr></table>';
+      var titel = escapeHtml(O.name) + ' <span style="font-weight:500; color:#6b5f55;">&middot; ' + O.n + ' Stück &middot; ' + zahl(O.menge, ab.einheit) + '</span>';
+      if(druck) h += '<div style="margin-top:8px; page-break-inside:avoid;"><div style="font-weight:800; font-size:13.5px;">' + titel + '</div>' + inhalt + '</div>';
+      else h += '<details style="margin-top:6px; background:#fff; border:1px solid #eee2d3; border-radius:10px; padding:7px 10px;"><summary style="cursor:pointer; font-weight:800; font-size:14px;">' + titel + '</summary>' + inhalt + '</details>';
+    });
+    h += '</div>';
   });
-  var th = 'padding:6px 4px; text-align:left; font-size:10.5px; text-transform:uppercase; background:#2b211b; color:#fff; white-space:nowrap;';
-  var td = 'padding:6px 4px; border-bottom:1px solid #e5dfd5; font-size:12.5px; vertical-align:top;';
-  var kopf = function(erste){ return '<tr><th style="' + th + '">' + erste + '</th><th style="' + th + '">Stück</th><th style="' + th + '">Soda</th><th style="' + th + '">Bier</th><th style="' + th + '">CO2</th></tr>'; };
-  var cols = '<colgroup><col style="width:34%"><col style="width:16%"><col style="width:17%"><col style="width:16%"><col style="width:17%"></colgroup>';
-  var zeile = function(name, x, fett){ return '<tr' + (fett ? ' style="font-weight:800; background:#f6f1ea;"' : '') + '><td style="' + td + ' word-wrap:break-word;">' + name + '</td><td style="' + td + '">' + x.n + '</td><td style="' + td + '">' + zahl(x.soda, 'L') + '</td><td style="' + td + '">' + zahl(x.bier, 'L') + '</td><td style="' + td + '">' + zahl(x.co2, 'kg') + '</td></tr>'; };
-  var h = druck ? '<div style="padding:14px; font-family:-apple-system,Arial,sans-serif; color:#111;"><h2 style="margin:0;">Verbrauch ' + escapeHtml(String(jahr || '')) + ' &ndash; Sodawasser / Bier / CO2</h2><div style="font-size:12px; color:#555; margin-bottom:10px;">Wolfgang Janiba Brandschutztechnik GmbH &middot; Stand ' + fmtDate(new Date().toISOString()) + ' &middot; gezählt: angeschlossene Flaschen/Fässer</div>' : '';
-  if(!keys.length){ h += '<div style="padding:10px 0; color:#6b5f55;">Für ' + escapeHtml(String(jahr || 'diesen Zeitraum')) + ' sind noch keine angeschlossenen Flaschen erfasst.</div>'; return h + (druck ? '</div>' : ''); }
-  // 1) Jahresuebersicht: ein Kunde pro Zeile
-  var ges = { soda: 0, bier: 0, co2: 0, n: 0 };
-  h += '<div style="font-weight:800; font-size:15px; margin:4px 0;">Jahr ' + escapeHtml(String(jahr)) + ' &ndash; pro Kunde</div>';
-  h += '<table style="width:100%; border-collapse:collapse; table-layout:fixed;">' + cols + kopf('Kunde');
-  keys.forEach(function(k){ var O = d.orte[k]; ges.soda += O.sum.soda; ges.bier += O.sum.bier; ges.co2 += O.sum.co2; ges.n += O.sum.n; h += zeile(escapeHtml(O.name), O.sum, false); });
-  h += zeile('Gesamt', ges, true) + '</table>';
-  // 2) pro Kunde: Monate
-  h += '<div style="font-weight:800; font-size:15px; margin:16px 0 4px;">Pro Monat</div>';
-  keys.forEach(function(k){
-    var O = d.orte[k];
-    var inhalt = '<table style="width:100%; border-collapse:collapse; table-layout:fixed; margin:4px 0 2px;">' + cols + kopf('Monat');
-    Object.keys(O.monate).sort().forEach(function(mo){ inhalt += zeile(MON[parseInt(mo, 10) - 1] || mo, O.monate[mo], false); });
-    inhalt += zeile('Jahr ' + escapeHtml(String(jahr)), O.sum, true) + '</table>';
-    if(O.sum.ohneMenge) inhalt += '<div style="font-size:11px; color:#a66a00;">' + O.sum.ohneMenge + ' Flasche(n) ohne Größenangabe &ndash; Liter fehlen dort</div>';
-    var titel = escapeHtml(O.name) + ' <span style="font-weight:500; color:#6b5f55;">&middot; ' + O.sum.n + (O.sum.n === 1 ? ' Flasche' : ' Flaschen') + (O.sum.soda ? ' &middot; ' + zahl(O.sum.soda, 'L') + ' Soda' : '') + (O.sum.bier ? ' &middot; ' + zahl(O.sum.bier, 'L') + ' Bier' : '') + (O.sum.co2 ? ' &middot; ' + zahl(O.sum.co2, 'kg') + ' CO2' : '') + '</span>';
-    if(druck) h += '<div style="margin-top:10px; page-break-inside:avoid;"><div style="font-weight:800; font-size:14px;">' + titel + '</div>' + inhalt + '</div>';
-    else h += '<details style="margin-top:6px; background:#fff; border:1px solid #eee2d3; border-radius:10px; padding:8px 10px;"><summary style="cursor:pointer; font-weight:800; font-size:14px;">' + titel + '</summary>' + inhalt + '</details>';
-  });
+  if(!irgendwas) h += '<div style="padding:10px 0; color:#6b5f55;">Für ' + escapeHtml(String(jahr || 'diesen Zeitraum')) + ' sind keine angeschlossenen Flaschen erfasst.</div>';
+  if(!druck && d.ohneOrt.length) h += '<button type="button" class="btn block secondary" onclick="modalPzOhneOrt(\'' + escapeHtml(String(jahr)) + '\');" style="margin-top:14px; color:#a66a00; border-color:#e0b060;">&#9999;&#65039; ' + d.ohneOrt.length + '× „ohne Ort“ &ndash; Kunde nachtragen</button>';
   if(druck) h += '</div>';
   return h;
+}
+// Anschluesse ohne Ort: Kunde/Ort nachtragen (z. B. Garten)
+function modalPzOhneOrt(jahr){
+  var d = pzVerbrauchDaten(jahr);
+  var vorschl = {};
+  (state.geraete || []).forEach(function(g){ if(istFuellKategorie(String(g.kategorie || '').trim())) pzAnschluesse(g).forEach(function(a){ if(a.ort) vorschl[a.ort] = 1; }); });
+  var vl = Object.keys(vorschl).sort();
+  var h = '<div class="modal-head"><h3>&#9999;&#65039; Kunde nachtragen</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Bei diesen Anschlüssen ist nicht gespeichert, wo die Flasche war. Trag den Kunden ein (z. B. Garten) &ndash; dann zählt es in der Statistik richtig.</div>';
+  h += '<datalist id="pzoVorschl">' + vl.map(function(v){ return '<option value="' + escapeHtml(v) + '">'; }).join('') + '</datalist>';
+  d.ohneOrt.sort(function(a, b){ return a.a.tag.localeCompare(b.a.tag); }).forEach(function(e, i){
+    h += '<div class="card" style="margin-bottom:6px; padding:10px;"><div style="font-weight:800;">Nr. ' + escapeHtml(String(e.g.nr || '?')) + ' &middot; ' + escapeHtml(e.g.typ || '') + '</div><div class="meta">angeschlossen am ' + fmtDate(e.a.tag + 'T12:00:00') + '</div>';
+    h += '<input type="text" list="pzoVorschl" class="pzoOrt" data-gid="' + escapeHtml(e.g.id) + '" data-tag="' + e.a.tag + '" placeholder="Kunde / Ort, z. B. Garten" style="width:100%; margin-top:6px; font-size:16px; padding:9px; border:1px solid #d9cbbb; border-radius:10px; box-sizing:border-box;"></div>';
+  });
+  h += '<button type="button" class="btn block" id="pzoSpeichern" style="margin-top:8px;">Speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ modalPzVerbrauch(jahr); };
+  document.getElementById('pzoSpeichern').onclick = function(){
+    var geaendert = {};
+    document.querySelectorAll('.pzoOrt').forEach(function(inp){
+      var v = inp.value.trim(); if(!v) return;
+      var g = geraetById(inp.getAttribute('data-gid')); if(!g) return;
+      if(!g.anschlussOrte) g.anschlussOrte = {};
+      g.anschlussOrte[inp.getAttribute('data-tag')] = v;
+      geaendert[g.id] = g;
+    });
+    var ids = Object.keys(geaendert), i = 0;
+    if(!ids.length){ modalPzVerbrauch(jahr); return; }
+    (function weiter(){ if(i >= ids.length){ toast(ids.length + ' Flasche(n) gespeichert'); modalPzVerbrauch(jahr); return; } dbPut('geraete', geaendert[ids[i++]], weiter); })();
+  };
 }
 function modalPzVerbrauch(jahr){
   jahr = jahr || String(new Date().getFullYear());
   var d = pzVerbrauchDaten(null);
   var jahre = d.jahre.slice(); if(jahre.indexOf(jahr) < 0) jahre.unshift(jahr);
   var h = '<div class="modal-head"><h3>&#128202; Verbrauch pro Kunde</h3><button class="close" id="mClose">&times;</button></div>';
-  h += '<div class="meta" style="margin-bottom:8px;">Pro Kunde (= wo die Flasche angeschlossen wurde): Flaschen und Liter im Jahr und pro Monat. Kunde antippen zeigt die Monate.</div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Getrennt nach Sodawasser, Bier und CO2 &ndash; pro Kunde (= wo angeschlossen wurde). Kunde antippen zeigt die Monate.</div>';
   h += '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;">';
   jahre.forEach(function(j){ h += '<button type="button" class="btn small ' + (j === jahr ? '' : 'secondary') + ' pzvJahr" data-j="' + escapeHtml(j) + '" style="width:auto;">' + escapeHtml(j) + '</button>'; });
   h += '</div>';
