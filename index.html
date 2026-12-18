@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-18 18:30';
-var APP_VERSION_TEXT = '18.12. 18:30';
+var APP_VERSION = '2026-12-18 21:15';
+var APP_VERSION_TEXT = '18.12. 21:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -9891,7 +9891,7 @@ function renderKundeDetail(kundeId){
       }
       html += '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">';
       var katBadgeZeigen = g.kategorie && g.kategorie !== 'Feuerlöscher' && state.kundeGeraeteKatFilter !== katKey;
-      html += '<div style="flex:1 1 52%; min-width:0;"><strong>Nr. ' + katNr + ' &middot; ' + escapeHtml(g.typ) + '</strong>' + (bioJetzt(g) ? '' : bioHinweisHtml(g)) + (katBadgeZeigen ? ' <span class="badge blau" style="font-size:9px; padding:1px 6px;">' + escapeHtml(g.kategorie) + '</span>' : '') + '<br><span class="meta">' + escapeHtml(g.standort || '') + (g.baujahr ? ' &middot; ' + ((new Date().getFullYear() - g.baujahr) >= 20 ? '<b style="color:#c23f12;">Bj. ' + g.baujahr + ' (' + (new Date().getFullYear() - g.baujahr) + ' J.)</b>' : 'Bj. ' + g.baujahr) : '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + (g.notiz ? '<br>Notiz: ' + escapeHtml(g.notiz) : '') + '</span></div>';
+      html += '<div style="flex:1 1 52%; min-width:0;"><strong>Nr. ' + katNr + ' &middot; ' + escapeHtml(g.typ) + '</strong>' + (bioJetzt(g) ? '' : bioHinweisHtml(g)) + (katBadgeZeigen ? ' <span class="badge blau" style="font-size:9px; padding:1px 6px;">' + escapeHtml(g.kategorie) + '</span>' : '') + geraetInfoZeileHtml(g) + (g.notiz ? '<div class="meta" style="margin-top:4px;">Notiz: ' + escapeHtml(g.notiz) + '</div>' : '') + '</div>';
       html += '<div class="geraet-badges" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; flex:0 1 48%; max-width:48%; min-width:0;">';
       html += '<span class="badge ' + st.cls + '">' + st.label + '</span>';
       if(bj) html += '<span class="badge ' + bj.cls + '">' + bj.label + '</span>';
@@ -12240,6 +12240,19 @@ function geraetQrListeHtml(g, mm){
   var gr = mm || 40;
   if(!url) return '<div style="width:' + gr + 'px; height:' + gr + 'px; border:1px dashed #bbb; font-size:8px; color:#999; display:flex; align-items:center; justify-content:center; text-align:center;">kein QR</div>';
   return '<img src="' + url + '" alt="QR" data-qrgross="' + escapeHtml(txt) + '" style="width:' + gr + 'px; height:' + gr + 'px; display:block; background:#fff; cursor:zoom-in;">';
+}
+// Standort, Baujahr, Seriennummer gut lesbar (Geraetekarte beim Kunden)
+function geraetInfoZeileHtml(g){
+  var h = '<div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">';
+  if(g.standort) h += '<span style="font-size:16px; font-weight:700; color:var(--ink);">&#128205; ' + escapeHtml(g.standort) + '</span>';
+  var chip = 'display:inline-block; padding:3px 9px; border-radius:8px; font-size:15px; font-weight:600; background:#f1e9df; color:#3a2e24;';
+  if(g.baujahr){
+    var alter = new Date().getFullYear() - parseInt(g.baujahr, 10);
+    if(alter >= 20) h += '<span style="' + chip + ' background:#fde3d8; color:#c23f12;">Bj. ' + escapeHtml(String(g.baujahr)) + ' (' + alter + ' J.)</span>';
+    else h += '<span style="' + chip + '">Bj. ' + escapeHtml(String(g.baujahr)) + '</span>';
+  }
+  if(g.seriennummer) h += '<span style="' + chip + '">SN ' + escapeHtml(g.seriennummer) + '</span>';
+  return h + '</div>';
 }
 function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
   var k = kundeById(kundeId);
