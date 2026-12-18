@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-18 08:15';
-var APP_VERSION_TEXT = '18.12. 08:15';
+var APP_VERSION = '2026-12-18 11:55';
+var APP_VERSION_TEXT = '18.12. 11:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -12001,6 +12001,20 @@ function ausstStatusSummeHtml(liste){
   var teil = function(art, anz){ var f = AUSST_STATUS_STIL[art]; return anz ? '<span style="display:inline-block; padding:1px 8px; margin-right:6px; border-radius:6px; background:' + f.bg + '; color:' + f.fg + '; border:1px solid ' + f.rand + '; font-weight:700;">' + anz + ' &times; ' + f.t.replace(/^&#\d+; /, '') + '</span>' : ''; };
   return '<div class="ausst-summe" style="font-size:12px; margin:2px 0 8px; color:#333;">Prüfstatus: ' + teil('ok', n.ok) + teil('rep', n.rep) + teil('aus', n.aus) + (n.offen ? '<span style="display:inline-block; padding:1px 8px; border-radius:6px; border:1px solid #999; color:#444;">' + n.offen + ' &times; noch offen</span>' : '') + '</div>';
 }
+// QR-Code eines Geraets als kleines Bild fuer Listen (gleicher Inhalt wie der Aufkleber am Geraet)
+window.__qrListeCache = window.__qrListeCache || {};
+function geraetQrText(g){
+  if(g.externeId && String(g.externeId).trim()) return String(g.externeId).trim();
+  return istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()) ? g.id : (KUNDEN_PORTAL_URL + '?id=' + encodeURIComponent(g.id));
+}
+function geraetQrListeHtml(g, mm){
+  var txt = geraetQrText(g);
+  var url = window.__qrListeCache[txt];
+  if(url === undefined){ url = window.QRCode ? treueQrDataUrl(txt, 160) : ''; if(url) window.__qrListeCache[txt] = url; }
+  var gr = mm || 40;
+  if(!url) return '<div style="width:' + gr + 'px; height:' + gr + 'px; border:1px dashed #bbb; font-size:8px; color:#999; display:flex; align-items:center; justify-content:center; text-align:center;">kein QR</div>';
+  return '<img src="' + url + '" alt="QR" style="width:' + gr + 'px; height:' + gr + 'px; display:block; image-rendering:pixelated;">';
+}
 function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
   var k = kundeById(kundeId);
   var geraete = state.geraete.filter(function(g){ return g.kundeId === kundeId && !g.ausgeschieden && (!nurKategorie || ((g.kategorie || 'Feuerlöscher').trim()) === nurKategorie); });
@@ -12050,7 +12064,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
       var istRWA = (kat === 'RWA-Anlage');
       html += '<h3 style="margin:18px 0 6px 0; font-size:15px;">' + escapeHtml(kat) + '</h3>';
       var standardSpalten = zeigtInnenrevision ? '<th>Baujahr</th><th>Letzte Innenrevision</th><th>Prüfdatum</th><th>nä. Prüfung</th><th>Innenrevision-Status</th>' : (istRauchmelder ? '<th>Baujahr</th><th>Ablauf (10 Jahre)</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : (istRWA ? '<th>Baujahr</th><th>Letzter Akkutausch</th><th>Nächster Akkutausch</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : '<th>Baujahr</th><th>Prüfdatum</th><th>nä. Prüfung</th>'));
-      html += '<table class="pb-tabelle"><thead><tr><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Durchgeführt</th><th>Nachweise</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
+      html += '<table class="pb-tabelle"><thead><tr><th style="width:48px;">QR</th><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Durchgeführt</th><th>Nachweise</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
       gruppen[kat].sort(function(a, b){ return geraeteSortierVergleich(a, b); });
       gruppen[kat].forEach(function(g, i){
         var bjStatus = (!istPZ && !istBegehung && g.baujahr && zeigtInnenrevision && istInnenrevisionspflichtig(g)) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null;
@@ -12085,7 +12099,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
         if(bjStatus && bjStatus.cls === 'warn') zeilenStil = ' style="background:#fbdcd2; color:#8a2a10;"';
         else if(pfPill && !istNeukauf) zeilenStil = ' style="box-shadow:inset 5px 0 0 #3c5fb8; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
         else if(istNeukauf) zeilenStil = ' class="nk-zeile" style="background:#e3f5e7; box-shadow:inset 5px 0 0 #2f8a4a; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
-        html += '<tr' + zeilenStil + '><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : (istNeukauf ? '<span class="nk-neu" style="display:inline-flex; background:#2f8a4a; color:#fff; font-weight:800; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">NEU</span><b>' + escapeHtml(g.typ || '-') + '</b>' : escapeHtml(g.typ || '-'))) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
+        html += '<tr' + zeilenStil + '><td style="padding:3px;">' + geraetQrListeHtml(g, 40) + '</td><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : (istNeukauf ? '<span class="nk-neu" style="display:inline-flex; background:#2f8a4a; color:#fff; font-weight:800; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">NEU</span><b>' + escapeHtml(g.typ || '-') + '</b>' : escapeHtml(g.typ || '-'))) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
       });
       html += '</tbody></table>';
       if(!istPZ && !istBegehung) html += ausstStatusSummeHtml(gruppen[kat]);
@@ -16175,8 +16189,8 @@ function buildFlaschenUebersichtHtml(eintraege, katFilter){
         return (a.nr || 0) - (b.nr || 0);
       });
       html += '<h2 style="font-size:15px; margin:14px 0 6px;">' + escapeHtml(kat) + ' (' + liste.length + ')</h2>';
-      html += '<table class="pb-tabelle" style="width:100%; table-layout:fixed; font-size:12px;"><colgroup><col style="width:30%"><col style="width:26%"><col style="width:16%"><col style="width:28%"></colgroup>';
-      html += '<thead><tr><th>Flasche</th><th>Wo ist sie?</th><th>Zustand</th><th>Verlauf</th></tr></thead><tbody>';
+      html += '<table class="pb-tabelle" style="width:100%; table-layout:fixed; font-size:12px;"><colgroup><col style="width:48px"><col style="width:26%"><col style="width:24%"><col style="width:17%"><col style="width:26%"></colgroup>';
+      html += '<thead><tr><th>QR</th><th>Flasche</th><th>Wo ist sie?</th><th>Zustand</th><th>Verlauf</th></tr></thead><tbody>';
       liste.forEach(function(z){
         var g = z.g;
         var sn = (g.seriennummer && g.seriennummer !== g.typ) ? ' <span style="font-size:10.5px; color:#555;">SN ' + escapeHtml(g.seriennummer) + '</span>' : '';
@@ -16184,7 +16198,7 @@ function buildFlaschenUebersichtHtml(eintraege, katFilter){
         var verlauf = flaschenVerlaufText(z).map(function(t){ return escapeHtml(t); }).join('<br>') || '-';
         var tint = z.key === 'leer' ? ' background:#fdecea;' : '';
         var fsD = z.key === 'angeschlossen' ? pzFuellstand(g) : null;
-        html += '<tr style="page-break-inside:avoid; break-inside:avoid;' + tint + '"><td style="word-wrap:break-word;"><b style="font-size:13px;">Nr. ' + z.nr + '</b><br>' + escapeHtml(g.typ || '-') + (sn ? '<br>' + sn : '') + '</td>';
+        html += '<tr style="page-break-inside:avoid; break-inside:avoid;' + tint + '"><td style="padding:3px;">' + geraetQrListeHtml(g, 40) + '</td><td style="word-wrap:break-word;"><b style="font-size:13px;">Nr. ' + z.nr + '</b><br>' + escapeHtml(g.typ || '-') + (sn ? '<br>' + sn : '') + '</td>';
         html += '<td style="word-wrap:break-word;">' + wo + '</td>';
         html += '<td style="font-weight:700; color:' + z.farbe + ';">' + z.zustand + (fsD && fsD.proz !== null ? '<br><span style="font-weight:500; font-size:10.5px; color:#555;">' + (fsD.rest !== undefined && fsD.rest <= 0 ? 'müsste leer sein' : 'ca. ' + fsD.proz + ' % voll') + '</span>' : '') + '</td>';
         html += '<td style="font-size:11px; line-height:1.45;">' + verlauf + '</td></tr>';
