@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-18 11:55';
-var APP_VERSION_TEXT = '18.12. 11:55';
+var APP_VERSION = '2026-12-18 12:35';
+var APP_VERSION_TEXT = '18.12. 12:35';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -432,7 +432,12 @@ try {
   .al-scroll{overflow-x:auto; -webkit-overflow-scrolling:touch; margin-bottom:14px; box-shadow:0 1px 4px rgba(26,20,16,.12); background:#fff;}
   .modal .al-scroll .pb-tabelle{display:table; width:100%; min-width:620px; margin:0; overflow:visible; box-shadow:none;}
   .modal .al-scroll .pb-tabelle td{white-space:nowrap;}
+  .modal .pb-tabelle.ausst-neu-tabelle{display:table; width:100%; table-layout:fixed; overflow:visible;}
+  .modal .pb-tabelle.ausst-neu-tabelle th{white-space:normal; word-break:break-word; font-size:8px; padding:5px 2px;}
+  .modal .pb-tabelle.ausst-neu-tabelle td{min-width:0 !important; padding:10px 2px;}
   .modal .al-scroll .pb-tabelle td:nth-child(2){white-space:normal; min-width:140px;}
+  .modal .pb-tabelle td.pb-pos{min-width:0 !important; width:34px; white-space:nowrap !important;}
+  .modal .al-scroll .pb-tabelle td:nth-child(3){white-space:normal; min-width:140px;}
   .al-kartenliste{margin-bottom:12px;}
   .al-kartenliste .al-karte{background:#fff; border-radius:12px; padding:10px 12px; margin-bottom:8px; box-shadow:0 1px 4px rgba(26,20,16,.12); border-top:none; border-right:none; border-bottom:none;}
   .al-kopf{display:flex; align-items:center; gap:10px;}
@@ -12007,13 +12012,43 @@ function geraetQrText(g){
   if(g.externeId && String(g.externeId).trim()) return String(g.externeId).trim();
   return istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()) ? g.id : (KUNDEN_PORTAL_URL + '?id=' + encodeURIComponent(g.id));
 }
+// Scharfer QR mit weissem Rand (Ruhezone) und ganzzahligen Punkten -> gut scanbar, auch klein
+function qrScharfDataUrl(txt){
+  try{
+    var tmp = document.createElement('div'); tmp.style.position = 'absolute'; tmp.style.left = '-9999px'; document.body.appendChild(tmp);
+    var q = new QRCode(tmp, { text: txt, width: 256, height: 256, correctLevel: QRCode.CorrectLevel.M });
+    var o = q && q._oQRCode;
+    document.body.removeChild(tmp);
+    if(!o || !o.getModuleCount) return treueQrDataUrl(txt, 300);
+    var n = o.getModuleCount(), rand = 4, sc = 10, gr = (n + rand * 2) * sc;
+    var c = document.createElement('canvas'); c.width = gr; c.height = gr;
+    var x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, gr, gr); x.fillStyle = '#000000';
+    for(var r = 0; r < n; r++) for(var k = 0; k < n; k++) if(o.isDark(r, k)) x.fillRect((k + rand) * sc, (r + rand) * sc, sc, sc);
+    return c.toDataURL('image/png');
+  }catch(e){ return ''; }
+}
+function qrGrossZeigen(txt){
+  var url = window.__qrListeCache[txt] || qrScharfDataUrl(txt);
+  if(!url) return;
+  var d = document.createElement('div');
+  d.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,.85); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px;';
+  d.innerHTML = '<div style="background:#fff; padding:14px; border-radius:12px;"><img src="' + url + '" style="width:min(80vw,340px); height:auto; display:block; image-rendering:pixelated;"></div><div style="color:#fff; margin-top:14px; font-size:15px;">Zum Schlie&szlig;en tippen</div>';
+  d.onclick = function(){ if(d.parentNode) d.parentNode.removeChild(d); };
+  document.body.appendChild(d);
+}
+document.addEventListener('click', function(ev){
+  var t = ev.target && ev.target.closest ? ev.target.closest('[data-qrgross]') : null;
+  if(!t) return;
+  ev.preventDefault(); ev.stopPropagation();
+  qrGrossZeigen(t.getAttribute('data-qrgross'));
+}, true);
 function geraetQrListeHtml(g, mm){
   var txt = geraetQrText(g);
   var url = window.__qrListeCache[txt];
-  if(url === undefined){ url = window.QRCode ? treueQrDataUrl(txt, 160) : ''; if(url) window.__qrListeCache[txt] = url; }
+  if(url === undefined){ url = window.QRCode ? qrScharfDataUrl(txt) : ''; if(url) window.__qrListeCache[txt] = url; }
   var gr = mm || 40;
   if(!url) return '<div style="width:' + gr + 'px; height:' + gr + 'px; border:1px dashed #bbb; font-size:8px; color:#999; display:flex; align-items:center; justify-content:center; text-align:center;">kein QR</div>';
-  return '<img src="' + url + '" alt="QR" style="width:' + gr + 'px; height:' + gr + 'px; display:block; image-rendering:pixelated;">';
+  return '<img src="' + url + '" alt="QR" data-qrgross="' + escapeHtml(txt) + '" style="width:' + gr + 'px; height:' + gr + 'px; display:block; background:#fff; cursor:zoom-in;">';
 }
 function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
   var k = kundeById(kundeId);
@@ -12064,7 +12099,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
       var istRWA = (kat === 'RWA-Anlage');
       html += '<h3 style="margin:18px 0 6px 0; font-size:15px;">' + escapeHtml(kat) + '</h3>';
       var standardSpalten = zeigtInnenrevision ? '<th>Baujahr</th><th>Letzte Innenrevision</th><th>Prüfdatum</th><th>nä. Prüfung</th><th>Innenrevision-Status</th>' : (istRauchmelder ? '<th>Baujahr</th><th>Ablauf (10 Jahre)</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : (istRWA ? '<th>Baujahr</th><th>Letzter Akkutausch</th><th>Nächster Akkutausch</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : '<th>Baujahr</th><th>Prüfdatum</th><th>nä. Prüfung</th>'));
-      html += '<table class="pb-tabelle"><thead><tr><th style="width:48px;">QR</th><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Durchgeführt</th><th>Nachweise</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
+      html += '<table class="pb-tabelle"><thead><tr><th style="width:60px;">QR</th><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Durchgeführt</th><th>Nachweise</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
       gruppen[kat].sort(function(a, b){ return geraeteSortierVergleich(a, b); });
       gruppen[kat].forEach(function(g, i){
         var bjStatus = (!istPZ && !istBegehung && g.baujahr && zeigtInnenrevision && istInnenrevisionspflichtig(g)) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null;
@@ -12099,7 +12134,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
         if(bjStatus && bjStatus.cls === 'warn') zeilenStil = ' style="background:#fbdcd2; color:#8a2a10;"';
         else if(pfPill && !istNeukauf) zeilenStil = ' style="box-shadow:inset 5px 0 0 #3c5fb8; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
         else if(istNeukauf) zeilenStil = ' class="nk-zeile" style="background:#e3f5e7; box-shadow:inset 5px 0 0 #2f8a4a; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
-        html += '<tr' + zeilenStil + '><td style="padding:3px;">' + geraetQrListeHtml(g, 40) + '</td><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : (istNeukauf ? '<span class="nk-neu" style="display:inline-flex; background:#2f8a4a; color:#fff; font-weight:800; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">NEU</span><b>' + escapeHtml(g.typ || '-') + '</b>' : escapeHtml(g.typ || '-'))) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
+        html += '<tr' + zeilenStil + '><td style="padding:3px;">' + geraetQrListeHtml(g, 54) + '</td><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : (istNeukauf ? '<span class="nk-neu" style="display:inline-flex; background:#2f8a4a; color:#fff; font-weight:800; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">NEU</span><b>' + escapeHtml(g.typ || '-') + '</b>' : escapeHtml(g.typ || '-'))) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
       });
       html += '</tbody></table>';
       if(!istPZ && !istBegehung) html += ausstStatusSummeHtml(gruppen[kat]);
@@ -12139,7 +12174,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
     html += '<div style="flex:1; border-bottom:1px solid #333; padding-top:8px;">Datum / Techniker:</div>';
     html += '<div style="flex:1; border-bottom:1px solid #333; padding-top:8px;">In App &uuml;bernommen:</div>';
     html += '</div>';
-    html += '<table class="pb-tabelle ausst-neu-tabelle" style="margin-top:4px;"><thead><tr><th style="width:7%;">Ersetzt</th><th style="width:7%;">Neue Nr.</th><th style="width:22%;">Typ</th><th style="width:16%;">Standort</th><th style="width:14%;">Serien-Nr.</th><th style="width:8%;">Baujahr</th><th style="width:26%;">Bemerkung / Grund</th></tr></thead><tbody>';
+    html += '<table class="pb-tabelle ausst-neu-tabelle" style="margin-top:4px;"><thead><tr><th style="width:10%;">Ersetzt</th><th style="width:10%;">Neue Nr.</th><th style="width:19%;">Typ</th><th style="width:16%;">Standort</th><th style="width:14%;">Serien-Nr.</th><th style="width:10%;">Baujahr</th><th style="width:21%;">Bemerkung / Grund</th></tr></thead><tbody>';
     var leerZeilen = geraete.length <= 8 ? 2 : (geraete.length <= 15 ? 3 : 5);
     for(var nz = 0; nz < leerZeilen; nz++){
       html += '<tr style="height:23px; background:#fff; page-break-inside:avoid; break-inside:avoid;">';
@@ -12197,7 +12232,8 @@ function alKartenAnsicht(box){
     for(var hi = 0; hi < ths.length; hi++) kopf.push(String(ths[hi].textContent || '').trim().toLowerCase());
     for(var zi = 0; zi < zeilen.length; zi++){
       var tds = zeilen[zi].children;
-      if(tds[0]) tds[0].style.cssText += '; background:' + farbe + '; color:#fff;';
+      var nrZelle = zeilen[zi].querySelector('td.pb-pos') || tds[0];
+      if(nrZelle) nrZelle.style.cssText += '; background:' + farbe + '; color:#fff;';
       for(var ci = 2; ci < tds.length; ci++){
         var lab = kopf[ci] || '';
         var txt = String(tds[ci].textContent || '').trim();
@@ -16189,7 +16225,7 @@ function buildFlaschenUebersichtHtml(eintraege, katFilter){
         return (a.nr || 0) - (b.nr || 0);
       });
       html += '<h2 style="font-size:15px; margin:14px 0 6px;">' + escapeHtml(kat) + ' (' + liste.length + ')</h2>';
-      html += '<table class="pb-tabelle" style="width:100%; table-layout:fixed; font-size:12px;"><colgroup><col style="width:48px"><col style="width:26%"><col style="width:24%"><col style="width:17%"><col style="width:26%"></colgroup>';
+      html += '<table class="pb-tabelle" style="width:100%; table-layout:fixed; font-size:12px;"><colgroup><col style="width:62px"><col style="width:26%"><col style="width:24%"><col style="width:17%"><col style="width:26%"></colgroup>';
       html += '<thead><tr><th>QR</th><th>Flasche</th><th>Wo ist sie?</th><th>Zustand</th><th>Verlauf</th></tr></thead><tbody>';
       liste.forEach(function(z){
         var g = z.g;
@@ -16198,7 +16234,7 @@ function buildFlaschenUebersichtHtml(eintraege, katFilter){
         var verlauf = flaschenVerlaufText(z).map(function(t){ return escapeHtml(t); }).join('<br>') || '-';
         var tint = z.key === 'leer' ? ' background:#fdecea;' : '';
         var fsD = z.key === 'angeschlossen' ? pzFuellstand(g) : null;
-        html += '<tr style="page-break-inside:avoid; break-inside:avoid;' + tint + '"><td style="padding:3px;">' + geraetQrListeHtml(g, 40) + '</td><td style="word-wrap:break-word;"><b style="font-size:13px;">Nr. ' + z.nr + '</b><br>' + escapeHtml(g.typ || '-') + (sn ? '<br>' + sn : '') + '</td>';
+        html += '<tr style="page-break-inside:avoid; break-inside:avoid;' + tint + '"><td style="padding:3px;">' + geraetQrListeHtml(g, 54) + '</td><td style="word-wrap:break-word;"><b style="font-size:13px;">Nr. ' + z.nr + '</b><br>' + escapeHtml(g.typ || '-') + (sn ? '<br>' + sn : '') + '</td>';
         html += '<td style="word-wrap:break-word;">' + wo + '</td>';
         html += '<td style="font-weight:700; color:' + z.farbe + ';">' + z.zustand + (fsD && fsD.proz !== null ? '<br><span style="font-weight:500; font-size:10.5px; color:#555;">' + (fsD.rest !== undefined && fsD.rest <= 0 ? 'müsste leer sein' : 'ca. ' + fsD.proz + ' % voll') + '</span>' : '') + '</td>';
         html += '<td style="font-size:11px; line-height:1.45;">' + verlauf + '</td></tr>';
