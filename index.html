@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-18 12:35';
-var APP_VERSION_TEXT = '18.12. 12:35';
+var APP_VERSION = '2026-12-18 18:30';
+var APP_VERSION_TEXT = '18.12. 18:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -796,6 +796,7 @@ function dbPut(store, obj, cb){
     clearTimeout(timer); clearTimeout(timerHinweis);
     if(store === 'geraete') syncOeffentlichesGeraet(obj);
     if(store === 'kunden') syncOeffentlichFuerKunde(obj);
+    try{ mysqlAbgleichBald(); }catch(eM){}
     weiter();
   }).catch(function(err){
     bestaetigt = true;
@@ -804,6 +805,195 @@ function dbPut(store, obj, cb){
     zeigeSpeicherFehler(err);
   });
 }
+
+// ---------- Server-Datenbank (MySQL) – Abgleich: App -> eigener Server ----------
+// Schritt 1: Firebase bleibt die Hauptdatenbank. Alle Daten werden zusaetzlich in die
+// MySQL-Datenbank am eigenen Server kopiert (nur geaenderte Datensaetze, auch Loeschungen).
+var MYSQL_KONF_KEY = 'bsvMysqlSync';
+var MYSQL_HASH_KEY = 'bsvMysqlHash';
+var mysqlLaeuft = false;
+var mysqlBaldTimer = null;
+function mysqlKonf(){
+  try{ return JSON.parse(localStorage.getItem(MYSQL_KONF_KEY) || '{}') || {}; }catch(e){ return {}; }
+}
+function mysqlKonfSpeichern(k){ try{ localStorage.setItem(MYSQL_KONF_KEY, JSON.stringify(k)); }catch(e){} }
+function mysqlAktiv(){ var k = mysqlKonf(); return !!(k.aktiv && k.url && k.key); }
+function mysqlHashes(){ try{ return JSON.parse(localStorage.getItem(MYSQL_HASH_KEY) || '{}') || {}; }catch(e){ return {}; } }
+function mysqlHashesSpeichern(h){ try{ localStorage.setItem(MYSQL_HASH_KEY, JSON.stringify(h)); }catch(e){ console.warn('MySQL-Hash Speicher voll', e); } }
+function mysqlHash(str){
+  var h = 0x811c9dc5;
+  for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0; }
+  return h.toString(36) + '.' + str.length.toString(36);
+}
+function mysqlJson(obj){
+  return JSON.stringify(obj, function(schl, wert){ return schl === '_ts' ? undefined : wert; });
+}
+function mysqlApi(aktion, body, cb){
+  var k = mysqlKonf();
+  var url = String(k.url || '').replace(/\/+$/, '');
+  if(!/\.php$/i.test(url)) url += '/api.php';
+  var fertig = false;
+  var timer = setTimeout(function(){ if(fertig) return; fertig = true; cb('Zeitueberschreitung (Server antwortet nicht)'); }, 45000);
+  fetch(url + '?aktion=' + encodeURIComponent(aktion), {
+    method: body ? 'POST' : 'GET',
+    headers: body ? { 'Content-Type': 'application/json', 'X-Api-Key': k.key || '' } : { 'X-Api-Key': k.key || '' },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store'
+  }).then(function(r){
+    return r.text().then(function(t){
+      var d = null; try{ d = JSON.parse(t); }catch(e){}
+      if(fertig) return; fertig = true; clearTimeout(timer);
+      if(!r.ok || !d || !d.ok) cb((d && d.fehler) ? d.fehler : ('HTTP ' + r.status)); else cb(null, d);
+    });
+  }).catch(function(err){
+    if(fertig) return; fertig = true; clearTimeout(timer);
+    cb('Keine Verbindung zum Server (' + (err && err.message ? err.message : 'Netzwerk') + ')');
+  });
+}
+function mysqlStatusSetzen(teil){
+  var k = mysqlKonf();
+  for(var s in teil) if(teil.hasOwnProperty(s)) k[s] = teil[s];
+  mysqlKonfSpeichern(k);
+  var el = document.getElementById('mysqlStatusText');
+  if(el) el.innerHTML = mysqlStatusHtml();
+}
+function mysqlStatusHtml(){
+  var k = mysqlKonf();
+  if(!k.url || !k.key) return 'Noch nicht eingerichtet.';
+  var t = '';
+  t += k.aktiv ? '<b style="color:#2e7d32;">Abgleich ist eingeschaltet</b>' : '<b style="color:#888;">Abgleich ist ausgeschaltet</b>';
+  if(k.letzterAbgleich) t += '<br>Letzter Abgleich: ' + new Date(k.letzterAbgleich).toLocaleString('de-AT') + (k.letzteAnzahl !== undefined ? ' (' + k.letzteAnzahl + ' Datensätze übertragen)' : '');
+  if(k.letzterFehler) t += '<br><span style="color:#c62828;">Fehler: ' + escapeHtml(k.letzterFehler) + '</span>';
+  return t;
+}
+// Alle geaenderten Datensaetze an den Server schicken. opt.alles = alles neu schicken
+function mysqlAbgleich(opt, cb){
+  opt = opt || {};
+  if(!mysqlAktiv() && !opt.erzwingen){ if(cb) cb('nicht aktiv'); return; }
+  if(mysqlLaeuft){ if(cb) cb('laeuft bereits'); return; }
+  if(navigator.onLine === false){ if(cb) cb('offline'); return; }
+  mysqlLaeuft = true;
+  var hashes = opt.alles ? {} : mysqlHashes();
+  var aufgaben = []; // {bereich, art:'speichern'|'loeschen', daten:[], hashNeu:{}}
+  var gesamt = 0, uebersprungen = 0;
+  SYNC_STORES.forEach(function(bereich){
+    var liste = state[bereich] || [];
+    var alt = hashes[bereich] || {};
+    var neu = {};
+    var stapel = [], stapelGr = 0, stapelHash = {};
+    for(var i = 0; i < liste.length; i++){
+      var o = liste[i];
+      if(!o || !o.id) continue;
+      var js = mysqlJson(o);
+      if(js.length > 8000000){ uebersprungen++; continue; }
+      var hs = mysqlHash(js);
+      neu[o.id] = hs;
+      if(alt[o.id] === hs) continue;
+      if(stapel.length && (stapelGr + js.length > 1500000 || stapel.length >= 300)){
+        aufgaben.push({ bereich: bereich, art: 'speichern', daten: stapel, hashNeu: stapelHash });
+        stapel = []; stapelGr = 0; stapelHash = {};
+      }
+      stapel.push(JSON.parse(js)); stapelGr += js.length; stapelHash[o.id] = hs;
+    }
+    if(stapel.length) aufgaben.push({ bereich: bereich, art: 'speichern', daten: stapel, hashNeu: stapelHash });
+    var weg = [];
+    for(var id in alt) if(alt.hasOwnProperty(id) && !neu.hasOwnProperty(id)) weg.push(id);
+    // Loeschen nur, wenn die Liste ueberhaupt geladen ist (Schutz vor leerem Zustand beim Start)
+    if(weg.length && liste.length > 0){
+      for(var w = 0; w < weg.length; w += 500) aufgaben.push({ bereich: bereich, art: 'loeschen', ids: weg.slice(w, w + 500) });
+    }
+  });
+  var nr = 0;
+  function weiter(){
+    if(nr >= aufgaben.length){
+      mysqlLaeuft = false;
+      mysqlHashesSpeichern(hashes);
+      mysqlStatusSetzen({ letzterAbgleich: Date.now(), letzteAnzahl: gesamt, letzterFehler: uebersprungen ? (uebersprungen + ' sehr große Datensätze übersprungen') : '' });
+      if(cb) cb(null, gesamt);
+      return;
+    }
+    var a = aufgaben[nr];
+    if(opt.fortschritt) opt.fortschritt(nr + 1, aufgaben.length, a.bereich);
+    var body = a.art === 'speichern' ? { bereich: a.bereich, daten: a.daten } : { bereich: a.bereich, ids: a.ids };
+    mysqlApi(a.art, body, function(err){
+      if(err){
+        mysqlLaeuft = false;
+        mysqlHashesSpeichern(hashes); // bisher Geschafftes merken
+        mysqlStatusSetzen({ letzterFehler: err });
+        if(cb) cb(err);
+        return;
+      }
+      if(!hashes[a.bereich]) hashes[a.bereich] = {};
+      if(a.art === 'speichern'){ for(var id in a.hashNeu) if(a.hashNeu.hasOwnProperty(id)) hashes[a.bereich][id] = a.hashNeu[id]; gesamt += a.daten.length; }
+      else { a.ids.forEach(function(id){ delete hashes[a.bereich][id]; }); gesamt += a.ids.length; }
+      nr++;
+      weiter();
+    });
+  }
+  weiter();
+}
+// Nach jeder Aenderung: kurz warten, dann abgleichen
+function mysqlAbgleichBald(){
+  if(!mysqlAktiv()) return;
+  clearTimeout(mysqlBaldTimer);
+  mysqlBaldTimer = setTimeout(function(){ mysqlAbgleich({}); }, 8000);
+}
+setInterval(function(){ if(mysqlAktiv()) mysqlAbgleich({}); }, 10 * 60 * 1000);
+setTimeout(function(){ if(mysqlAktiv()) mysqlAbgleich({}); }, 20000);
+
+function modalMysqlSync(){
+  var k = mysqlKonf();
+  var h = '<div class="modal-head"><h3>&#128451; Server-Datenbank (MySQL)</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:12px;">Alle Daten der App werden zusätzlich in die MySQL-Datenbank auf eurem Server kopiert. Die App arbeitet wie bisher weiter. Es genügt, das auf <b>einem</b> Gerät einzurichten, z.B. am Büro-Handy.</div>';
+  h += '<label>Server-Adresse</label><input id="mysqlUrl" placeholder="https://admin.loeschtechnik.at/db/api.php" value="' + escapeHtml(k.url || '') + '" autocapitalize="off" autocorrect="off">';
+  h += '<label style="margin-top:10px;">API-Schlüssel (aus config.php)</label><input id="mysqlKey" type="password" value="' + escapeHtml(k.key || '') + '" autocapitalize="off" autocorrect="off">';
+  h += '<label style="display:flex; align-items:center; gap:10px; margin-top:12px; font-size:15px;"><input type="checkbox" id="mysqlAktiv" style="width:22px; height:22px;"' + (k.aktiv ? ' checked' : '') + '> Automatisch abgleichen (nach jeder Änderung + alle 10 Min.)</label>';
+  h += '<div id="mysqlStatusText" class="meta" style="margin:12px 0; padding:10px; background:#f6f1ea; border-radius:10px;">' + mysqlStatusHtml() + '</div>';
+  h += '<button class="btn block" id="mysqlSpeichern">Speichern &amp; Verbindung testen</button>';
+  h += '<button class="btn block secondary" id="mysqlJetzt" style="margin-top:10px;">Jetzt abgleichen</button>';
+  h += '<button class="btn block secondary" id="mysqlAlles" style="margin-top:10px;">Alles neu übertragen</button>';
+  h += '<div id="mysqlFortschritt" class="meta" style="margin-top:10px;"></div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  function eingabenUebernehmen(){
+    var kn = mysqlKonf();
+    kn.url = document.getElementById('mysqlUrl').value.trim();
+    kn.key = document.getElementById('mysqlKey').value.trim();
+    kn.aktiv = document.getElementById('mysqlAktiv').checked;
+    mysqlKonfSpeichern(kn);
+  }
+  function starten(alles){
+    eingabenUebernehmen();
+    var fp = document.getElementById('mysqlFortschritt');
+    fp.textContent = 'Wird übertragen …';
+    mysqlAbgleich({ alles: alles, erzwingen: true, fortschritt: function(i, n, b){ if(fp) fp.textContent = 'Paket ' + i + ' von ' + n + ' (' + b + ') …'; } }, function(err, n){
+      if(!fp) return;
+      if(err === 'laeuft bereits'){ fp.textContent = 'Ein Abgleich läuft gerade schon – bitte kurz warten.'; return; }
+      fp.innerHTML = err ? '<span style="color:#c62828;">' + escapeHtml(String(err)) + '</span>' : ('&#10003; Fertig – ' + n + ' Datensätze übertragen.');
+    });
+  }
+  document.getElementById('mysqlSpeichern').onclick = function(){
+    eingabenUebernehmen();
+    var fp = document.getElementById('mysqlFortschritt');
+    fp.textContent = 'Verbindung wird geprüft …';
+    mysqlApi('status', null, function(err, d){
+      if(err){ fp.innerHTML = '<span style="color:#c62828;">' + escapeHtml(String(err)) + '</span>'; mysqlStatusSetzen({ letzterFehler: String(err) }); return; }
+      var a = d.anzahl || {};
+      fp.innerHTML = '&#10003; Verbindung OK. Am Server: ' + (a.kunden || 0) + ' Kunden, ' + (a.geraete || 0) + ' Geräte, ' + (a.pruefungen || 0) + ' Prüfungen.';
+      mysqlStatusSetzen({ letzterFehler: '' });
+    });
+  };
+  document.getElementById('mysqlJetzt').onclick = function(){ starten(false); };
+  document.getElementById('mysqlAlles').onclick = function(){
+    customConfirm('Alle Datensätze nochmal komplett an den Server schicken? Das kann ein paar Minuten dauern.', function(){ starten(true); });
+  };
+}
+document.addEventListener('click', function(ev){
+  var t = ev.target && ev.target.closest ? ev.target.closest('#mysqlBtn') : null;
+  if(!t) return;
+  ev.preventDefault();
+  modalMysqlSync();
+});
 
 function zeigeSpeicherFehler(err){
   var msg = 'Speichern fehlgeschlagen: ' + (err && err.message ? err.message : (err && err.name ? err.name : 'Unbekannter Fehler')) + '. Bitte Internetverbindung prüfen (Änderungen ohne Verbindung werden zwischengespeichert und automatisch nachgesendet, sobald wieder Internet da ist).';
@@ -827,6 +1017,7 @@ function dbDelete(store, id, cb){
   loeschVermerkSchreiben(store, id);
   db.collection(store).doc(id).delete().then(function(){
     clearTimeout(timerD); clearTimeout(timerD2);
+    try{ mysqlAbgleichBald(); }catch(eM){}
     weiterD();
   }).catch(function(err){
     clearTimeout(timerD); clearTimeout(timerD2);
@@ -13142,6 +13333,7 @@ function renderBerichte(){
   html += '<button class="btn block secondary" id="exportBtn">Daten sichern (Backup-Datei erstellen)</button>';
   html += '<button class="btn block secondary" id="importBtn" style="margin-top:10px;">Backup-Datei wiederherstellen</button>';
   html += '<input type="file" id="importFile" accept="application/json" style="display:none;">';
+  html += '<button class="btn block secondary" id="mysqlBtn" style="margin-top:10px;">&#128451; Server-Datenbank (MySQL)</button>';
   html += '</div>';
 
   return html;
