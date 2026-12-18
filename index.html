@@ -54,8 +54,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-18 08:00';
-var APP_VERSION_TEXT = '18.12. 08:00';
+var APP_VERSION = '2026-12-18 08:15';
+var APP_VERSION_TEXT = '18.12. 08:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3102,7 +3102,7 @@ function dashKontrolleModal(tage, titel){
   document.querySelectorAll('.dkTbNeu').forEach(function(b){ b.onclick = function(){ modalTagesberichtNeu(b.getAttribute('data-kid'), { datum: b.getAttribute('data-datum'), techniker: '', von: '' }); }; });
 }
 function renderDashboard(){
-  setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} try{ sbDoppelPruefungReparieren(); }catch(eSD){} try{ terminDoppelteBereinigen(); }catch(eTD){} }, 800);
+  setTimeout(function(){ try{ reparaturNachziehenRueckgaengig(); }catch(eRG){} try{ sbDoppelPruefungReparieren(); }catch(eSD){} try{ sigLeerPruefenAlle(); }catch(eSL){} try{ terminDoppelteBereinigen(); }catch(eTD){} }, 800);
   var offen = state.pruefungen.filter(function(p){ if(p.erledigt || !kundeIstAktiv(p.kundeId) || !pruefungFuerMich(p) || pruefungSchonKontrolliert(p)) return false; var gA = geraetFuerPruefung(p); if(p.geraetId && !gA) return false; return !(gA && gA.ausgeschieden); });
   var jetztFuerMonatslaenge = new Date();
   var naechsterMonatDatum = new Date(jetztFuerMonatslaenge.getFullYear(), jetztFuerMonatslaenge.getMonth() + 1, 1);
@@ -15344,7 +15344,40 @@ function sigBild(canvas){
   var d = '';
   try{ d = canvas.toDataURL('image/png'); }catch(e){ return null; }
   if(!d || d === 'data:,' || (canvas._leerBild && d === canvas._leerBild)) return null;
+  // wirklich etwas gezeichnet? (leeres Feld darf nicht als Unterschrift gelten)
+  try{
+    var cx = canvas.getContext('2d'), px = cx.getImageData(0, 0, canvas.width, canvas.height).data, strich = false;
+    for(var i = 3; i < px.length; i += 16){ if(px[i] > 30 && (px[i - 3] < 200 || px[i - 2] < 200 || px[i - 1] < 200)){ strich = true; break; } }
+    if(!strich) return null;
+  }catch(eP){}
   return d;
+}
+// Gespeicherte Unterschrift-Bilder pruefen: leere (weisse/durchsichtige) Bilder zaehlen nicht als Unterschrift
+window.__sigLeer = window.__sigLeer || {};
+function sigSchluessel(src){ return String(src).length + ':' + String(src).slice(-80); }
+function sigVorhanden(src){ return !!src && window.__sigLeer[sigSchluessel(src)] !== true; }
+function sigLeerPruefenAlle(){
+  var quellen = [];
+  (state.sammelberichte || []).forEach(function(x){ if(x.unterschriftKunde) quellen.push(x.unterschriftKunde); if(x.unterschriftTechniker) quellen.push(x.unterschriftTechniker); });
+  (state.pruefungen || []).forEach(function(x){ if(x.unterschriftKunde) quellen.push(x.unterschriftKunde); });
+  (state.tagesberichte || []).forEach(function(x){ if(x.unterschriftKunde) quellen.push(x.unterschriftKunde); });
+  window.__sigGeprueft = window.__sigGeprueft || {};
+  quellen.forEach(function(src){
+    var key = sigSchluessel(src);
+    if(window.__sigGeprueft[key]) return;
+    window.__sigGeprueft[key] = true;
+    var im = new Image();
+    im.onload = function(){
+      try{
+        var c = document.createElement('canvas'); c.width = Math.min(im.width, 600) || 1; c.height = Math.max(1, Math.round((im.height || 1) * c.width / (im.width || 1)));
+        var cx = c.getContext('2d'); cx.drawImage(im, 0, 0, c.width, c.height);
+        var px = cx.getImageData(0, 0, c.width, c.height).data, strich = false;
+        for(var i = 3; i < px.length; i += 8){ if(px[i] > 30 && (px[i - 3] < 200 || px[i - 2] < 200 || px[i - 1] < 200)){ strich = true; break; } }
+        if(!strich) window.__sigLeer[key] = true;
+      }catch(e){}
+    };
+    im.src = src;
+  });
 }
 var SIG_KUNDE_FEHLT_TEXT = 'Kunde war für eine Unterschrift nicht verfügbar!';
 function sigKundeFehltHtml(hoehe){
@@ -15549,7 +15582,7 @@ function buildBerichtHtml(p, k){
   html += '<div class="sig-label">Unterschrift Techniker</div>';
   html += '</div>';
   html += '<div class="pb-sig-col">';
-  if(sigKunde) html += '<img src="' + sigKunde + '">';
+  if(sigVorhanden(sigKunde)) html += '<img src="' + sigKunde + '">';
   else html += sigKundeFehltHtml(60);
   html += '<div class="sig-label">Unterschrift Kunde' + (k ? ' (' + escapeHtml(kundeAnzeigeName(k)) + ')' : '') + '</div>';
   html += '</div>';
@@ -22702,7 +22735,7 @@ function buildRwaBerichtHtml(sb, k){
   h += '<div style="margin-top:6px; font-weight:700; color:' + (schwerGesamt ? '#c62828' : (mangelGesamt ? '#8a6d00' : '#1e7b34')) + ';">' + (schwerGesamt ? 'Es wurden schwere Mängel festgestellt &ndash; die Anlage ist nicht voll funktionsfähig.' : (mangelGesamt ? 'Es wurden Mängel festgestellt (siehe gelb markierte Punkte).' : 'Die Anlage ist zum Zeitpunkt der Prüfung in einem ordnungsgemäßen und funktionsfähigen Zustand.')) + '</div>';
   h += '<div style="display:flex; justify-content:flex-end; gap:50px; margin-top:20px;">';
   h += '<div style="width:250px; text-align:center;"><div style="height:62px; display:flex; align-items:flex-end; justify-content:center;">' + (sb.unterschriftTechniker ? '<img src="' + sb.unterschriftTechniker + '" style="max-height:60px;">' : '') + '</div><div style="border-top:1.5px solid #000; padding-top:3px;">Unterschrift Techniker' + (sb.erstelltVon ? '<br>(' + escapeHtml(sb.erstelltVon) + ')' : '') + '</div></div>';
-  h += '<div style="width:250px; text-align:center;"><div style="height:62px; display:flex; align-items:flex-end; justify-content:center;">' + (sb.unterschriftKunde ? '<img src="' + sb.unterschriftKunde + '" style="max-height:60px;">' : sigKundeFehltHtml(60)) + '</div><div style="border-top:1.5px solid #000; padding-top:3px;">Unterschrift Kunde</div></div>';
+  h += '<div style="width:250px; text-align:center;"><div style="height:62px; display:flex; align-items:flex-end; justify-content:center;">' + (sigVorhanden(sb.unterschriftKunde) ? '<img src="' + sb.unterschriftKunde + '" style="max-height:60px;">' : sigKundeFehltHtml(60)) + '</div><div style="border-top:1.5px solid #000; padding-top:3px;">Unterschrift Kunde</div></div>';
   h += '</div></div>';
   h += '<div style="margin-top:14px; border-top:1px solid #999; padding-top:4px; font-size:9px; display:flex; justify-content:space-between;"><span>Wolfgang Janiba Brandschutztechnik GmbH</span><span><b>Prüfbericht Nr.: ' + escapeHtml(nr) + (k && k.kundennummer ? ' / Kd.Nr.: ' + escapeHtml(k.kundennummer) : '') + ((sb.rwaProjektNr || (k && k.rwaProjektNr)) ? ' / Projekt Nr.: ' + escapeHtml(sb.rwaProjektNr || k.rwaProjektNr) : '') + '</b></span><span>Druckdatum: ' + fmtDate(new Date().toISOString()) + ' &middot; Leistungsdatum: ' + fmtDate(sb.datum) + '</span></div>';
   h += mangelFotoAnhangHtml(sb);
@@ -22887,7 +22920,7 @@ function buildSammelberichtHtml(sb, k){
   html += '<div class="sig-label">Unterschrift Techniker</div>';
   html += '</div>';
   html += '<div class="pb-sig-col">';
-  if(sb.unterschriftKunde) html += '<img src="' + sb.unterschriftKunde + '">';
+  if(sigVorhanden(sb.unterschriftKunde)) html += '<img src="' + sb.unterschriftKunde + '">';
   else html += sigKundeFehltHtml(60);
   html += '<div class="sig-label">Unterschrift Kunde' + (k ? ' (' + escapeHtml(kundeAnzeigeName(k)) + ')' : '') + '</div>';
   html += '</div>';
@@ -23825,7 +23858,7 @@ function tbUnterschriftTabelle(bildTechniker, bildKunde, kundeName, feldHoehe, l
   html += '<tr><td style="border:1px solid #333; background:#eee; padding:4px 6px; font-weight:700; width:50%;">Techniker &ndash; Name / Unterschrift</td><td style="border:1px solid #333; background:#eee; padding:4px 6px; font-weight:700; width:50%;">Auftraggeber / Kunde' + (kundeName ? ' (' + escapeHtml(kundeName) + ')' : '') + ' &ndash; Unterschrift</td></tr>';
   html += '<tr>';
   html += '<td style="border:1px solid #333; padding:5px; height:' + fh + 'px; text-align:center; vertical-align:middle;">' + (bildTechniker ? '<img src="' + bildTechniker + '" style="max-height:' + (fh - 5) + 'px;">' : '') + '</td>';
-  html += '<td style="border:1px solid #333; padding:5px; height:' + fh + 'px; text-align:center; vertical-align:middle;">' + (bildKunde ? '<img src="' + bildKunde + '" style="max-height:' + (fh - 5) + 'px;">' : (leereVorlage ? '' : sigKundeFehltHtml(fh - 10))) + '</td>';
+  html += '<td style="border:1px solid #333; padding:5px; height:' + fh + 'px; text-align:center; vertical-align:middle;">' + (sigVorhanden(bildKunde) ? '<img src="' + bildKunde + '" style="max-height:' + (fh - 5) + 'px;">' : (leereVorlage ? '' : sigKundeFehltHtml(fh - 10))) + '</td>';
   html += '</tr>';
   html += '</table></div>';
   return html;
@@ -24651,6 +24684,7 @@ function modalGesamtberichtTag(ids){
 function modalSammelberichtAnsicht(sbId){
   var sb = state.sammelberichte.filter(function(x){ return x.id === sbId; })[0];
   if(!sb) return;
+  if(sb.unterschriftKunde && !(window.__sigGeprueft && window.__sigGeprueft[sigSchluessel(sb.unterschriftKunde)])){ sigLeerPruefenAlle(); setTimeout(function(){ modalSammelberichtAnsicht(sbId); }, 300); return; }
   var k = kundeById(sb.kundeId);
   var html = '';
   html += '<div class="modal-head no-print"><h3>Sammelbericht</h3><button class="close" id="mClose">&times;</button></div>';
