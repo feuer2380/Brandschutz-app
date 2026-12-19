@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 00:00';
-var APP_VERSION_TEXT = '20.12. 00:00';
+var APP_VERSION = '2026-12-20 00:20';
+var APP_VERSION_TEXT = '20.12. 00:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10952,6 +10952,31 @@ function pzKegInfo(g, liste, heute){
   }
   return info;
 }
+// Keg mit Sichtfenster: Fluessigkeit sichtbar, Nr. und Liter auf dem Fass (wie Design-Vorlage)
+function pzKegFensterHtml(g, p, art, liter){
+  var gr = liter && liter <= 12 ? 10 : (liter && liter <= 17 ? 15 : (liter && liter <= 21 ? 19 : 23));
+  var b = PZ_KEG_BILDER[gr];
+  var skala = gr === 10 ? 0.84 : (gr === 15 ? 0.9 : (gr === 19 ? 0.96 : 1));
+  var breite = Math.round(96 * skala), hoehe = Math.round(breite * 1.08);
+  var fl = { betrieb: ['#0b8a30', '#4fe06a'], voll: ['#0d56c2', '#4fa3ff'], bald: ['#c99100', '#ffd84a'], leer: ['#b3241b', '#ff5a4a'] }[art];
+  var pp = p === null || p === undefined ? null : Math.max(0, Math.min(100, p));
+  var hoeheFl = pp === null ? 0 : (art === 'leer' ? 4 : Math.max(pp, 3));
+  var h = '<div style="position:relative; width:' + breite + 'px; height:' + hoehe + 'px; margin:0 auto;">';
+  h += '<img src="' + b.src + '" alt="" style="position:absolute; inset:0; width:100%; height:100%; filter:drop-shadow(0 3px 3px rgba(0,0,0,.35));">';
+  // Beschriftung auf dem Fass
+  h += '<div style="position:absolute; left:0; right:0; top:27%; text-align:center; line-height:.95; color:#16110d; text-shadow:0 0 3px rgba(255,255,255,.95), 0 1px 0 rgba(255,255,255,.9);"><div style="font-size:' + (gr === 10 ? 13 : 15) + 'px; font-weight:900;">Nr. ' + escapeHtml(String(g.nr || '?')) + '</div><div style="font-size:' + (gr === 10 ? 9.5 : 10.5) + 'px; font-weight:800; margin-top:1px;">' + (liter ? liter + ' L' : '') + '</div></div>';
+  // Sichtfenster
+  h += '<div style="position:absolute; left:17%; right:17%; top:52%; bottom:9%; border-radius:9px; overflow:hidden; background:linear-gradient(90deg,#c7ccd1,#eef1f4 45%,#c7ccd1); box-shadow:inset 0 2px 5px rgba(0,0,0,.45); border:1.5px solid rgba(255,255,255,.75);">';
+  if(hoeheFl){
+    h += '<div style="position:absolute; left:0; right:0; bottom:0; height:' + hoeheFl + '%; background:linear-gradient(90deg,' + fl[0] + ',' + fl[1] + ' 50%,' + fl[0] + ');">';
+    h += '<div style="position:absolute; left:0; right:0; top:-3px; height:6px; border-radius:50%; background:' + fl[1] + '; opacity:.9;"></div>';
+    if(art !== 'leer' && pp >= 20) h += '<div style="position:absolute; inset:0; background:radial-gradient(circle at 25% 70%,rgba(255,255,255,.55) 0 1.5px,transparent 2px),radial-gradient(circle at 60% 40%,rgba(255,255,255,.5) 0 1.2px,transparent 1.8px),radial-gradient(circle at 75% 80%,rgba(255,255,255,.45) 0 1.5px,transparent 2px),radial-gradient(circle at 40% 25%,rgba(255,255,255,.4) 0 1px,transparent 1.6px);"></div>';
+    h += '</div>';
+  }
+  if(pp === null) h += '<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:18px; font-weight:900; color:#6b5f55;">?</div>';
+  h += '</div></div>';
+  return h;
+}
 function pzKegZahlenHtml(liste, desinfAnz, kat, nurDesinf){
   var heute = heuteLokalKurz();
   var z = { gesamt: liste.length, betrieb: 0, voll: 0, bald: 0, leer: 0 };
@@ -10980,31 +11005,34 @@ function pzKegKachelnHtml(liste, sichtbar){
     if(ia.sp === 'betrieb' && ia.proz !== null && ib.proz !== null && ia.proz !== ib.proz) return ia.proz - ib.proz;
     return geraeteSortierVergleich(a, b);
   });
-  var h = '<div style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin-top:10px;">';
+  var h = '<div style="display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; margin-top:10px;">';
   l.forEach(function(g){
     var i = infos[g.id];
     var bier = pzInhalt(g) === 'Bier';
-    var farbe, hell, icon, pill;
-    if(i.sp === 'leer'){ farbe = '#d93025'; hell = '#fdeeee'; icon = '&#10005;'; pill = '&#10005; Leer'; }
-    else if(i.sp === 'voll'){ farbe = '#1d6fe0'; hell = '#eef4fd'; icon = '&#10003;'; pill = '&#10003; Voll &ndash; bereit'; }
-    else if(i.baldLeer){ farbe = '#ef8a00'; hell = '#fff5e8'; icon = '!'; pill = '&#9888;&#65039; Bald leer'; }
-    else { farbe = '#2e9a46'; hell = '#eef8f0'; icon = '&#10003;'; pill = '&#128268; In Betrieb'; }
+    var farbe, hell, icon, pill, art;
+    if(i.sp === 'leer'){ farbe = '#d93025'; hell = '#fdeceb'; icon = '&#10005;'; pill = '&#10005; Leer'; art = 'leer'; }
+    else if(i.sp === 'voll'){ farbe = '#1d6fe0'; hell = '#e9f1fd'; icon = '&#10003;'; pill = '&#10003; Voll &ndash; bereit'; art = 'voll'; }
+    else if(i.baldLeer){ farbe = '#f08c00'; hell = '#fff3e0'; icon = '!'; pill = '&#9888;&#65039; Bald leer'; art = 'bald'; }
+    else { farbe = '#22a042'; hell = '#eaf7ec'; icon = '&#10003;'; pill = '&#128268; In Betrieb'; art = 'betrieb'; }
+    if(bier && art !== 'leer') art = art === 'voll' ? 'voll' : 'bald';
     var p = i.proz;
     var pTxt = p === null || p === undefined ? '?' : p + '%';
-    var lTxt = p === null || p === undefined ? '' : (Math.round(i.liter * p / 10) / 10).toFixed(1).replace('.', ',') + ' L';
-    h += '<div data-pzdetail="' + g.id + '" class="pzStop" style="position:relative; cursor:pointer; border:2px solid ' + farbe + '; border-radius:12px; background:linear-gradient(180deg,#fff 0%,' + hell + ' 100%); padding:5px 4px 5px; box-shadow:0 1px 4px rgba(0,0,0,.12);">';
-    h += '<span style="position:absolute; top:3px; right:3px; width:17px; height:17px; border-radius:50%; background:' + farbe + '; color:#fff; font-size:10px; font-weight:900; display:flex; align-items:center; justify-content:center;">' + icon + '</span>';
-    h += '<div style="line-height:1.05; padding-left:2px;"><b style="font-size:13.5px; color:#111;">Nr. ' + escapeHtml(String(g.nr || '?')) + '</b><div style="font-size:10px; font-weight:700; color:#6b5f55;">' + (i.liter ? i.liter + ' L ' : '') + '<span style="color:' + (bier ? '#b8860b' : '#1d5fc0') + ';">' + (bier ? 'Bier' : 'Soda') + '</span></div></div>';
-    h += '<div style="display:flex; align-items:center; gap:2px; margin-top:2px;">';
-    h += '<div style="flex:0 0 54%;">' + pzKegBildHtml(g, p, i.sp, bier, 52) + '</div>';
-    h += '<div style="flex:1; min-width:0; text-align:center; line-height:1.05;"><div style="font-size:16px; font-weight:900; color:' + farbe + ';">' + pTxt + '</div>';
-    if(i.liter) h += '<div style="font-size:9.5px; font-weight:800; color:#2b211b;">' + (lTxt || '&ndash;') + '</div><div style="font-size:8.5px; color:#6b5f55;">von ' + i.liter + ' L</div>';
+    var lTxt = p === null || p === undefined ? '&ndash;' : (Math.round(i.liter * p / 10) / 10).toFixed(1).replace('.', ',') + ' L';
+    h += '<div data-pzdetail="' + g.id + '" class="pzStop" style="position:relative; cursor:pointer; border:2.5px solid ' + farbe + '; border-radius:14px; background:linear-gradient(180deg,#ffffff 0%,' + hell + ' 100%); padding:7px 6px 7px; box-shadow:0 0 0 1px ' + farbe + '22, 0 2px 8px ' + farbe + '40;">';
+    h += '<span style="position:absolute; top:5px; right:5px; width:22px; height:22px; border-radius:50%; background:' + farbe + '; color:#fff; font-size:12px; font-weight:900; display:flex; align-items:center; justify-content:center; box-shadow:0 1px 2px rgba(0,0,0,.3);">' + icon + '</span>';
+    h += '<div style="display:flex; align-items:center; gap:2px;">';
+    h += '<div style="flex:0 0 58%;">' + pzKegFensterHtml(g, p, art, i.liter) + '</div>';
+    h += '<div style="flex:1; min-width:0; text-align:center; line-height:1.05; padding-top:10px;">';
+    h += '<div style="font-size:22px; font-weight:900; color:' + farbe + '; letter-spacing:-.5px;">' + pTxt + '</div>';
+    h += '<div style="font-size:12.5px; font-weight:900; color:#1c1612; margin-top:2px;">' + lTxt + '</div>';
+    if(i.liter) h += '<div style="font-size:10.5px; color:#5a4f46;">von ' + i.liter + ' L</div>';
+    h += '<div style="margin-top:4px; display:inline-block; background:' + (bier ? '#b8860b' : '#1d4fa8') + '; color:#fff; border-radius:5px; font-size:9px; font-weight:800; padding:1px 4px;">' + (bier ? 'Bier' : 'Soda') + '</div>';
     h += '</div></div>';
-    h += '<div style="margin-top:4px; background:' + farbe + '; color:#fff; border-radius:7px; font-size:9.5px; font-weight:800; text-align:center; padding:2px 2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + pill + '</div>';
-    if(!i.di.keine && i.di.faellig) h += '<div style="margin-top:3px; background:#ef6c00; color:#fff; border-radius:7px; font-size:9px; font-weight:800; text-align:center; padding:1px 2px; white-space:nowrap;">&#129532; Desinf. fällig</div>';
-    h += '<div style="margin-top:3px; text-align:center; font-size:9.5px; font-weight:700; line-height:1.15; color:' + (i.warn ? '#c23f12' : '#3a2e24') + ';">' + escapeHtml(i.unten) + '</div>';
-    if(i.ersatzFehlt) h += '<div style="text-align:center; font-size:9px; font-weight:800; color:#c23f12; line-height:1.1;">kein volles Fass bereit!</div>';
-    if(i.ort) h += '<div style="text-align:center; font-size:9px; color:#6b5f55; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">&#128205; ' + escapeHtml(i.ort) + '</div>';
+    h += '<div style="margin:6px auto 0; width:88%; background:' + farbe + '; color:#fff; border-radius:9px; font-size:12px; font-weight:800; text-align:center; padding:4px 2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 1px 2px rgba(0,0,0,.25);">' + pill + '</div>';
+    if(!i.di.keine && i.di.faellig) h += '<div style="margin:4px auto 0; width:88%; background:#ef6c00; color:#fff; border-radius:9px; font-size:10.5px; font-weight:800; text-align:center; padding:2px; white-space:nowrap;">&#128167; Desinfektion fällig</div>';
+    h += '<div style="margin-top:4px; text-align:center; font-size:11px; font-weight:700; line-height:1.2; color:' + (i.warn ? '#c23f12' : '#3a2e24') + ';">' + escapeHtml(i.unten) + '</div>';
+    if(i.ersatzFehlt) h += '<div style="text-align:center; font-size:10px; font-weight:800; color:#c23f12; line-height:1.1;">kein volles Fass bereit!</div>';
+    if(i.ort) h += '<div style="text-align:center; font-size:10px; color:#6b5f55; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">&#128205; ' + escapeHtml(i.ort) + '</div>';
     h += '</div>';
   });
   h += '</div>';
