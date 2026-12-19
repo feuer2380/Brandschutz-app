@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-19 22:50';
-var APP_VERSION_TEXT = '19.12. 22:50';
+var APP_VERSION = '2026-12-19 23:30';
+var APP_VERSION_TEXT = '19.12. 23:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -2450,6 +2450,7 @@ function kopfAuffrischen(){
   }catch(e){}
 }
 function render(){
+  if(state.pzTauschScan && state.tab !== 'scan') state.pzTauschScan = false;
   stateDoppelteEntfernen();
   kopfAuffrischen();
   try{ if(state.rolle && state.geraete && state.geraete.length) schnellRundeLaden(); schnellRundeSichern(); }catch(eSR){}
@@ -7496,6 +7497,15 @@ function schnellBestaetigen(g, vonHand){
 
 // Begehung / RWA: beim Scan Ankommen/Gehen anbieten, danach normal weiter
 function verarbeiteScan(text){
+  if(state.pzTauschScan){
+    var tT = String(text || '').trim(), pmT = tT.match(/kunde\.html\?id=([^&\s]+)/i);
+    if(pmT) tT = decodeURIComponent(pmT[1]);
+    if(tT.indexOf('BSV-GERAET:') === 0) tT = tT.substring('BSV-GERAET:'.length);
+    var gT = (state.geraete || []).filter(function(x){ return !x.ausgeschieden && !x.geloescht && istFuellKategorie((x.kategorie || '').trim()) && (x.id === tT || (x.externeId && x.externeId === tT)); })[0];
+    if(gT){ stopScanner(); scanPiep(true); pzTauschNeuesFass(gT); return; }
+    scanPiep(false); toast('Das ist kein Fass – bitte den QR-Aufkleber am neuen Fass scannen');
+    return;
+  }
   try{
     var id0 = String(text || '').trim();
     var pm = id0.match(/kunde\.html\?id=([^&\s]+)/i);
@@ -10952,11 +10962,24 @@ function pzUebersichtHtml(kat, liste){
     { sp: 'voll', titel: '&#128167; Voll &ndash; bereit zum Anschließen', farbe: PZ_FARBE.voll },
     { sp: 'leer', titel: '&#9675; Leer &ndash; abfüllen', farbe: PZ_FARBE.leer }
   ];
-  bereiche.forEach(function(b){
+  // Platz sparen: Angeschlossen und Voll nebeneinander, wenn beide wenige sind
+  var nB = sichtbar.filter(function(g){ return pzSpur(g) === 'betrieb'; }).length, nV = sichtbar.filter(function(g){ return pzSpur(g) === 'voll'; }).length;
+  var nebeneinander = nB > 0 && nV > 0 && nB <= 2 && nV <= 2;
+  if(nebeneinander){
+    bereiche[0].titel = '&#10003; Angeschlossen'; bereiche[1].titel = '&#128167; Voll &ndash; bereit';
+    bereiche[0].spalten = 2; bereiche[1].spalten = 2;
+  }
+  bereiche.forEach(function(b, bi){
     var l = sichtbar.filter(function(g){ return pzSpur(g) === b.sp; });
+    if(b.sp === 'leer'){
+      // am laengsten leer zuerst (dringend abfuellen)
+      l = l.slice().sort(function(a, c){ var la = a.leerSeit ? pzTag(a.leerSeit) : '9999', lc = c.leerSeit ? pzTag(c.leerSeit) : '9999'; return la < lc ? -1 : (la > lc ? 1 : geraeteSortierVergleich(a, c)); });
+    }
     if(!l.length) return;
-    h += '<div style="margin-top:12px; font-weight:800; font-size:14px; color:' + b.farbe + '; border-bottom:2px solid ' + b.farbe + '; padding-bottom:2px;">' + b.titel + ' (' + l.length + ')</div>';
-    h += '<div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px 4px; margin-top:6px;">';
+    if(nebeneinander && bi === 0) h += '<div style="display:flex; gap:8px;">';
+    if(nebeneinander && bi <= 1) h += '<div style="flex:1; min-width:0;">';
+    h += '<div style="margin-top:12px; font-weight:800; font-size:14px; color:' + b.farbe + '; border-bottom:2px solid ' + b.farbe + '; padding-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + b.titel + ' (' + l.length + ')</div>';
+    h += '<div style="display:grid; grid-template-columns:repeat(' + (b.spalten || 4) + ', minmax(0, 1fr)); gap:12px 4px; margin-top:12px;">';
     l.forEach(function(g){
       var sp = b.sp, di = pzDesinfInfo(g);
       var fs = pzFuellstand(g);
@@ -10968,7 +10991,7 @@ function pzUebersichtHtml(kat, liste){
       var ort = sp === 'betrieb' && g.standort && !istLagerStandort(g.standort) ? g.standort : '';
       var bier = !istCo2 && pzInhalt(g) === 'Bier';
       h += '<div data-pzdetail="' + g.id + '" class="pzStop" style="position:relative; cursor:pointer; text-align:center; padding:4px 2px 6px; border-radius:12px; background:' + (warn ? '#fff1ec' : '#fff') + '; border:1.5px solid ' + (warn ? '#e0463c' : '#eee2d3') + ';">';
-      if(!di.keine && di.faellig) h += '<span style="position:absolute; top:2px; right:3px; font-size:11px;" title="Desinfektion fällig">&#129532;</span>';
+      if(!di.keine && di.faellig) h += '<span style="position:absolute; top:-6px; left:50%; transform:translateX(-50%); z-index:2; background:#ef6c00; color:#fff; font-size:8.5px; font-weight:800; border-radius:6px; padding:0 4px; white-space:nowrap; line-height:1.4;" title="Desinfektion fällig">Desinf. fällig</span>';
       var inhTxt = istCo2 ? 'CO2' : (bier ? 'Bier' : 'Sodawasser');
       var inhFarbe = istCo2 ? '#6b5f55' : (bier ? '#b8860b' : '#1d6fc0');
       if(!istCo2) h += pzKegBildHtml(g, proz, sp, bier);
@@ -10984,6 +11007,8 @@ function pzUebersichtHtml(kat, liste){
       h += '</div>';
     });
     h += '</div>';
+    if(nebeneinander && bi <= 1) h += '</div>';
+    if(nebeneinander && bi === 1) h += '</div>';
   });
   if(!sichtbar.length) h += '<div class="meta" style="margin-top:8px;">Keine.</div>';
   h += '<div class="meta" style="font-size:11px; margin-top:6px;">Kachel antippen &rarr; Befüllen, Anschließen, Leer, Desinfektion, Bearbeiten.' + (desinfAnz ? ' &#129532;! = Desinfektion fällig.' : '') + '</div>';
@@ -27481,6 +27506,58 @@ document.addEventListener('click', function(ev){
   state.kundeNurFaelligFuer = b.getAttribute('data-kdfaellig') === '1' ? state.activeKundeId : null;
   render();
 });
+// ---------- Fass-Tausch: leeres Fass weg, neues volles Fass am selben Ort anschliessen ----------
+function pzTauschFragen(gAlt, ort){
+  var inh = pzInhalt(gAlt) === 'Bier' ? 'Bier' : 'Soda';
+  var volle = (state.geraete || []).filter(function(x){ return !x.ausgeschieden && !x.geloescht && x.id !== gAlt.id && String(x.kategorie || '').trim() === String(gAlt.kategorie || '').trim() && pzSpur(x) === 'voll'; });
+  volle.sort(function(a, b){ var ia = (pzInhalt(a) === 'Bier' ? 'Bier' : 'Soda') === inh ? 0 : 1, ib = (pzInhalt(b) === 'Bier' ? 'Bier' : 'Soda') === inh ? 0 : 1; return ia - ib || geraeteSortierVergleich(a, b); });
+  var h = '<div class="modal-head"><h3>Neues Fass anschließen?</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div style="margin-bottom:12px; font-size:15px;">Nr. ' + escapeHtml(geraeteNummerWert(gAlt)) + ' ist leer. Kommt bei <b>' + escapeHtml(ort) + '</b> ein volles Fass dran?</div>';
+  h += '<button class="btn block" id="ptScan" style="background:#1d6fe0; border-color:#1d6fe0; color:#fff; font-size:17px; font-weight:800; padding:16px;">&#128247; Neues Fass scannen</button>';
+  if(volle.length){
+    h += '<div class="meta" style="margin:14px 0 6px;">oder aus den vollen Fässern wählen:</div>';
+    volle.forEach(function(x){ h += '<button class="btn block secondary ptWahl" data-gid="' + x.id + '" style="margin-bottom:6px; text-align:left;"><b>Nr. ' + escapeHtml(geraeteNummerWert(x)) + '</b> &middot; ' + escapeHtml(x.typ || '') + (x.abfuelldatum ? ' <span class="meta">(befüllt ' + fmtDate(x.abfuelldatum) + ')</span>' : '') + '</button>'; });
+  } else {
+    h += '<div class="meta" style="margin-top:10px; color:#c23f12; font-weight:700;">Laut App ist gerade kein Fass als voll eingetragen. Beim Scannen wird das Fass trotzdem angeschlossen.</div>';
+  }
+  h += '<button class="btn block secondary" id="ptNein" style="margin-top:10px;">Nein, kein neues Fass</button>';
+  openModal(h);
+  var zu = function(){ state.pzTausch = null; state.pzTauschScan = false; closeModal(); };
+  document.getElementById('mClose').onclick = zu;
+  document.getElementById('ptNein').onclick = zu;
+  document.getElementById('ptScan').onclick = function(){
+    closeModal();
+    state.pzTausch = { altId: gAlt.id, ort: ort };
+    state.pzTauschScan = true;
+    state.tab = 'scan';
+    render();
+    toast('Jetzt den QR-Code am NEUEN Fass scannen');
+    setTimeout(function(){ try{ if(!scannerLaeuft) startScanner(); }catch(e){} }, 400);
+  };
+  document.querySelectorAll('.ptWahl').forEach(function(b){
+    b.onclick = function(){ closeModal(); state.pzTausch = { altId: gAlt.id, ort: ort }; var gN = geraetById(b.getAttribute('data-gid')); if(gN) pzTauschNeuesFass(gN); };
+  });
+}
+function pzTauschNeuesFass(gNeu){
+  state.pzTauschScan = false;
+  if(!state.pzTausch){ state.activeGeraetId = gNeu.id; state.tab = 'geraetCheck'; render(); return; }
+  var sp = pzSpur(gNeu);
+  var weiter = function(){
+    state.pzTausch.neuId = gNeu.id;
+    state.activeGeraetId = gNeu.id;
+    state.checkRueckkehrZuKunde = null;
+    state.tab = 'geraetCheck';
+    render();
+    setTimeout(function(){
+      var st = document.getElementById('checkStandort'); if(st && state.pzTausch) st.value = state.pzTausch.ort;
+      toast('Nr. ' + geraeteNummerWert(gNeu) + ': unterschreiben lassen und „Angeschlossen“ drücken');
+      var sig = document.getElementById('checkSigKunde'); if(sig && sig.scrollIntoView) sig.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 300);
+  };
+  if(sp === 'betrieb'){ customConfirm('Nr. ' + geraeteNummerWert(gNeu) + ' ist laut App schon angeschlossen' + (gNeu.standort ? ' (' + gNeu.standort + ')' : '') + '. Trotzdem hier anschließen?', weiter, function(){ state.pzTausch = null; }); return; }
+  if(sp === 'leer'){ customConfirm('Nr. ' + geraeteNummerWert(gNeu) + ' ist laut App LEER. Wurde es befüllt? Dann trotzdem anschließen.', weiter, function(){ state.pzTausch = null; }); return; }
+  weiter();
+}
 // Fass-/Flaschen-Knoepfe extra binden: funktionieren auch, wenn anderswo in bindDynamic ein Fehler auftritt
 function bindPzKnoepfe(){
   var bSN = document.getElementById('btnSigNachtragen');
@@ -27511,9 +27588,10 @@ function bindPzKnoepfe(){
     if(btnPzLeer.getAttribute('data-akt') === '1'){ toast('Ist schon als leer eingetragen'); return; }
     customConfirm('Nr. ' + geraeteNummerWert(gL) + ' ist LEER und kommt zurück ins Lager?', function(){
       var stL = document.getElementById('checkStandort'); if(stL) gL.standort = stL.value.trim();
+      var ortAlt = gL.standort && !istLagerStandort(gL.standort) ? gL.standort : '';
       zischBemerkungUebernehmen(gL);
       pzStatusSetzen(gL, 'leer'); gL.standort = 'Lager';
-      dbPut('geraete', gL, function(){ loadAll(function(){ render(); toast('Leer – zurück ins Lager'); }); });
+      dbPut('geraete', gL, function(){ loadAll(function(){ render(); toast('Leer – zurück ins Lager'); if(ortAlt) setTimeout(function(){ pzTauschFragen(gL, ortAlt); }, 350); }); });
     });
   };
   var btnAngeschlossen = document.getElementById('btnAngeschlossen');
@@ -27522,6 +27600,13 @@ function bindPzKnoepfe(){
     if(btnAngeschlossen.getAttribute('data-akt') === '1'){ toast('Ist schon als angeschlossen eingetragen'); return; }
     var ohneSig = !sigBild(document.getElementById('checkSigKunde')) && !sigBild(document.getElementById('checkSigTechniker'));
     var los = function(){
+      if(state.pzTausch && state.pzTausch.neuId === gA.id && state.pzTausch.ort){
+        var ortT = state.pzTausch.ort; state.pzTausch = null;
+        var stT = document.getElementById('checkStandort'); if(stT) stT.value = ortT;
+        gA.standort = ortT;
+        checkAbschliessen(gA.id, 'in_ordnung');
+        return;
+      }
       pzStandortDialog(gA, function(ort){
         var stA = document.getElementById('checkStandort');
         if(stA) stA.value = ort;
