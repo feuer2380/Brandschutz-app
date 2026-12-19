@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-19 22:05';
-var APP_VERSION_TEXT = '19.12. 22:05';
+var APP_VERSION = '2026-12-19 22:50';
+var APP_VERSION_TEXT = '19.12. 22:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10899,6 +10899,31 @@ function pzFassSvg(proz, sp, istCo2, bier){
   h += '</svg>';
   return h;
 }
+// Datum, an dem ein angeschlossenes Fass voraussichtlich leer ist, z.B. "Mo 28.12."
+function pzLeerDatumText(restTage){
+  var d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + Math.max(0, Math.round(restTage)));
+  if(restTage <= 0) return 'heute';
+  if(Math.round(restTage) === 1) return 'morgen';
+  return ['So','Mo','Di','Mi','Do','Fr','Sa'][d.getDay()] + ' ' + ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '.';
+}
+// Steht ein volles Fass mit gleichem Inhalt (Soda/Bier) bereit?
+function pzVollesBereit(liste, g){
+  var inh = pzInhalt(g) === 'Bier' ? 'Bier' : 'Soda';
+  return liste.some(function(x){ return x.id !== g.id && pzSpur(x) === 'voll' && (pzInhalt(x) === 'Bier' ? 'Bier' : 'Soda') === inh; });
+}
+// Liter-Summe: voll bereit / leer zum Befuellen / beim Kunden (geschaetzt)
+function pzLiterSummeHtml(liste){
+  var voll = 0, leer = 0, kunde = 0, kundeUnsicher = false;
+  liste.forEach(function(g){
+    var l = pzGroesseWert(g) || 0, sp = pzSpur(g);
+    if(sp === 'voll') voll += l;
+    else if(sp === 'leer') leer += l;
+    else { var f = pzFuellstand(g); if(f.proz !== null && f.proz !== undefined) kunde += l * f.proz / 100; else { kunde += l; kundeUnsicher = true; } }
+  });
+  var f = function(n){ return String(Math.round(n)).replace('.', ','); };
+  var box = function(farbe, zahl, txt){ return '<div style="flex:1; min-width:0; border-radius:10px; padding:6px 4px; text-align:center; background:' + farbe + '14; border:1.5px solid ' + farbe + ';"><div style="font-size:17px; font-weight:900; color:' + farbe + '; line-height:1.1;">' + zahl + ' L</div><div style="font-size:10.5px; font-weight:700; color:#3a2e24;">' + txt + '</div></div>'; };
+  return '<div style="display:flex; gap:6px; margin:6px 0 4px;">' + box(PZ_FARBE.voll, f(voll), 'voll bereit') + box(PZ_FARBE.betrieb, (kundeUnsicher ? 'bis ' : 'ca. ') + f(kunde), 'beim Kunden') + box(PZ_FARBE.leer, f(leer), 'zum Befüllen') + '</div>';
+}
 function pzUebersichtHtml(kat, liste){
   var nurDesinf = !!(state.pzNurDesinf && state.pzNurDesinf[kat]);
   var heute = heuteLokalKurz();
@@ -10919,6 +10944,7 @@ function pzUebersichtHtml(kat, liste){
   // Legende = Zaehler
   var leg = function(f, n, t){ return '<span style="display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:700;"><span style="width:14px; height:14px; border-radius:4px; background:' + f + '; display:inline-block;"></span>' + n + ' ' + t + '</span>'; };
   h += '<div style="display:flex; flex-wrap:wrap; gap:12px; margin:8px 0 4px 0;">' + leg(PZ_FARBE.betrieb, alle.betrieb, 'angeschlossen') + leg(PZ_FARBE.voll, alle.voll, 'voll') + leg(PZ_FARBE.leer, alle.leer, 'leer') + '</div>';
+  if(!istCo2) h += pzLiterSummeHtml(liste);
   if(desinfAnz) h += '<button type="button" class="pzStop" data-pzdesinffilter="' + escapeHtml(kat) + '" style="margin-top:4px; padding:4px 10px; border-radius:20px; font-size:12px; font-weight:700; cursor:pointer; ' + (nurDesinf ? 'background:#fff; color:' + PZ_D.orange + '; border:2px solid ' + PZ_D.orange + ';' : 'background:' + PZ_D.orange + '; color:#fff; border:2px solid ' + PZ_D.orange + ';') + '">' + (nurDesinf ? '&#10005; alle zeigen' : '&#129532; ' + desinfAnz + '&times; Desinfektion fällig &ndash; nur diese zeigen') + '</button>';
   // Drei Bereiche mit gezeichneten Faessern/Flaschen, Fuellstand sichtbar
   var bereiche = [
@@ -10935,10 +10961,10 @@ function pzUebersichtHtml(kat, liste){
       var sp = b.sp, di = pzDesinfInfo(g);
       var fs = pzFuellstand(g);
       var proz = sp === 'leer' ? 0 : (sp === 'voll' ? 100 : fs.proz);
-      var unten = '', warn = false;
+      var unten = '', warn = false, ersatzFehlt = false;
       if(sp === 'leer'){ var tl = g.leerSeit ? pzTageZwischen(g.leerSeit, heute) : null; unten = tl !== null && tl >= 0 ? 'seit ' + tl + ' T.' : 'leer'; warn = tl !== null && tl > 30; }
       else if(sp === 'voll'){ var t = g.abfuelldatum ? pzTageZwischen(g.abfuelldatum, heute) : null; unten = t !== null && t >= 0 ? t + ' T. im Fass' : 'voll'; }
-      else { if(fs.rest !== undefined && fs.rest <= 0){ unten = 'leer?'; warn = true; } else if(proz !== null) unten = 'ca. ' + proz + ' %'; else { var ta = fs.seit !== undefined ? fs.seit : (g.letzterAnschluss ? pzTageZwischen(g.letzterAnschluss, heute) : null); unten = ta !== null ? ta + ' T. dran' : 'in Betrieb'; } }
+      else { if(fs.rest !== undefined && fs.rest <= 0){ unten = 'leer?'; warn = true; } else if(proz !== null && fs.rest !== undefined){ unten = 'leer ca. ' + pzLeerDatumText(fs.rest); if(fs.rest <= 7 && !pzVollesBereit(liste, g)){ warn = true; ersatzFehlt = true; } } else if(proz !== null) unten = 'ca. ' + proz + ' %'; else { var ta = fs.seit !== undefined ? fs.seit : (g.letzterAnschluss ? pzTageZwischen(g.letzterAnschluss, heute) : null); unten = ta !== null ? ta + ' T. dran' : 'in Betrieb'; } }
       var ort = sp === 'betrieb' && g.standort && !istLagerStandort(g.standort) ? g.standort : '';
       var bier = !istCo2 && pzInhalt(g) === 'Bier';
       h += '<div data-pzdetail="' + g.id + '" class="pzStop" style="position:relative; cursor:pointer; text-align:center; padding:4px 2px 6px; border-radius:12px; background:' + (warn ? '#fff1ec' : '#fff') + '; border:1.5px solid ' + (warn ? '#e0463c' : '#eee2d3') + ';">';
@@ -10952,7 +10978,8 @@ function pzUebersichtHtml(kat, liste){
       h += '<div style="font-size:11.5px; color:#6b5f55; font-weight:700;">' + escapeHtml(pzGroesseText(g) || '') + '</div>';
       h += '<div style="display:inline-block; margin:1px 0 2px; padding:0 6px; border-radius:8px; background:' + inhFarbe + '; color:#fff; font-size:10.5px; font-weight:800; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis;">' + (bier ? '&#127866; ' : '') + inhTxt + '</div>';
       }
-      h += '<div style="font-size:11.5px; font-weight:800; color:' + (warn ? '#c23f12' : b.farbe) + '; white-space:nowrap;">' + (warn && sp === 'betrieb' ? '&#9888;&#65039; ' : '') + unten + '</div>';
+      h += '<div style="font-size:11.5px; font-weight:800; line-height:1.15; color:' + (warn ? '#c23f12' : b.farbe) + '; white-space:nowrap;">' + (warn && sp === 'betrieb' ? '&#9888;&#65039; ' : '') + unten.replace(/^leer ca\. /, 'leer ca.<br>') + '</div>';
+      if(ersatzFehlt) h += '<div style="font-size:9.5px; font-weight:800; color:#c23f12; line-height:1.15;">kein volles Fass bereit!</div>';
       if(ort) h += '<div style="font-size:10px; color:#6b5f55; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(ort) + '</div>';
       h += '</div>';
     });
