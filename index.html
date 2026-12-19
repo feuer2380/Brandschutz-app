@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-19 21:50';
-var APP_VERSION_TEXT = '19.12. 21:50';
+var APP_VERSION = '2026-12-19 22:05';
+var APP_VERSION_TEXT = '19.12. 22:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -11061,6 +11061,39 @@ function pzBefuelltKlick(gid){
     nurAbfuelldatumAktualisieren(gid, heute);
   };
 }
+// Letzter Durchlauf eines Fasses als Zeitleiste: Befuellt -> Angeschlossen -> Leer -> jetzt
+function pzDurchlaufHtml(g, sp){
+  var heute = heuteLokalKurz();
+  var bef = g.abfuelldatum ? pzTag(g.abfuelldatum) : '';
+  var ans = (g.letzterAnschluss || g.letztePruefung) ? pzTag(g.letzterAnschluss || g.letztePruefung) : '';
+  var lee = g.leer && g.leerSeit ? pzTag(g.leerSeit) : '';
+  // Anschluss gehoert nur zum Durchlauf, wenn er nach der Befuellung war
+  if(ans && bef && ans < bef) ans = '';
+  if(lee && ans && lee < ans) lee = '';
+  var ort = '';
+  try{ var al = pzAnschluesse(g); var la = al[al.length - 1]; if(la && ans && la.tag === ans) ort = la.ort || ''; }catch(e){}
+  if(!ort && sp === 'betrieb' && g.standort && !istLagerStandort(g.standort)) ort = g.standort;
+  var tg = function(a, b){ var t = pzTageZwischen(a, b); return t !== null && t >= 0 ? t : null; };
+  var schritte = [];
+  schritte.push({ ic: '&#128167;', farbe: PZ_FARBE.voll, titel: 'Befüllt', datum: bef, info: '' });
+  if(sp !== 'voll' || ans) schritte.push({ ic: '&#10003;', farbe: PZ_FARBE.betrieb, titel: 'Angeschlossen', datum: ans, info: (ort ? 'bei ' + escapeHtml(ort) : '') + (bef && ans && tg(bef, ans) !== null ? (ort ? ' &middot; ' : '') + tg(bef, ans) + ' Tage nach dem Befüllen' : '') });
+  if(sp === 'leer') schritte.push({ ic: '&#9675;', farbe: PZ_FARBE.leer, titel: 'Leer geworden', datum: lee, info: ans && lee && tg(ans, lee) !== null ? tg(ans, lee) + ' Tage angeschlossen' : '' });
+  var jetzt = sp === 'leer' ? (lee && tg(lee, heute) !== null ? 'Seit ' + tg(lee, heute) + ' Tagen leer im Lager &ndash; als Nächstes befüllen' : 'Leer im Lager &ndash; als Nächstes befüllen')
+            : (sp === 'voll' ? (bef && tg(bef, heute) !== null ? 'Seit ' + tg(bef, heute) + ' Tagen voll &ndash; als Nächstes anschließen' : 'Voll &ndash; als Nächstes anschließen')
+            : (ans && tg(ans, heute) !== null ? 'Seit ' + tg(ans, heute) + ' Tagen angeschlossen' : 'Angeschlossen'));
+  var h = '<div style="margin:12px 0 8px; font-size:12px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.05em;">Letzter Durchlauf</div>';
+  h += '<div style="position:relative; padding-left:4px;">';
+  schritte.forEach(function(st){
+    h += '<div style="display:flex; gap:10px; align-items:flex-start; padding-bottom:10px; position:relative;">';
+    h += '<div style="flex:0 0 26px; height:26px; border-radius:50%; background:' + st.farbe + '; color:#fff; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:900;">' + st.ic + '</div>';
+    h += '<div style="flex:1; min-width:0;"><div style="display:flex; justify-content:space-between; gap:8px; font-size:15px;"><span>' + st.titel + '</span><b>' + (st.datum ? fmtDate(st.datum) : '&ndash;') + '</b></div>';
+    if(st.info) h += '<div class="meta" style="font-size:12.5px;">' + st.info + '</div>';
+    h += '</div></div>';
+  });
+  h += '<div style="margin:2px 0 6px; padding:8px 10px; border-radius:10px; border:2px solid ' + PZ_FARBE[sp] + '; font-weight:800; font-size:14px; color:' + PZ_FARBE[sp] + ';">&#10148; Jetzt: ' + jetzt + '</div>';
+  h += '</div>';
+  return h;
+}
 function modalPzMehr(gid){
   var g = geraetById(gid);
   if(!g) return;
@@ -11071,13 +11104,8 @@ function modalPzMehr(gid){
   h += '<div style="margin-bottom:10px; padding:8px 10px; border-radius:10px; background:' + PZ_FARBE[sp] + '; color:#fff; font-weight:800;">Jetzt: ' + spTitel + (g.standort && !istLagerStandort(g.standort) ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
   var naechster = sp === 'leer' ? ['pmSchritt', '&#128167; Befüllt eintragen', PZ_FARBE.voll] : (sp === 'voll' ? ['pmSchritt', '&#10003; Angeschlossen eintragen &hellip;', PZ_FARBE.betrieb] : ['pmSchritt', 'Leer eintragen', PZ_FARBE.leer]);
   h += '<button class="btn block" id="' + naechster[0] + '" style="background:' + naechster[2] + '; border-color:' + naechster[2] + '; color:#fff; font-size:16px; font-weight:800; padding:14px;">' + naechster[1] + '</button>';
-  h += '<table style="width:100%; font-size:14px; border-collapse:collapse; margin-bottom:12px;">';
-  var z = function(l, v){ return '<tr><td style="padding:4px 0; color:var(--muted);">' + l + '</td><td style="padding:4px 0; text-align:right;"><b>' + (v || '&ndash;') + '</b></td></tr>'; };
-  h += z('Befüllt', g.abfuelldatum ? fmtDate(g.abfuelldatum) : '');
-  h += z('Angeschlossen', (g.letzterAnschluss || g.letztePruefung) ? fmtDate(g.letzterAnschluss || g.letztePruefung) : '');
-  if(g.leer) h += z('Leer seit', g.leerSeit ? fmtDate(g.leerSeit) : '');
-  if(!di.keine) h += z('Desinfiziert', g.desinfiziertAm ? fmtDate(g.desinfiziertAm) : 'noch nie');
-  h += '</table>';
+  h += pzDurchlaufHtml(g, sp);
+  if(!di.keine) h += '<div style="display:flex; justify-content:space-between; font-size:14px; margin:2px 0 12px; padding:8px 10px; background:#f6f1ea; border-radius:10px;"><span style="color:var(--muted);">&#129532; Zuletzt desinfiziert</span><b>' + (g.desinfiziertAm ? fmtDate(g.desinfiziertAm) : 'noch nie') + '</b></div>';
   var k = function(id, txt, rot){ return '<button class="btn block secondary" id="' + id + '" style="margin-top:8px;' + (rot ? ' color:#c23f12; border-color:#e6b19d;' : '') + '">' + txt + '</button>'; };
   if(!di.keine) h += k('pmDesinf', 'Desinfektion heute eintragen');
   if((g.kategorie || '').trim() !== 'CO2-Flaschen') h += k('pmInhalt', 'Inhalt ändern (jetzt: ' + pzInhalt(g) + ')');
