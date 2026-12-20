@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 20:05';
-var APP_VERSION_TEXT = '20.12. 20:05';
+var APP_VERSION = '2026-12-20 20:20';
+var APP_VERSION_TEXT = '20.12. 20:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10668,6 +10668,8 @@ function renderKundeDetail(kundeId){
     if(gkBasis.length >= 2){
       var gkAnz = { ok: 0, soon: 0, warn: 0, aus: 0 };
       gkBasis.forEach(function(g){ gkAnz[geraetStatusKey(g)]++; });
+      var gkAusListe = state.geraete.filter(function(g){ return g.kundeId === kundeId && g.ausgeschieden && (!state.kundeGeraeteKatFilter || (g.kategorie || 'Feuerlöscher').trim() === state.kundeGeraeteKatFilter); });
+      gkAnz.aus = gkAusListe.length;
       html += '<div class="gk-kacheln">';
       [['ok','#2e7d32','In Ordnung','&#10003;'],['soon','#ef8a17','Bald fällig','&#128197;'],['warn','#d32f2f','Überfällig','&#9888;'],['aus','#5f5f5f','Aus&shy;geschieden','&#128230;'],['','#2b2420','Gesamt','&#129519;']].forEach(function(x){
         var n = x[0] ? gkAnz[x[0]] : gkBasis.length;
@@ -10677,7 +10679,7 @@ function renderKundeDetail(kundeId){
       var lmAnz = { alle: gkBasis.length };
       gkBasis.forEach(function(g){ var k2 = geraetLmGruppe(g); lmAnz[k2] = (lmAnz[k2] || 0) + 1; });
       html += '<div class="gk-chips">';
-      [['','Alle','&#128293;'],['pulver','Pulver','&#9899;'],['schaum','Schaum','&#129767;'],['wasser','Wasser','&#128167;'],['co2','CO₂','&#9711;'],['fett','Fettbrand','&#128293;'],['sonst','Sonstige','&#9638;']].forEach(function(x){
+      [['','Alle','&#128293;'],['pulver','Pulver','&#9899;'],['schaum','Schaum','&#129767;'],['wasser','Wasser','&#128167;'],['co2','CO₂','&#9711;'],['fett','Fettbrand','&#127859;'],['sonder','Sonderlöscher','&#11088;'],['sonst','Andere Geräte','&#9638;']].forEach(function(x){
         var n = x[0] ? (lmAnz[x[0]] || 0) : lmAnz.alle;
         if(x[0] && !n) return;
         html += '<span class="gk-chip' + ((gkF.lm || '') === x[0] ? ' aktiv' : '') + '" data-gklm="' + x[0] + '">' + x[2] + ' ' + x[1] + ' (' + n + ')</span>';
@@ -10691,7 +10693,8 @@ function renderKundeDetail(kundeId){
       html += '<select id="gkStatus"><option value="">Status: Alle</option>' + [['ok','In Ordnung'],['soon','Bald fällig'],['warn','Überfällig'],['aus','Ausgeschieden']].map(function(x){ return '<option value="' + x[0] + '"' + (gkF.status === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>';
       html += '</div>';
     }
-    if(gkF.status) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetStatusKey(g) === gkF.status; });
+    if(gkF.status === 'aus') geraeteGefiltert = state.geraete.filter(function(g){ return g.kundeId === kundeId && g.ausgeschieden && (!state.kundeGeraeteKatFilter || (g.kategorie || 'Feuerlöscher').trim() === state.kundeGeraeteKatFilter); });
+    else if(gkF.status) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetStatusKey(g) === gkF.status; });
     if(gkF.lm) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetLmGruppe(g) === gkF.lm; });
     if(gkF.herst) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetFabrikat(g) === gkF.herst; });
     if(gkF.status || gkF.lm || gkF.herst) html += '<div class="meta" style="margin-bottom:4px;">' + geraeteGefiltert.length + ' Gerät(e) gefiltert &middot; <a href="#" id="gkFilterWeg" style="color:#e8541e; font-weight:800;">Filter löschen</a></div>';
@@ -10745,7 +10748,7 @@ function renderKundeDetail(kundeId){
       }
       var katBadgeZeigen = g.kategorie && g.kategorie !== 'Feuerlöscher' && state.kundeGeraeteKatFilter !== katKey;
       var badgesExtra = '';
-      if(bj && !/^(Innenrevision:|Ausscheiden:)/.test(bj.label)) badgesExtra += '<span class="badge ' + bj.cls + '">' + bj.label + '</span>';
+      if(bj && !g.ausgeschieden && !/^(Innenrevision:|Ausscheiden:)/.test(bj.label)) badgesExtra += '<span class="badge ' + bj.cls + '">' + bj.label + '</span>';
       var ablaufjahrRM = rauchmelderAblaufjahr(g);
       if(ablaufjahrRM){
         var ablaufJetzt = new Date().getFullYear();
@@ -13355,6 +13358,7 @@ function geraetFabrikat(g){
 }
 function geraetLoeschmittel(g){
   var t = String(g.typ || '').toLowerCase();
+  if(/metall|\bd-?brand|sonder|lithium|akku-?brand|avd|\bm\s?\d/.test(t)) return 'sonder';
   if(/fett|f-?brand|\bf\d/.test(t)) return 'fett';
   if(/co2|co₂|kohlen|kohlendioxid|\bk\s?\d/.test(t)) return 'co2';
   if(/schaum|\bs\s?\d|\bsd\s?\d/.test(t)) return 'schaum';
@@ -13450,8 +13454,8 @@ function geraetBildHtml(g, gross){
     return '<div style="' + box + ' flex-direction:column; gap:2px; background:linear-gradient(180deg,' + kd[2] + ',' + kd[3] + ');"><span style="font-size:' + Math.round(bw * 0.44) + 'px; line-height:1;">' + kd[0] + '</span><b style="font-size:11px; color:' + kd[4] + '; letter-spacing:.04em;">' + kd[1] + '</b></div>';
   }
   var lm = geraetLoeschmittel(g);
-  var band = {wasser:'#1d6fd1', schaum:'#e8c21b', pulver:'#ffffff', co2:'#222222', fett:'#d9a400'}[lm] || '#ffffff';
-  var txt = {wasser:'WASSER', schaum:'SCHAUM', pulver:'PULVER', co2:'CO2', fett:'FETT'}[lm] || 'LÖSCHER';
+  var band = {wasser:'#1d6fd1', schaum:'#e8c21b', pulver:'#ffffff', co2:'#222222', fett:'#d9a400', sonder:'#6a3fb5'}[lm] || '#ffffff';
+  var txt = {wasser:'WASSER', schaum:'SCHAUM', pulver:'PULVER', co2:'CO2', fett:'FETT', sonder:'SONDER'}[lm] || 'LÖSCHER';
   var marke = geraetFabrikat(g).toUpperCase().slice(0, 9);
   var co2 = lm === 'co2';
   var svg = '<svg viewBox="0 0 80 110" width="' + Math.round(bw * 80 / 96) + '" height="' + Math.round(bw * 106 / 96) + '" xmlns="http://www.w3.org/2000/svg">'
@@ -13535,11 +13539,11 @@ function modalHerstellerLogo(fab){
     dbDelete('einstellungen', k, function(){ closeModal(); render(); toast('Logo entfernt'); });
   };
 }
-var GK_LM = { pulver:['Pulverlöscher','ABC'], schaum:['Schaumlöscher','AB'], wasser:['Wasserlöscher','A'], co2:['CO₂-Löscher','B'], fett:['Fettbrandlöscher','AF'] };
+var GK_LM = { pulver:['Pulverlöscher','ABC'], schaum:['Schaumlöscher','AB'], wasser:['Wasserlöscher','A'], co2:['CO₂-Löscher','B'], fett:['Fettbrandlöscher','AF'], sonder:['Sonderlöscher',''] };
 function geraetLmGruppe(g){
   var kat = (g.kategorie || 'Feuerlöscher').trim();
   if(kat !== 'Feuerlöscher') return 'sonst';
-  return geraetLoeschmittel(g) || 'sonst';
+  return geraetLoeschmittel(g) || 'sonder';
 }
 function geraetStatusKey(g){
   if(g.ausgeschieden) return 'aus';
@@ -13569,7 +13573,7 @@ function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
   var teile = [];
   if(lm) teile.push(lm[0]);
   if(groesse) teile.push(groesse); else if(mg && !lm) teile.push(mg);
-  if(lm) teile.push(lm[1]);
+  if(lm && lm[1]) teile.push(lm[1]);
   var logoSchmal = herstellerLogoHtml(g);
   if(teile.length || logoSchmal) h += '<div style="font-size:13px; margin-top:2px; color:#444; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' + (logoSchmal ? '<span class="nur-schmal" style="display:inline-flex;">' + logoSchmal + '</span>' : '') + '<span>' + teile.join(' &bull; ') + '</span></div>';
   if(g.standort) h += '<div style="font-size:14px; font-weight:800; margin-top:3px;"><span style="color:#d32f2f;">&#128205;</span> ' + escapeHtml(g.standort) + '</div>';
