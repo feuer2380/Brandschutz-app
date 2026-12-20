@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 23:45';
-var APP_VERSION_TEXT = '20.12. 23:45';
+var APP_VERSION = '2026-12-20 23:59';
+var APP_VERSION_TEXT = '20.12. 23:59';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1765,7 +1765,10 @@ function pzAppDetails(gid){
   else if(i.sp === 'voll') h += zeile('&#128197;', 'Befüllt am', pzAppDatum(g.abfuelldatum));
   else h += zeile('&#128197;', 'Leer seit', pzAppDatum(g.leerSeit));
   if(stand !== null) h += zeile('&#128339;', 'Standzeit', stand + (stand === 1 ? ' Tag' : ' Tage') + (i.unten ? ' &middot; ' + escapeHtml(i.unten) : ''));
-  h += zeile('&#128202;', 'Verbrauch (&Oslash;)', v && v.rate ? v.rate.toFixed(1).replace('.', ',') + ' L / Tag' : (v && v.tage ? 'ca. ' + v.tage + ' Tage pro Fass' : 'noch zu wenig Daten'));
+  if(co2D && !v){
+    var tpk = pzCo2TageProKg(), kgD = pzGroesseWert(g); if(!kgD || kgD >= 9000) kgD = 2;
+    h += zeile('&#128202;', 'Laufzeit (Schätzung)', 'ca. ' + Math.round(kgD * tpk) + ' Tage pro Flasche<br><span style="font-size:12px; color:#6b5f55;">1 kg &asymp; ' + tpk + ' Tage &middot; wird genauer, sobald Flaschen leer gemeldet werden</span>', '<button type="button" class="btn secondary small" id="pzaCo2Std" style="padding:5px 9px;">&#9998; ändern</button>');
+  } else h += zeile('&#128202;', 'Verbrauch (&Oslash;)', v && v.rate ? v.rate.toFixed(co2D ? 2 : 1).replace('.', ',') + (co2D ? ' kg / Tag' : ' L / Tag') : (v && v.tage ? 'ca. ' + v.tage + ' Tage pro ' + (co2D ? 'Flasche' : 'Fass') : 'noch zu wenig Daten'));
   if(!i.di.keine){
     h += zeile('&#128167;', 'Letzte Desinfektion', g.desinfiziertAm ? pzAppDatum(g.desinfiziertAm) : 'noch nie', g.desinfiziertAm && !i.di.faellig ? '<span style="color:#1f9d43; font-size:22px;">&#9989;</span>' : '');
     if(nd) h += zeile('&#128166;', 'Nächste Desinfektion', nd.faellig ? '<b style="color:#c62828;">jetzt fällig</b>' : fmtDate(nd.tag));
@@ -1776,6 +1779,8 @@ function pzAppDetails(gid){
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('pzaDAkt').onclick = function(){ closeModal(); modalPzMehr(g.id); };
   document.getElementById('pzaDVerlauf').onclick = function(){ closeModal(); modalPzStatistik(g.kundeId || null); };
+  var c2b = document.getElementById('pzaCo2Std');
+  if(c2b) c2b.onclick = function(){ closeModal(); modalPzCo2Laufzeit(function(){ pzAppDetails(g.id); }); };
 }
 function pzAppRender(){
   var el = document.getElementById('pzApp');
@@ -11174,9 +11179,38 @@ function pzVerbrauch(g){
   }
   return res;
 }
+function pzCo2TageProKg(){
+  var e = (state.einstellungen || []).filter(function(x){ return x.id === 'pzCo2Laufzeit'; })[0];
+  var t = e && parseFloat(e.tageProKg);
+  return t > 0 ? t : 60;
+}
 function pzLaufzeitTage(g){
   var v = pzVerbrauch(g);
-  return v ? { tage: v.tage, n: v.n, rate: v.rate } : null;
+  if(v) return { tage: v.tage, n: v.n, rate: v.rate };
+  if(String(g.kategorie || '').trim() === 'CO2-Flaschen'){
+    var kg = pzGroesseWert(g);
+    if(!kg || kg >= 9000) kg = 2;
+    return { tage: Math.max(1, Math.round(kg * pzCo2TageProKg())), n: 0, geschaetzt: true };
+  }
+  return null;
+}
+function modalPzCo2Laufzeit(zurueck){
+  var t = pzCo2TageProKg();
+  var h = '<h2>CO2 &ndash; Laufzeit schätzen</h2>';
+  h += '<div class="meta" style="margin-bottom:10px;">Solange noch keine Flasche leer gemeldet wurde, rechnet die App den Füllstand mit diesem Wert. Sobald Flaschen leer gemeldet werden, rechnet sie mit dem echten Verbrauch.</div>';
+  h += '<label>Wie viele Tage hält 1 kg CO2 ungefähr?</label><input type="number" id="pzC2T" inputmode="numeric" min="1" value="' + t + '">';
+  h += '<div class="meta" id="pzC2Info" style="margin-top:6px;"></div>';
+  h += '<button class="btn" id="pzC2Ok" style="width:100%; margin-top:12px;">Speichern</button><button class="btn secondary" style="width:100%; margin-top:8px;" id="pzC2Ab">Abbrechen</button>';
+  openModal(h);
+  var inp = document.getElementById('pzC2T'), info = document.getElementById('pzC2Info');
+  var zeig = function(){ var v = parseFloat(inp.value) || 0; info.innerHTML = v > 0 ? '425 g &asymp; ' + Math.round(v * 0.425) + ' Tage &middot; 2 kg &asymp; ' + Math.round(v * 2) + ' Tage &middot; 6 kg &asymp; ' + Math.round(v * 6) + ' Tage &middot; 10 kg &asymp; ' + Math.round(v * 10) + ' Tage' : ''; };
+  inp.oninput = zeig; zeig();
+  document.getElementById('pzC2Ab').onclick = function(){ closeModal(); if(zurueck) zurueck(); };
+  document.getElementById('pzC2Ok').onclick = function(){
+    var v = parseFloat(inp.value);
+    if(!(v > 0)){ toast('Bitte Tage eingeben'); return; }
+    pzEinstSpeichern({ id: 'pzCo2Laufzeit', tageProKg: v }, function(){ closeModal(); toast('Gespeichert'); render(); if(zurueck) zurueck(); });
+  };
 }
 function pzFuellstand(g){
   var z = pzZustand(g);
@@ -11187,7 +11221,7 @@ function pzFuellstand(g){
   if(!lz || seit === null) return { proz: null, text: 'in Betrieb' + (seit !== null ? ' seit ' + seit + ' T.' : '') };
   var proz = Math.max(5, Math.min(100, Math.round(100 - seit / lz.tage * 100)));
   var rest = lz.tage - seit;
-  return { proz: proz, text: 'ca. ' + proz + ' %', rest: rest, lz: lz.tage, seit: seit, n: lz.n, rate: lz.rate };
+  return { proz: proz, text: 'ca. ' + proz + ' %' + (lz.geschaetzt ? ' (geschätzt)' : ''), rest: rest, lz: lz.tage, seit: seit, n: lz.n, rate: lz.rate, geschaetzt: !!lz.geschaetzt };
 }
 function pzFuellFarbe(proz){ return proz === null ? '#8a8070' : (proz <= 15 ? '#c23f12' : (proz <= 40 ? '#e0a800' : '#1e8449')); }
 // Grosse Anzeige (Fass-Seite)
