@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 00:30';
-var APP_VERSION_TEXT = '21.12. 00:30';
+var APP_VERSION = '2026-12-21 00:40';
+var APP_VERSION_TEXT = '21.12. 00:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1768,7 +1768,7 @@ function pzAppDetails(gid){
   h += '<div style="background:' + farbe + '; color:#fff; border-radius:8px; text-align:center; font-size:22px; font-weight:900; padding:3px 0; margin:3px 0;">' + (p === null || p === undefined ? '?' : p + ' %') + '</div>';
   if(!co2D) h += '<div style="font-size:16px; font-weight:800;">&#128167; ' + (p === null || p === undefined ? '?' : (Math.round(i.liter * p / 10) / 10).toFixed(1).replace('.', ',') + ' L') + ' / ' + (i.liter || '?') + ' L</div></div></div>';
   h += '<div style="margin-top:8px;">';
-  h += zeile('&#128101;', 'Kunde / Ort', escapeHtml(kunde || '&ndash;'));
+  h += zeile('&#128101;', 'Kunde / Ort', kunde ? escapeHtml(kunde) : '<span style="color:#c62828; font-weight:700;">noch nicht eingetragen</span>', i.sp === 'betrieb' ? '<button type="button" class="btn secondary small" id="pzaOrtBtn" style="padding:5px 9px;">&#9998; ' + (kunde ? 'ändern' : 'eintragen') + '</button>' : '');
   if(i.sp === 'betrieb') h += zeile('&#128197;', 'Anschlussdatum', pzAppDatum(anschl));
   else if(i.sp === 'voll') h += zeile('&#128197;', 'Befüllt am', pzAppDatum(g.abfuelldatum));
   else h += zeile('&#128197;', 'Leer seit', pzAppDatum(g.leerSeit));
@@ -1787,6 +1787,14 @@ function pzAppDetails(gid){
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('pzaDAkt').onclick = function(){ closeModal(); modalPzMehr(g.id); };
   document.getElementById('pzaDVerlauf').onclick = function(){ closeModal(); modalPzStatistik(g.kundeId || null); };
+  var ortB = document.getElementById('pzaOrtBtn');
+  if(ortB) ortB.onclick = function(){
+    closeModal();
+    pzStandortDialog(g, function(ort){
+      g.standort = ort;
+      dbPut('geraete', g, function(){ toast('Kunde / Ort gespeichert'); render(); pzAppDetails(g.id); });
+    });
+  };
   var c2b = document.getElementById('pzaCo2Std');
   if(c2b) c2b.onclick = function(){ closeModal(); modalPzCo2Laufzeit(function(){ pzAppDetails(g.id); }); };
 }
