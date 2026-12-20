@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 19:10';
-var APP_VERSION_TEXT = '20.12. 19:10';
+var APP_VERSION = '2026-12-20 19:40';
+var APP_VERSION_TEXT = '20.12. 19:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -232,6 +232,41 @@ try {
     z-index:200; opacity:0; transition:opacity .25s;
   }
   .toast.show{opacity:1;}
+
+  .gk{display:grid; grid-template-columns:104px 1fr; grid-template-areas:"bild info" "daten daten" "aktion aktion"; gap:8px 10px; align-items:start;}
+  .gk-bild{grid-area:bild;} .gk-info{grid-area:info; min-width:0;} .gk-daten{grid-area:daten;} .gk-aktion{grid-area:aktion;}
+  .gk-daten{display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; background:#f7f4f0; border-radius:10px; padding:7px 9px;}
+  .gk-dz{display:flex; gap:6px; align-items:flex-start; min-width:0;}
+  .gk-dz .ic{font-size:15px; line-height:1.2; width:18px; text-align:center; flex-shrink:0;}
+  .gk-dz .l{font-size:10.5px; color:var(--muted); line-height:1.1;}
+  .gk-dz .v{font-size:14px; font-weight:800; line-height:1.2;}
+  .gk-knoepfe{display:flex; gap:6px;}
+  .gk-knoepfe button{flex:1; display:flex; align-items:center; justify-content:center; gap:5px; height:34px; border-radius:9px; border:1px solid #e3dcd2; background:#fff; color:var(--ink); font-weight:800; font-size:13px; cursor:pointer; padding:0 6px;}
+  .gk-status{color:#fff; font-size:12px; font-weight:800; padding:3px 9px; border-radius:999px; white-space:nowrap;}
+  .gk .nur-breit{display:none;}
+  .device-item.gk-karte{border:2px solid var(--gkf); border-radius:14px; padding:9px !important; margin:8px 0; box-shadow:0 0 0 3px var(--gkg); background:#fff;}
+  .gk-kacheln{display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin:10px 0 8px;}
+  .gk-kachel{border-radius:12px; padding:6px 4px; text-align:center; color:#fff; cursor:pointer; border:2px solid transparent; font-weight:800;}
+  .gk-kachel b{display:block; font-size:20px; line-height:1.1;}
+  .gk-kachel span{font-size:10.5px; font-weight:700; hyphens:manual; display:block; line-height:1.15;}
+  .gk-kachel.aktiv{border-color:#fff; box-shadow:0 0 0 2px #000 inset;}
+  .gk-chips{display:flex; gap:6px; overflow-x:auto; padding:2px 0 6px; -webkit-overflow-scrolling:touch;}
+  .gk-chip{flex-shrink:0; padding:6px 10px; border-radius:999px; background:#fff; border:1px solid #ddd3c6; font-size:13px; font-weight:800; color:#333; cursor:pointer;}
+  .gk-chip.aktiv{background:#e8541e; color:#fff; border-color:#e8541e;}
+  .gk-filterzeile{display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;}
+  .gk-filterzeile input{grid-column:1 / -1;}
+  .gk-filterzeile select{padding:8px 6px; font-size:13px !important;}
+  .gk-filterzeile input, .gk-filterzeile select{margin:0; font-size:14px;}
+  .gk-legende{display:flex; gap:12px; flex-wrap:wrap; justify-content:center; font-size:12px; padding:8px; color:#333; background:#fff; border-radius:12px; margin-top:8px;}
+  .gk-legende i{display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:4px; vertical-align:-1px;}
+  @media (min-width:700px){
+    .gk{grid-template-columns:120px minmax(0,1.4fr) minmax(0,1fr) 260px; grid-template-areas:"bild info daten aktion";}
+    .gk-daten{grid-template-columns:1fr; background:transparent; border-left:1px solid #e6dfd6; border-radius:0; padding:0 0 0 10px; gap:3px;}
+    .gk-aktion{border-left:1px solid #e6dfd6; padding-left:10px; display:flex; flex-direction:column; gap:8px;}
+    .gk .nur-breit{display:flex;} .gk .nur-schmal{display:none !important;}
+    .gk-knoepfe button{flex-direction:column; height:46px; gap:1px; font-size:11.5px;}
+    .gk-filterzeile{grid-template-columns:2fr 1fr 1fr;} .gk-filterzeile input{grid-column:auto;}
+  }
   .device-item{
     display:flex; justify-content:space-between; align-items:center; padding:9px 0; border-bottom:1px solid var(--line);
     font-size:14px; cursor:pointer;
@@ -10627,6 +10662,39 @@ function renderKundeDetail(kundeId){
       html += '</div>';
     }
     if(nurFaellig) geraeteGefiltert = geraeteGefiltert.filter(istFaelligG);
+    var gkF = state.gkFilter || {};
+    if(gkF.kunde !== kundeId){ gkF = { kunde: kundeId }; state.gkFilter = gkF; }
+    var gkBasis = geraeteGefiltert.filter(function(g){ return !istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()); });
+    if(gkBasis.length >= 2){
+      var gkAnz = { ok: 0, soon: 0, warn: 0, aus: 0 };
+      gkBasis.forEach(function(g){ gkAnz[geraetStatusKey(g)]++; });
+      html += '<div class="gk-kacheln">';
+      [['ok','#2e7d32','In Ordnung','&#10003;'],['soon','#ef8a17','Bald fällig','&#128197;'],['warn','#d32f2f','Überfällig','&#9888;'],['aus','#5f5f5f','Aus&shy;geschieden','&#128230;'],['','#2b2420','Gesamt','&#129519;']].forEach(function(x){
+        var n = x[0] ? gkAnz[x[0]] : gkBasis.length;
+        html += '<div class="gk-kachel' + ((gkF.status || '') === x[0] ? ' aktiv' : '') + '" data-gkstatus="' + x[0] + '" style="background:' + x[1] + ';"><b>' + n + '</b><span>' + x[2] + '</span></div>';
+      });
+      html += '</div>';
+      var lmAnz = { alle: gkBasis.length };
+      gkBasis.forEach(function(g){ var k2 = geraetLmGruppe(g); lmAnz[k2] = (lmAnz[k2] || 0) + 1; });
+      html += '<div class="gk-chips">';
+      [['','Alle','&#128293;'],['pulver','Pulver','&#9899;'],['schaum','Schaum','&#129767;'],['wasser','Wasser','&#128167;'],['co2','CO₂','&#9711;'],['fett','Fettbrand','&#128293;'],['sonst','Sonstige','&#9638;']].forEach(function(x){
+        var n = x[0] ? (lmAnz[x[0]] || 0) : lmAnz.alle;
+        if(x[0] && !n) return;
+        html += '<span class="gk-chip' + ((gkF.lm || '') === x[0] ? ' aktiv' : '') + '" data-gklm="' + x[0] + '">' + x[2] + ' ' + x[1] + ' (' + n + ')</span>';
+      });
+      html += '</div>';
+      var herst = {};
+      gkBasis.forEach(function(g){ var f = geraetFabrikat(g); if(f) herst[f] = (herst[f] || 0) + 1; });
+      html += '<div class="gk-filterzeile">';
+      html += '<input type="search" id="gkSuche" placeholder="&#128269; Gerät, Seriennummer, Standort …" value="' + escapeHtml(gkF.suche || '') + '">';
+      html += '<select id="gkHerst"><option value="">Hersteller: Alle</option>' + Object.keys(herst).sort().map(function(f){ return '<option value="' + escapeHtml(f) + '"' + (gkF.herst === f ? ' selected' : '') + '>' + escapeHtml(f) + ' (' + herst[f] + ')</option>'; }).join('') + '</select>';
+      html += '<select id="gkStatus"><option value="">Status: Alle</option>' + [['ok','In Ordnung'],['soon','Bald fällig'],['warn','Überfällig'],['aus','Ausgeschieden']].map(function(x){ return '<option value="' + x[0] + '"' + (gkF.status === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>';
+      html += '</div>';
+    }
+    if(gkF.status) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetStatusKey(g) === gkF.status; });
+    if(gkF.lm) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetLmGruppe(g) === gkF.lm; });
+    if(gkF.herst) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetFabrikat(g) === gkF.herst; });
+    if(gkF.status || gkF.lm || gkF.herst) html += '<div class="meta" style="margin-bottom:4px;">' + geraeteGefiltert.length + ' Gerät(e) gefiltert &middot; <a href="#" id="gkFilterWeg" style="color:#e8541e; font-weight:800;">Filter löschen</a></div>';
     var kdRfModus = state.kdReihenfolge === kundeId;
     html += '<button type="button" class="btn small" onclick="var t=document.querySelector(\'.tabbtn[data-tab=scan]\'); if(t) t.click();" style="margin:8px 6px 4px 0; background:#1d5fa8; border-color:#1d5fa8; color:#fff;">&#128247; Gerät scannen</button>';
     html += '<button type="button" class="btn small ' + (kdRfModus ? '' : 'secondary') + '" onclick="state.kdReihenfolge = (state.kdReihenfolge === \'' + kundeId + '\') ? null : \'' + kundeId + '\'; render();" style="margin:8px 0 4px;">' + (kdRfModus ? '&#10003; Fertig mit Verschieben' : '&#8597; Reihenfolge ändern') + '</button>';
@@ -10670,7 +10738,7 @@ function renderKundeDetail(kundeId){
       }
       var st = istFuellKategorie(katKey) ? statusFuerAbfuellAlter(g.abfuelldatum, g.leer) : statusForDate(g.naechstePruefung);
       var bj = (istInnenrevisionspflichtig(g) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null);
-      html += '<div class="device-item" data-gid="' + g.id + '" style="flex-direction:column; align-items:stretch; border-left:5px solid ' + kartenStatus(g, st).farbe + '; padding-left:8px; padding-top:8px; padding-bottom:8px; margin-bottom:2px;">';
+      html += '<div class="device-item gk-karte" data-gid="' + g.id + '" style="flex-direction:column; align-items:stretch; --gkf:' + kartenStatus(g, st).farbe + '; --gkg:' + kartenStatus(g, st).farbe + '22;" data-gksuche="' + escapeHtml(((g.typ || '') + ' ' + (g.seriennummer || '') + ' ' + (g.standort || '') + ' ' + (g.nr || '') + ' ' + geraetFabrikat(g)).toLowerCase()) + '">';
       if(kdRfModus && !g.ausgeschieden){
         var rfB = 'border:1px solid #1d5fa8; background:#e3effc; color:#1d5fa8; border-radius:10px; font-weight:800; cursor:pointer;';
         html += '<div style="display:flex; gap:6px; margin-bottom:6px;" onclick="event.stopPropagation();"><button type="button" onclick="event.stopPropagation(); geraetVerschieben(\'' + g.id + '\', -1);" style="' + rfB + ' flex:1; padding:8px; font-size:16px;">&#9650; rauf</button><button type="button" onclick="event.stopPropagation(); geraetVerschieben(\'' + g.id + '\', 1);" style="' + rfB + ' flex:1; padding:8px; font-size:16px;">&#9660; runter</button><button type="button" onclick="event.stopPropagation(); geraetAnStelle(\'' + g.id + '\');" style="' + rfB + ' flex:1; padding:8px; font-size:14px;">An Stelle &hellip;</button></div>';
@@ -10769,7 +10837,8 @@ function renderKundeDetail(kundeId){
     html += '</div>';
   }
 
-  html += '<button class="btn block secondary" style="margin-top:14px;" id="geraeteListeBtn">Geräteliste einfügen (aus altem Programm)</button>';
+  if(gkBasis && gkBasis.length >= 2) html += '<div class="gk-legende"><span><i style="background:#2e7d32"></i><b>In Ordnung</b> – Prüfung gültig</span><span><i style="background:#ef8a17"></i><b>Bald fällig</b> – in 30 Tagen</span><span><i style="background:#d32f2f"></i><b>Überfällig</b> – abgelaufen</span></div>';
+    html += '<button class="btn block secondary" style="margin-top:14px;" id="geraeteListeBtn">Geräteliste einfügen (aus altem Programm)</button>';
   html += '<button class="btn block secondary" style="margin-top:10px;" id="rwaSetBtn">RWA-Anlage anlegen (Bauteile je Stiege)</button>';
   html += '<button class="btn block" style="margin-top:10px;" id="sammelberichtBtn">Sammelbericht (alle Geräte auf einer Seite)</button>';
   var kdMaengel = offeneMaengelVonKunde(k.id).length;
@@ -13447,37 +13516,53 @@ function modalHerstellerLogo(fab){
     dbDelete('einstellungen', k, function(){ closeModal(); render(); toast('Logo entfernt'); });
   };
 }
+var GK_LM = { pulver:['Pulverlöscher','ABC'], schaum:['Schaumlöscher','AB'], wasser:['Wasserlöscher','A'], co2:['CO₂-Löscher','B'], fett:['Fettbrandlöscher','AF'] };
+function geraetLmGruppe(g){
+  var kat = (g.kategorie || 'Feuerlöscher').trim();
+  if(kat !== 'Feuerlöscher') return 'sonst';
+  return geraetLoeschmittel(g) || 'sonst';
+}
+function geraetStatusKey(g){
+  if(g.ausgeschieden) return 'aus';
+  var kat = (g.kategorie || 'Feuerlöscher').trim();
+  if(istFuellKategorie(kat) || !g.naechstePruefung) return 'ok';
+  var du = daysUntil(g.naechstePruefung);
+  return du < 0 ? 'warn' : (du <= 30 ? 'soon' : 'ok');
+}
 function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
   var kat = (g.kategorie || 'Feuerlöscher').trim();
   var ks = kartenStatus(g, st);
-  var h = '';
-  h += (bioJetzt(g) ? '' : bioHinweisHtml(g));
-  h += '<div style="display:flex; gap:10px; align-items:stretch;">';
-  h += '<div class="modellFotoBtn" data-gid="' + g.id + '" style="position:relative; cursor:pointer; flex-shrink:0;">' + geraetBildHtml(g, 104) + (istEingeschraenkt() ? '' : '<span style="position:absolute; right:-3px; bottom:-3px; width:22px; height:22px; border-radius:50%; background:#fff; border:1px solid #e6dfd6; display:flex; align-items:center; justify-content:center; font-size:12px; box-shadow:0 1px 3px rgba(0,0,0,.15);">&#128247;</span>') + '</div>';
-  h += '<div style="flex:1; min-width:0;">';
+  var jetztJ = new Date().getFullYear();
+  var h = (bioJetzt(g) ? '' : bioHinweisHtml(g));
+  var statusHtml = '<span class="gk-status" style="background:' + ks.farbe + ';">' + (ks.farbe === '#2e7d32' ? '&#10003; ' : (ks.farbe === '#d32f2f' ? '&#9888; ' : (ks.farbe === '#ef8a17' ? '&#128197; ' : ''))) + ks.label + '</span>';
+  h += '<div class="gk">';
+  // Bild
+  h += '<div class="gk-bild modellFotoBtn" data-gid="' + g.id + '" style="position:relative; cursor:pointer;">' + geraetBildHtml(g, 104) + (istEingeschraenkt() ? '' : '<span style="position:absolute; right:-3px; bottom:-3px; width:22px; height:22px; border-radius:50%; background:#fff; border:1px solid #e6dfd6; display:flex; align-items:center; justify-content:center; font-size:12px; box-shadow:0 1px 3px rgba(0,0,0,.15);">&#128247;</span>') + '</div>';
+  // Info
+  h += '<div class="gk-info">';
   h += '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">';
-  h += '<span style="font-size:13px; font-weight:800; color:var(--muted);">Nr. ' + katNr + (katBadgeZeigen ? ' <span class="badge blau" style="font-size:10px; padding:1px 6px;">' + escapeHtml(g.kategorie) + '</span>' : '') + '</span>';
-  h += '<span style="background:' + ks.farbe + '; color:#fff; font-size:12px; font-weight:800; padding:3px 9px; border-radius:999px; white-space:nowrap;">' + ks.label + '</span>';
+  h += '<span style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;"><span style="font-size:14px; font-weight:900;">Nr. ' + katNr + '</span><span class="nur-breit">' + herstellerLogoHtml(g) + '</span>' + (katBadgeZeigen ? '<span class="badge blau" style="font-size:10px; padding:1px 6px;">' + escapeHtml(g.kategorie) + '</span>' : '') + '</span>';
+  h += '<span class="nur-schmal">' + statusHtml + '</span>';
   h += '</div>';
-  h += '<div style="font-size:16px; font-weight:800; line-height:1.15; margin-top:2px; word-break:break-word;">' + escapeHtml(g.typ || kat) + '</div>';
-  var fab = geraetFabrikat(g), mg = geraetModellGroesse(g);
-  if(fab || mg) h += '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:3px;">' + herstellerLogoHtml(g) + (mg ? '<span style="font-size:14px; font-weight:800;">' + mg + '</span>' : '') + '</div>';
-  if(g.standort) h += '<div style="font-size:14px; font-weight:700; margin-top:3px;">&#128205; ' + escapeHtml(g.standort) + '</div>';
+  h += '<div style="font-size:16px; font-weight:800; line-height:1.15; margin-top:3px; word-break:break-word;">' + escapeHtml(g.typ || kat) + '</div>';
+  var lm = kat === 'Feuerlöscher' ? GK_LM[geraetLoeschmittel(g)] : null;
+  var mg = geraetModellGroesse(g), groesse = mg.indexOf(' &middot; ') >= 0 ? mg.split(' &middot; ')[1] : '';
+  var teile = [];
+  if(lm) teile.push(lm[0]);
+  if(groesse) teile.push(groesse); else if(mg && !lm) teile.push(mg);
+  if(lm) teile.push(lm[1]);
+  var logoSchmal = herstellerLogoHtml(g);
+  if(teile.length || logoSchmal) h += '<div style="font-size:13px; margin-top:2px; color:#444; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' + (logoSchmal ? '<span class="nur-schmal" style="display:inline-flex;">' + logoSchmal + '</span>' : '') + '<span>' + teile.join(' &bull; ') + '</span></div>';
+  if(g.standort) h += '<div style="font-size:14px; font-weight:800; margin-top:3px;"><span style="color:#d32f2f;">&#128205;</span> ' + escapeHtml(g.standort) + '</div>';
+  var snBj = [];
+  if(g.seriennummer) snBj.push('SN: ' + escapeHtml(g.seriennummer));
+  if(g.baujahr){ var alt = jetztJ - parseInt(g.baujahr, 10); snBj.push('<span' + (alt >= 20 ? ' style="color:#d32f2f;"' : '') + '>Bj. ' + escapeHtml(String(g.baujahr)) + (alt >= 20 ? ' (' + alt + ' J.)' : '') + '</span>'); }
+  if(snBj.length) h += '<div style="font-size:13px; font-weight:800; margin-top:2px; display:flex; flex-wrap:wrap; column-gap:8px;">' + snBj.map(function(x){ return '<span>' + x + '</span>'; }).join('') + '</div>';
   if(badgesExtra) h += '<div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">' + badgesExtra + '</div>';
   if(g.notiz) h += '<div class="meta" style="margin-top:3px; font-size:12px;">Notiz: ' + escapeHtml(g.notiz) + '</div>';
-  h += '</div></div>';
-  // Raster 3 Spalten
-  var lbl = 'font-size:10.5px; color:var(--muted); line-height:1.1;';
-  var val = 'font-size:14px; font-weight:800; line-height:1.25;';
-  var zelle = function(t, v, farbe){ return '<div style="min-width:0;"><div style="' + lbl + '">' + t + '</div><div style="' + val + (farbe ? ' color:' + farbe + ';' : '') + ' word-break:break-all;">' + v + '</div></div>'; };
+  h += '</div>';
+  // Daten
   var istKeg = istFuellKategorie(kat);
-  var jetztJ = new Date().getFullYear();
-  var bjTxt = '–', bjFarbe = '';
-  if(g.baujahr){
-    var alter = jetztJ - parseInt(g.baujahr, 10);
-    bjTxt = escapeHtml(String(g.baujahr)) + (alter >= 20 ? ' (' + alter + ' J.)' : '');
-    if(alter >= 20) bjFarbe = '#d32f2f';
-  }
   var irTxt = '–', irFarbe = '', ausTxt = '–', ausFarbe = '';
   if(kat === 'Feuerlöscher' && g.baujahr){
     var bjN = parseInt(g.baujahr, 10);
@@ -13491,24 +13576,27 @@ function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
         irFarbe = bjs.faelligJahr <= jetztJ ? '#d32f2f' : (bjs.faelligJahr - jetztJ <= 1 ? '#ef8a17' : '#2e7d32');
       } else irTxt = 'keine';
       if(bjs){ ausTxt = String(bjs.ausscheideJahr); ausFarbe = bjs.ausscheideJahr <= jetztJ ? '#d32f2f' : (bjs.ausscheideJahr - jetztJ <= 1 ? '#ef8a17' : ''); }
-    } else {
-      irTxt = 'keine'; ausTxt = String(bjN + 20);
-    }
+    } else { irTxt = 'keine'; ausTxt = String(bjN + 20); }
   }
-  var npFarbe = g.naechstePruefung ? (daysUntil(g.naechstePruefung) < 0 ? '#d32f2f' : (daysUntil(g.naechstePruefung) <= 30 ? '#ef8a17' : '')) : '';
-  h += '<div style="margin-top:8px; padding:7px 8px; background:#f7f4f0; border-radius:10px; display:grid; grid-template-columns:1.25fr 1fr 1fr; gap:5px 8px;">';
-  h += zelle('Seriennummer', g.seriennummer ? escapeHtml(g.seriennummer) : '–');
-  h += zelle('Baujahr', bjTxt, bjFarbe);
-  h += zelle(kat === 'Feuerlöscher' ? '&#128295; Innenrevision' : '&nbsp;', kat === 'Feuerlöscher' ? irTxt : '', irFarbe);
-  h += zelle(istKeg ? 'Zul. angeschl.' : 'Letzte Prüfung', g.letztePruefung ? fmtDate(g.letztePruefung) : '–');
-  h += zelle('Nächste Prüfung', g.naechstePruefung ? fmtDate(g.naechstePruefung) : '–', npFarbe);
-  h += zelle(kat === 'Feuerlöscher' ? 'Ausscheiden' : '&nbsp;', kat === 'Feuerlöscher' ? ausTxt : '', ausFarbe);
+  var npFarbe = g.naechstePruefung ? (daysUntil(g.naechstePruefung) < 0 ? '#d32f2f' : (daysUntil(g.naechstePruefung) <= 30 ? '#ef8a17' : '#2e7d32')) : '';
+  var dz = function(ic, l, v, f){ return '<div class="gk-dz"><span class="ic"' + (f ? ' style="color:' + f + ';"' : '') + '>' + ic + '</span><div style="min-width:0;"><div class="l">' + l + '</div><div class="v"' + (f ? ' style="color:' + f + ';"' : '') + '>' + v + '</div></div></div>'; };
+  h += '<div class="gk-daten">';
+  h += dz('&#128197;', istKeg ? 'Zul. angeschlossen' : 'Letzte Prüfung', g.letztePruefung ? fmtDate(g.letztePruefung) : '–');
+  h += dz('&#128198;', 'Nächste Prüfung', g.naechstePruefung ? fmtDate(g.naechstePruefung) : '–', npFarbe);
+  if(kat === 'Feuerlöscher'){
+    h += dz('&#128295;', 'Innenrevision', irTxt, irFarbe);
+    h += dz('&#9203;', 'Ausscheiden', ausTxt, ausFarbe);
+  }
   h += '</div>';
-  var kb = 'flex:1; display:flex; align-items:center; justify-content:center; gap:5px; height:34px; border-radius:9px; border:1px solid #e3dcd2; background:#fff; color:var(--ink); font-weight:800; font-size:13px; cursor:pointer; padding:0 6px;';
-  h += '<div style="display:flex; gap:6px; margin-top:7px;">';
-  h += '<button type="button" class="qrGeraetInlineBtn" data-gid="' + g.id + '" style="' + kb + '">&#9638; QR-Code</button>';
-  h += '<button type="button" class="geraetVerlaufBtn" data-gid="' + g.id + '" style="' + kb + '">&#128339; Prüfverlauf</button>';
-  if(!istEingeschraenkt()) h += '<button type="button" class="geraetLoeschInlineBtn" data-gid="' + g.id + '" title="Löschen" style="' + kb + ' flex:0 0 40px; color:#c23f12; background:#fdeee8; border-color:#f3cdbf;">&#128465;</button>';
+  // Aktion
+  h += '<div class="gk-aktion">';
+  h += '<div class="nur-breit" style="justify-content:center;">' + statusHtml.replace('font-size:12px', 'font-size:14px') + '</div>';
+  h += '<div class="gk-knoepfe">';
+  h += '<button type="button" class="qrGeraetInlineBtn" data-gid="' + g.id + '"><span style="font-size:16px;">&#9638;</span>QR</button>';
+  h += '<button type="button" class="geraetVerlaufBtn" data-gid="' + g.id + '"><span style="font-size:16px;">&#128339;</span>Verlauf</button>';
+  h += '<button type="button" class="geraetBearbBtn" data-gid="' + g.id + '"><span style="font-size:16px;">&#9998;</span>Bearbeiten</button>';
+  if(!istEingeschraenkt()) h += '<button type="button" class="geraetLoeschInlineBtn" data-gid="' + g.id + '" title="Löschen" style="flex:0 0 36px; color:#c23f12; background:#fdeee8; border-color:#f3cdbf;">&#128465;</button>';
+  h += '</div></div>';
   h += '</div>';
   return h;
 }
@@ -29637,6 +29725,30 @@ function bindDynamic(){
       var box = document.querySelector('.pzDatumBox[data-gid="' + el.getAttribute('data-gid') + '"]');
       if(box) box.style.display = box.style.display === 'none' ? 'flex' : 'none';
     };
+  });
+  document.querySelectorAll('[data-gkstatus]').forEach(function(b){
+    b.onclick = function(){ var f = state.gkFilter || {}; var v = b.getAttribute('data-gkstatus'); f.status = (f.status === v) ? '' : v; state.gkFilter = f; render(); };
+  });
+  document.querySelectorAll('[data-gklm]').forEach(function(b){
+    b.onclick = function(){ var f = state.gkFilter || {}; f.lm = b.getAttribute('data-gklm'); state.gkFilter = f; render(); };
+  });
+  var gkH = document.getElementById('gkHerst');
+  if(gkH) gkH.onchange = function(){ var f = state.gkFilter || {}; f.herst = gkH.value; state.gkFilter = f; render(); };
+  var gkS = document.getElementById('gkStatus');
+  if(gkS) gkS.onchange = function(){ var f = state.gkFilter || {}; f.status = gkS.value; state.gkFilter = f; render(); };
+  var gkW = document.getElementById('gkFilterWeg');
+  if(gkW) gkW.onclick = function(e){ e.preventDefault(); var f = state.gkFilter || {}; f.status = ''; f.lm = ''; f.herst = ''; f.suche = ''; state.gkFilter = f; render(); };
+  var gkSu = document.getElementById('gkSuche');
+  var gkSucheAnwenden = function(){
+    var q = (gkSu.value || '').toLowerCase().trim();
+    if(state.gkFilter) state.gkFilter.suche = gkSu.value;
+    document.querySelectorAll('.device-item.gk-karte').forEach(function(d){
+      d.style.display = (!q || (d.getAttribute('data-gksuche') || '').indexOf(q) >= 0) ? '' : 'none';
+    });
+  };
+  if(gkSu){ gkSu.oninput = gkSucheAnwenden; if(gkSu.value) gkSucheAnwenden(); }
+  document.querySelectorAll('.geraetBearbBtn').forEach(function(b){
+    b.onclick = function(e){ e.stopPropagation(); modalGeraetBearbeiten(b.getAttribute('data-gid')); };
   });
   document.querySelectorAll('.herstellerLogoBtn').forEach(function(b){
     b.onclick = function(e){ e.stopPropagation(); if(istEingeschraenkt()) return; modalHerstellerLogo(b.getAttribute('data-fab')); };
