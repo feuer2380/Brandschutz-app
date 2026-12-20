@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 00:20';
-var APP_VERSION_TEXT = '20.12. 00:20';
+var APP_VERSION = '2026-12-20 08:50';
+var APP_VERSION_TEXT = '20.12. 08:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -538,6 +538,37 @@ try {
 .mehrKachel:active{ transform:scale(.97); background:#fff; }
 .mehrKachel .mehrIc{ width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; background:var(--mk); color:#fff; }
 .mehrKachel .mehrIc svg{ width:20px; height:20px; }
+/* ---------- Perchtl Zisch – eigenes Programm ---------- */
+#pzApp{ position:fixed; inset:0; z-index:90; color:#fff; background-color:#14100d; background-image:linear-gradient(180deg,rgba(14,11,9,.55),rgba(14,11,9,.88) 30%,rgba(14,11,9,.92)),var(--flammenBildUnten); background-size:cover; background-position:center bottom; display:flex; flex-direction:column; font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif; }
+#pzApp .pzaKopf{ display:flex; justify-content:space-between; align-items:center; gap:10px; padding:calc(10px + env(safe-area-inset-top)) 14px 10px; background-image:linear-gradient(90deg,rgba(10,20,40,.95),rgba(10,30,70,.75)),var(--flammenBild); background-size:cover; border-bottom:3px solid #e0241b; }
+#pzApp .pzaTitel{ font-size:28px; font-weight:900; font-style:italic; letter-spacing:-.5px; text-shadow:0 2px 6px rgba(0,0,0,.6); white-space:nowrap; }
+#pzApp .pzaUnter{ font-size:13px; font-weight:700; color:#bfe3ff; }
+#pzApp .pzaZu{ margin-top:4px; background:rgba(255,255,255,.12); color:#fff; border:1.5px solid rgba(255,255,255,.4); border-radius:16px; padding:4px 10px; font-size:12px; font-weight:700; }
+#pzApp .pzaInhalt{ flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:10px 12px 14px; }
+#pzApp .pzaTabs{ display:flex; gap:6px; margin-bottom:8px; }
+#pzApp .pzaTabs button{ flex:1; background:rgba(255,255,255,.08); color:#fff; border:2px solid rgba(255,255,255,.3); border-radius:12px; padding:9px 4px; font-size:15px; font-weight:800; }
+#pzApp .pzaTabs button.an{ background:#c62828; border-color:#ff5a4a; box-shadow:0 0 10px rgba(255,60,40,.5); }
+#pzApp .pzaAktionen{ display:flex; gap:6px; }
+#pzApp .pzaAktionen button{ flex:1; background:#f4f1ec; color:#1a1410; border:0; border-radius:10px; padding:9px 2px; font-size:12.5px; font-weight:800; box-shadow:0 2px 4px rgba(0,0,0,.4); }
+#pzApp .pzaChips{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:10px 0 4px; }
+#pzApp .pzaChip{ display:flex; align-items:center; gap:7px; background:#f4f1ec; color:#1a1410; border-radius:10px; padding:7px 9px; font-size:13.5px; font-weight:700; white-space:nowrap; overflow:hidden; }
+#pzApp .pzaChip span{ width:16px; height:20px; border-radius:4px; flex-shrink:0; box-shadow:inset 0 -4px 0 rgba(0,0,0,.25); }
+#pzApp .pzaChip b{ font-size:16px; }
+#pzApp .pzaGitter{ display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:12px; margin-top:10px; }
+#pzApp .pzaKachel{ display:flex; gap:8px; align-items:center; background:rgba(22,20,24,.92); border:2.5px solid; border-radius:14px; padding:10px 10px 10px 6px; cursor:pointer; }
+#pzApp .pzaKeg{ position:relative; flex:0 0 46%; }
+#pzApp .pzaIcon{ position:absolute; top:-2px; right:2px; width:28px; height:28px; border-radius:50%; color:#fff; font-weight:900; font-size:15px; display:flex; align-items:center; justify-content:center; border:2px solid #fff; box-shadow:0 2px 4px rgba(0,0,0,.5); }
+#pzApp .pzaInfo{ flex:1; min-width:0; }
+#pzApp .pzaBand{ color:#fff; text-align:center; font-weight:800; font-size:14px; border-radius:6px; padding:3px 4px; margin-bottom:6px; }
+#pzApp .pzaZeile{ display:flex; gap:6px; align-items:center; margin-bottom:5px; }
+#pzApp .pzaIc{ width:22px; text-align:center; font-size:17px; }
+#pzApp .pzaKlein{ font-size:11.5px; color:#cfd8dc; }
+#pzApp .pzaKnopf{ text-align:center; font-weight:800; font-size:13px; border-radius:8px; padding:6px 4px; line-height:1.2; }
+#pzApp .pzaFuss{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:rgba(10,8,6,.92); border-top:1px solid #3a2e24; }
+#pzApp .pzaFuss > div{ display:flex; align-items:center; gap:6px; border:2px solid; border-radius:10px; padding:5px 6px; background:rgba(255,255,255,.05); min-width:0; }
+#pzApp .pzaFuss span{ font-size:20px; }
+#pzApp .pzaFuss small{ display:block; font-size:9.5px; color:#cfd8dc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#pzApp .pzaFuss b{ font-size:14px; white-space:nowrap; }
 </style>
 </head>
 <body class="bgFlammenDunkel">
@@ -1038,6 +1069,315 @@ document.addEventListener('click', function(ev){
   ev.preventDefault();
   modalMysqlSync();
 });
+
+// =====================================================================
+// PERCHTL ZISCH – eigenes Programm (Vollbild, dunkles Design wie Vorlage)
+// Gleiche Daten wie die Brandschutzverwaltung. Aufruf: Mehr -> Perchtl Zisch
+// oder direkt mit ...index.html?pz=1 (eigenes Symbol am Home-Bildschirm)
+// =====================================================================
+// CO2-Flasche gezeichnet (Stahlflasche mit Ventil) mit Sichtfenster fuer den Fuellstand
+function pzFlascheFensterHtml(g, p, art, basis, prozImFenster){
+  var b = basis || 84;
+  var breite = Math.round(b * 0.62), hoehe = Math.round(b * 1.38);
+  var fl = { betrieb: ['#0b8a30', '#4fe06a'], voll: ['#0d56c2', '#4fa3ff'], bald: ['#c99100', '#ffd84a'], leer: ['#b3241b', '#ff5a4a'] }[art];
+  var pp = p === null || p === undefined ? null : Math.max(0, Math.min(100, p));
+  var hf = pp === null ? 0 : (art === 'leer' ? 4 : Math.max(pp, 3));
+  var id = 'fl' + String(g.id).replace(/[^A-Za-z0-9]/g, '').slice(-8) + Math.round(Math.random() * 1e6);
+  var fy = 62, fh = 60, fyFl = fy + fh * (1 - hf / 100);
+  var h = '<div style="position:relative; width:' + breite + 'px; height:' + hoehe + 'px; margin:0 auto;">';
+  h += '<svg viewBox="0 0 60 134" width="' + breite + '" height="' + hoehe + '" style="display:block; filter:drop-shadow(0 3px 3px rgba(0,0,0,.4));">';
+  h += '<defs><linearGradient id="' + id + 's" x1="0" x2="1"><stop offset="0" stop-color="#5b6168"/><stop offset=".25" stop-color="#c9ced3"/><stop offset=".45" stop-color="#eef1f3"/><stop offset=".7" stop-color="#9aa1a8"/><stop offset="1" stop-color="#4a5056"/></linearGradient>';
+  h += '<linearGradient id="' + id + 'm" x1="0" x2="1"><stop offset="0" stop-color="#8a6a1c"/><stop offset=".5" stop-color="#f1d47a"/><stop offset="1" stop-color="#8a6a1c"/></linearGradient>';
+  h += '<linearGradient id="' + id + 'f" x1="0" x2="1"><stop offset="0" stop-color="' + fl[0] + '"/><stop offset=".5" stop-color="' + fl[1] + '"/><stop offset="1" stop-color="' + fl[0] + '"/></linearGradient>';
+  h += '<linearGradient id="' + id + 'g" x1="0" x2="1"><stop offset="0" stop-color="#b9bec4"/><stop offset=".45" stop-color="#eef1f4"/><stop offset="1" stop-color="#b9bec4"/></linearGradient>';
+  h += '<clipPath id="' + id + 'c"><rect x="13" y="' + fy + '" width="34" height="' + fh + '" rx="7"/></clipPath></defs>';
+  h += '<rect x="24" y="2" width="12" height="7" rx="2" fill="url(#' + id + 'm)"/><rect x="21" y="9" width="18" height="9" rx="2" fill="url(#' + id + 'm)"/><rect x="36" y="11" width="10" height="4" rx="1.5" fill="url(#' + id + 'm)"/><rect x="26" y="18" width="8" height="6" fill="#7a5a14"/>';
+  h += '<path d="M18 30 Q18 24 30 24 Q42 24 42 30 L50 40 Q53 44 53 50 L53 124 Q53 132 45 132 L15 132 Q7 132 7 124 L7 50 Q7 44 10 40 Z" fill="url(#' + id + 's)" stroke="#3b4046" stroke-width="1"/>';
+  h += '<path d="M10 40 Q30 34 50 40" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="1.2"/>';
+  h += '<rect x="13" y="' + fy + '" width="34" height="' + fh + '" rx="7" fill="url(#' + id + 'g)" stroke="rgba(255,255,255,.85)" stroke-width="1.5"/>';
+  if(hf) h += '<g clip-path="url(#' + id + 'c)"><rect x="13" y="' + fyFl.toFixed(1) + '" width="34" height="' + (fy + fh - fyFl + 1).toFixed(1) + '" fill="url(#' + id + 'f)"/><ellipse cx="30" cy="' + fyFl.toFixed(1) + '" rx="17" ry="2" fill="' + fl[1] + '"/></g>';
+  h += '<rect x="13" y="' + fy + '" width="34" height="' + fh + '" rx="7" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1"/>';
+  h += '</svg>';
+  var gt = pzGroesseText(g) || '';
+  h += '<div style="position:absolute; left:0; right:0; top:' + Math.round(hoehe * 0.29) + 'px; text-align:center; line-height:.95; color:#16110d; text-shadow:0 0 3px rgba(255,255,255,.95);"><div style="font-size:' + Math.round(b / 7.5) + 'px; font-weight:900;">Nr. ' + escapeHtml(String(g.nr || '?')) + '</div><div style="font-size:' + Math.round(b / 10.5) + 'px; font-weight:800;">' + escapeHtml(gt) + '</div></div>';
+  if(pp !== null && prozImFenster) h += '<div style="position:absolute; left:0; right:0; top:' + Math.round(hoehe * 0.64) + 'px; text-align:center; font-size:' + Math.round(b / 6.4) + 'px; font-weight:900; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.8),0 0 2px #000;">' + pp + '%</div>';
+  h += '</div>';
+  return h;
+}
+// ---------- Perchtl Zisch: Umsatz aus den Anschluessen (Liter bzw. kg x Preis) ----------
+function pzPreise(){
+  var e = (state.einstellungen || []).filter(function(x){ return x.id === 'pzPreise'; })[0] || {};
+  var z = function(v, d){ return v !== undefined && v !== null && v !== '' ? (parseFloat(v) || 0) : d; };
+  return { soda: z(e.soda, 0), bier: z(e.bier, 0), co2Fuellung: z(e.co2Fuellung, 6.9), co2Gramm: parseFloat(e.co2Gramm) || 425,
+           ekSoda: z(e.ekSoda, 0.935), ekBier: z(e.ekBier, 3.08), ekCo2Kg: z(e.ekCo2Kg, 9.5) };
+}
+function pzEuro(x){ return (Math.round(x * 100) / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' €'; }
+function pzUmsatzDaten(jahr){
+  var d = pzVerbrauchDaten(jahr), pr = pzPreise();
+  var proKg = pr.co2Gramm ? pr.co2Fuellung / (pr.co2Gramm / 1000) : 0;
+  var preis = { soda: pr.soda, bier: pr.bier, co2: proKg };
+  var ek = { soda: pr.ekSoda, bier: pr.ekBier, co2: pr.ekCo2Kg };
+  var monate = {}, orte = {}, summe = { soda: 0, bier: 0, co2: 0 }, kosten = { soda: 0, bier: 0, co2: 0 }, menge = { soda: 0, bier: 0, co2: 0 }, anzahl = { soda: 0, bier: 0, co2: 0 }, ohneMenge = 0;
+  ['soda', 'bier', 'co2'].forEach(function(art){
+    var T = d.arten[art];
+    Object.keys(T).forEach(function(k){
+      var O = T[k];
+      var eur = O.menge * preis[art], ko = O.menge * ek[art];
+      summe[art] += eur; kosten[art] += ko; menge[art] += O.menge; anzahl[art] += O.n; ohneMenge += O.ohneMenge;
+      if(!orte[k]) orte[k] = { name: O.name || k, soda: 0, bier: 0, co2: 0, summe: 0, kosten: 0 };
+      orte[k][art] += eur; orte[k].summe += eur; orte[k].kosten += ko;
+      Object.keys(O.monate).forEach(function(mo){
+        if(!monate[mo]) monate[mo] = { soda: 0, bier: 0, co2: 0, summe: 0, kosten: 0 };
+        var e2 = O.monate[mo].menge * preis[art];
+        monate[mo][art] += e2; monate[mo].summe += e2; monate[mo].kosten += O.monate[mo].menge * ek[art];
+      });
+    });
+  });
+  var gesamt = summe.soda + summe.bier + summe.co2, kGes = kosten.soda + kosten.bier + kosten.co2;
+  return { jahre: d.jahre, monate: monate, orte: orte, summe: summe, kosten: kosten, menge: menge, anzahl: anzahl, preise: pr, proKg: proKg, ohneMenge: ohneMenge, gesamt: gesamt, kostenGesamt: kGes, gewinn: gesamt - kGes };
+}
+function modalPzUmsatz(jahr){
+  jahr = jahr || String(new Date().getFullYear());
+  var u = pzUmsatzDaten(jahr);
+  var MON = ['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  var jahre = u.jahre.slice(); if(jahre.indexOf(jahr) < 0) jahre.unshift(jahr);
+  var h = '<div class="modal-head"><h3>&#128182; Umsatz Perchtl Zisch</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;"><select id="pzuJahr" style="flex:1;">' + jahre.map(function(j){ return '<option' + (j === jahr ? ' selected' : '') + '>' + j + '</option>'; }).join('') + '</select><button class="btn small secondary" id="pzuPreise">&#9881; Preise</button></div>';
+  var p = u.preise;
+  if(!p.soda && !p.bier) h += '<div style="background:#fff3e0; border:1.5px solid #f08c00; border-radius:10px; padding:8px 10px; margin-bottom:10px; font-size:14px;">&#9888;&#65039; Für Sodawasser und Bier ist noch <b>kein Literpreis</b> eingetragen. Bitte unter <b>&#9881; Preise</b> eintragen.</div>';
+  var box = function(f, t, w, unter){ return '<div style="flex:1; min-width:0; border:2px solid ' + f + '; border-radius:12px; padding:8px; text-align:center;"><div style="font-size:11px; font-weight:800; color:' + f + '; text-transform:uppercase;">' + t + '</div><div style="font-size:18px; font-weight:900;">' + w + '</div><div class="meta" style="font-size:11px;">' + unter + '</div></div>'; };
+  h += '<div style="display:flex; gap:6px; margin-bottom:8px;">';
+  h += '<div style="flex:1; border-radius:14px; background:#1d4fa8; color:#fff; text-align:center; padding:8px 4px;"><div style="font-size:11px; font-weight:800; opacity:.9;">UMSATZ ' + jahr + '</div><div style="font-size:19px; font-weight:900;">' + pzEuro(u.gesamt) + '</div></div>';
+  h += '<div style="flex:1; border-radius:14px; background:#6b5f55; color:#fff; text-align:center; padding:8px 4px;"><div style="font-size:11px; font-weight:800; opacity:.9;">EINKAUF</div><div style="font-size:19px; font-weight:900;">' + pzEuro(u.kostenGesamt) + '</div></div>';
+  h += '<div style="flex:1; border-radius:14px; background:' + (u.gewinn >= 0 ? '#1e8449' : '#c62828') + '; color:#fff; text-align:center; padding:8px 4px;"><div style="font-size:11px; font-weight:800; opacity:.9;">GEWINN</div><div style="font-size:19px; font-weight:900;">' + pzEuro(u.gewinn) + '</div></div>';
+  h += '</div>';
+  h += '<div style="display:flex; gap:6px; margin-bottom:12px;">';
+  var gw = function(art){ var g = u.summe[art] - u.kosten[art]; return '<br><b style="color:' + (g >= 0 ? '#1e8449' : '#c62828') + ';">Gewinn ' + pzEuro(g) + '</b>'; };
+  h += box('#1d6fc0', 'Soda', pzEuro(u.summe.soda), u.anzahl.soda + ' Fässer &middot; ' + Math.round(u.menge.soda) + ' L' + gw('soda'));
+  h += box('#b8860b', 'Bier', pzEuro(u.summe.bier), u.anzahl.bier + ' Fässer &middot; ' + Math.round(u.menge.bier) + ' L' + gw('bier'));
+  h += box('#555', 'CO2', pzEuro(u.summe.co2), u.anzahl.co2 + ' Füllungen' + gw('co2'));
+  h += '</div>';
+  var th = 'padding:6px 5px; text-align:left; font-size:11px; text-transform:uppercase; background:#2b211b; color:#fff;';
+  var td = 'padding:6px 5px; border-bottom:1px solid #e5dfd5; font-size:13px;';
+  var tdr = td + ' text-align:right; white-space:nowrap;';
+  h += '<div style="font-weight:800; margin:6px 0;">Pro Monat</div><table style="width:100%; border-collapse:collapse;"><tr><th style="' + th + '">Monat</th><th style="' + th + 'text-align:right;">Umsatz</th><th style="' + th + 'text-align:right;">Einkauf</th><th style="' + th + 'text-align:right;">Gewinn</th></tr>';
+  var irgend = false;
+  for(var m = 1; m <= 12; m++){
+    var mo = ('0' + m).slice(-2), M = u.monate[mo];
+    if(!M) continue; irgend = true;
+    var gM = M.summe - M.kosten;
+    h += '<tr><td style="' + td + '">' + MON[m - 1] + '</td><td style="' + tdr + '">' + pzEuro(M.summe) + '</td><td style="' + tdr + '">' + pzEuro(M.kosten) + '</td><td style="' + tdr + ' font-weight:800; color:' + (gM >= 0 ? '#1e8449' : '#c62828') + ';">' + pzEuro(gM) + '</td></tr>';
+  }
+  if(!irgend) h += '<tr><td colspan="4" style="' + td + '" class="meta">Keine Anschlüsse in ' + jahr + '.</td></tr>';
+  h += '</table>';
+  var ol = Object.keys(u.orte).map(function(k){ return u.orte[k]; }).filter(function(o){ return o.summe > 0; }).sort(function(a, b){ return b.summe - a.summe; });
+  if(ol.length){
+    h += '<div style="font-weight:800; margin:14px 0 6px;">Pro Kunde / Ort</div><table style="width:100%; border-collapse:collapse;"><tr><th style="' + th + '">Kunde / Ort</th><th style="' + th + 'text-align:right;">Umsatz</th><th style="' + th + 'text-align:right;">Gewinn</th><th style="' + th + 'text-align:right;">Anteil</th></tr>';
+    ol.forEach(function(o){ var gO = o.summe - o.kosten; h += '<tr><td style="' + td + '">' + escapeHtml(o.name) + '</td><td style="' + tdr + '">' + pzEuro(o.summe) + '</td><td style="' + tdr + ' font-weight:800; color:' + (gO >= 0 ? '#1e8449' : '#c62828') + ';">' + pzEuro(gO) + '</td><td style="' + tdr + '">' + (u.gesamt ? Math.round(o.summe / u.gesamt * 100) : 0) + ' %</td></tr>'; });
+    h += '</table>';
+  }
+  h += '<div class="meta" style="margin-top:10px; font-size:12px;">Berechnung: jeder Anschluss eines Fasses = Fassgröße &times; Literpreis (Soda ' + pzEuro(p.soda) + '/L, Bier ' + pzEuro(p.bier) + '/L). CO2: ' + pzEuro(p.co2Fuellung) + ' je ' + p.co2Gramm + ' g (= ' + pzEuro(u.proKg) + '/kg). Einkauf: Soda ' + pzEuro(p.ekSoda) + '/L, Bier ' + pzEuro(p.ekBier) + '/L, CO2 ' + pzEuro(p.ekCo2Kg) + '/kg. Alle Beträge netto.' + (u.ohneMenge ? ' ' + u.ohneMenge + ' Anschlüsse ohne bekannte Fassgröße sind nicht gerechnet.' : '') + '</div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('pzuJahr').onchange = function(){ modalPzUmsatz(this.value); };
+  document.getElementById('pzuPreise').onclick = function(){ modalPzPreise(jahr); };
+}
+function modalPzPreise(jahr){
+  var p = pzPreise();
+  var f = function(id, l, w, hilfe){ return '<label style="margin-top:10px;">' + l + '</label><input id="' + id + '" type="text" inputmode="decimal" value="' + (w ? String(w).replace('.', ',') : '') + '" placeholder="0,00">' + (hilfe ? '<div class="meta" style="font-size:12px;">' + hilfe + '</div>' : ''); };
+  var h = '<div class="modal-head"><h3>&#9881; Preise Perchtl Zisch</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta">Verkaufspreise (netto): so viel verrechnest du dem Kunden. Damit rechnet die App den Umsatz.</div>';
+  h += f('pzpSoda', 'Sodawasser &ndash; Preis pro Liter (€)', p.soda, 'z.B. bei 19 L = Fasspreis ÷ 19');
+  h += f('pzpBier', 'Bier &ndash; Preis pro Liter (€)', p.bier);
+  h += f('pzpCo2', 'CO2 &ndash; Preis pro Füllung (€)', p.co2Fuellung);
+  h += f('pzpCo2g', 'CO2 &ndash; Füllmenge dieser Füllung (Gramm)', p.co2Gramm, 'Andere Flaschengrößen werden nach Gewicht umgerechnet.');
+  h += '<div style="margin-top:16px; font-weight:800; border-top:1px solid #e5dfd5; padding-top:10px;">Einkaufspreise (netto, z.B. Getränke Ludwig)</div>';
+  h += f('pzpEkSoda', 'Sodawasser &ndash; Einkauf pro Liter (€)', p.ekSoda, 'Soda Premix 18 L um 16,83 € = 0,935 €/L');
+  h += f('pzpEkBier', 'Bier &ndash; Einkauf pro Liter (€)', p.ekBier, 'Goldbräu 25 L um 77,00 € = 3,08 €/L');
+  h += f('pzpEkCo2', 'CO2 &ndash; Einkauf pro kg (€)', p.ekCo2Kg, 'Kohlensäure 1 kg um 9,50 €');
+  h += '<button class="btn block" id="pzpSpeichern" style="margin-top:14px;">Speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ modalPzUmsatz(jahr); };
+  document.getElementById('pzpSpeichern').onclick = function(){
+    var z = function(id){ var v = parseFloat(String(document.getElementById(id).value || '').replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? 0 : v; };
+    var alt = (state.einstellungen || []).filter(function(x){ return x.id === 'pzPreise'; })[0] || { id: 'pzPreise' };
+    var neu = Object.assign({}, alt, { id: 'pzPreise', soda: z('pzpSoda'), bier: z('pzpBier'), co2Fuellung: z('pzpCo2'), co2Gramm: z('pzpCo2g') || 425, ekSoda: z('pzpEkSoda'), ekBier: z('pzpEkBier'), ekCo2Kg: z('pzpEkCo2') });
+    dbPut('einstellungen', neu, function(){
+      var i = (state.einstellungen || []).findIndex(function(x){ return x.id === 'pzPreise'; });
+      if(!state.einstellungen) state.einstellungen = [];
+      if(i >= 0) state.einstellungen[i] = neu; else state.einstellungen.push(neu);
+      toast('Preise gespeichert'); modalPzUmsatz(jahr);
+    });
+  };
+}
+function pzAppKat(){ return state.pzAppTab === 'co2' ? 'CO2-Flaschen' : 'Perchtl Zisch'; }
+function pzAppFaesser(){
+  var kat = pzAppKat();
+  return (state.geraete || []).filter(function(g){ return !g.ausgeschieden && !g.geloescht && String(g.kategorie || '').trim() === kat; });
+}
+function pzAppOeffnen(){ state.pzApp = true; state.pzAppVersteckt = false; if(state.tab === 'scan' || state.tab === 'geraetCheck') state.tab = 'dashboard'; render(); }
+function pzAppSchliessen(){ state.pzApp = false; state.pzAppVersteckt = false; var el = document.getElementById('pzApp'); if(el) el.parentNode.removeChild(el); var z = document.getElementById('pzAppZurueck'); if(z) z.parentNode.removeChild(z); render(); }
+function pzAppDatum(d){ return d ? fmtDate(pzTag(d)) : '&ndash;'; }
+function pzAppNaechsteDesinf(g){
+  var di = pzDesinfInfo(g);
+  if(di.keine) return null;
+  if(!g.desinfiziertAm) return { tag: heuteLokalKurz(), inTagen: 0, faellig: true };
+  var d = new Date(pzTag(g.desinfiziertAm) + 'T12:00:00'); d.setDate(d.getDate() + PZ_DESINF_TAGE);
+  var tag = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  var inT = pzTageZwischen(heuteLokalKurz(), tag);
+  return { tag: tag, inTagen: inT === null ? 0 : inT, faellig: di.faellig };
+}
+function pzAppKachel(g, alle){
+  var heute = heuteLokalKurz();
+  var i = pzKegInfo(g, alle, heute);
+  var bier = pzInhalt(g) === 'Bier';
+  var farbe, icon, art, knopf;
+  if(i.sp === 'leer'){ farbe = '#ff3b30'; icon = '&#10005;'; art = 'leer'; knopf = '<div style="background:#e0241b; color:#fff;" class="pzaKnopf">&#10227; Leer &ndash; abfüllen</div>'; }
+  else if(i.sp === 'voll'){ farbe = '#2f8df5'; icon = '&#10003;'; art = 'voll'; knopf = '<div style="background:#123a7a; color:#fff; border:1.5px solid #2f8df5;" class="pzaKnopf">Voll &ndash; bereit<br>zum Anschließen</div>'; }
+  else if(i.baldLeer){ farbe = '#ffb300'; icon = '!'; art = 'bald'; knopf = '<div style="background:#3d2e05; color:#ffd54a; border:1.5px solid #ffb300;" class="pzaKnopf">&#9888;&#65039; Bald leer</div>'; }
+  else { farbe = '#34d058'; icon = '&#10003;'; art = 'betrieb'; knopf = '<div style="background:#0f3d1c; color:#7dff9a; border:1.5px solid #34d058;" class="pzaKnopf">&#128268; Angeschlossen</div>'; }
+  var seit = i.sp === 'leer' ? g.leerSeit : (i.sp === 'voll' ? g.abfuelldatum : (g.pzStatusAm || g.letzterAnschluss || g.letztePruefung));
+  var p = i.proz;
+  var lTxt = p === null || p === undefined ? '?' : (Math.round(i.liter * p / 10) / 10).toFixed(1).replace('.', ',') + ' L';
+  var nd = pzAppNaechsteDesinf(g);
+  var co2 = String(g.kategorie || '').trim() === 'CO2-Flaschen';
+  var h = '<div class="pzaKachel" data-pzagid="' + g.id + '" style="border-color:' + farbe + '; box-shadow:0 0 10px ' + farbe + '66, inset 0 0 18px ' + farbe + '22;">';
+  h += '<div class="pzaKeg">' + (co2 ? pzFlascheFensterHtml(g, p, art, 124, true) : pzKegFensterHtml(g, p, art, i.liter, 124, true)) + '<span class="pzaIcon" style="background:' + farbe + ';">' + icon + '</span></div>';
+  h += '<div class="pzaInfo">';
+  if(co2){
+    h += '<div class="pzaBand" style="background:#4a525c;">CO2 &middot; ' + escapeHtml(pzGroesseText(g) || 'Flasche') + '</div>';
+    h += '<div class="pzaZeile"><span class="pzaIc">&#129514;</span><div><b style="font-size:19px;">' + (p === null || p === undefined ? '?' : p + ' %') + '</b><div class="pzaKlein">' + escapeHtml(g.typ || '') + '</div></div></div>';
+  } else {
+  h += '<div class="pzaBand" style="background:' + (bier ? '#8a6100' : '#163f8f') + ';">' + (bier ? 'Bier' : 'Sodawasser') + '</div>';
+  h += '<div class="pzaZeile"><span class="pzaIc">&#128167;</span><div><b style="font-size:19px;">' + lTxt + '</b><div class="pzaKlein">von ' + (i.liter || '?') + ' L</div></div></div>';
+  }
+  h += '<div class="pzaZeile" style="border-top:1px solid rgba(255,255,255,.15); padding-top:5px;"><span class="pzaIc">&#128197;</span><div style="font-size:13px;">seit ' + pzAppDatum(seit) + '</div></div>';
+  if(i.sp === 'betrieb' && i.unten) h += '<div class="pzaKlein" style="margin:-2px 0 4px 28px; color:' + (i.warn ? '#ff8a80' : '#cfd8dc') + ';">' + escapeHtml(i.unten) + '</div>';
+  h += knopf;
+  if(nd && (nd.faellig || nd.inTagen <= 14)) h += '<div class="pzaKnopf" style="margin-top:5px; background:#ffd600; color:#3a2a00; font-size:12px;">&#128167; Desinfektion ' + (nd.faellig ? 'fällig' : (nd.inTagen === 0 ? 'heute fällig' : 'in ' + nd.inTagen + ' Tagen fällig')) + '</div>';
+  if(i.ort) h += '<div class="pzaKlein" style="margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">&#128205; ' + escapeHtml(i.ort) + '</div>';
+  h += '</div></div>';
+  return h;
+}
+function pzAppHtml(){
+  var alle = pzAppFaesser(), heute = heuteLokalKurz();
+  var z = { betrieb: 0, voll: 0, leer: 0, desinf: 0 }, menge = 0, rate = 0, naechste = null;
+  alle.forEach(function(g){
+    var i = pzKegInfo(g, alle, heute);
+    z[i.sp]++;
+    if(!i.di.keine && i.di.faellig) z.desinf++;
+    if(i.sp !== 'leer' && i.proz !== null && i.proz !== undefined) menge += i.liter * i.proz / 100;
+    if(i.sp === 'betrieb'){ var v = pzVerbrauch(g); if(v && v.rate) rate += v.rate; }
+    var nd = pzAppNaechsteDesinf(g); if(nd && (!naechste || nd.tag < naechste)) naechste = nd.tag;
+  });
+  var jetzt = new Date();
+  var h = '';
+  var istCo2 = state.pzAppTab === 'co2';
+  h += '<div class="pzaKopf"><div style="display:flex; align-items:center; gap:10px; min-width:0;"><span style="font-size:38px; line-height:1;">' + (istCo2 ? '&#129514;' : '&#127866;') + '</span><div style="min-width:0;"><div class="pzaTitel">Perchtl Zisch</div><div class="pzaUnter">' + (istCo2 ? '&#129514; CO2-Flaschen Verwaltung' : '&#128167; Sodawasser Verwaltung') + '</div></div></div>';
+  h += '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:800; font-size:13px;">' + ['So','Mo','Di','Mi','Do','Fr','Sa'][jetzt.getDay()] + ' ' + fmtDate(heute) + '</div><button type="button" id="pzaZu" class="pzaZu">&#10005; Brandschutz</button></div></div>';
+  h += '<div class="pzaInhalt">';
+  h += '<div class="pzaTabs"><button type="button" data-pzatab="kegs" class="' + (istCo2 ? '' : 'an') + '">&#127866; Fässer</button><button type="button" data-pzatab="co2" class="' + (istCo2 ? 'an' : '') + '">&#129514; CO2-Flaschen</button></div>';
+  h += '<div class="pzaAktionen"><button type="button" id="pzaScan">&#128247; Scan</button><button type="button" id="pzaStand">&#128202; Standzeiten</button><button type="button" id="pzaVerb">&#128167; Verbrauch</button><button type="button" id="pzaUms">&#128182; Umsatz</button></div>';
+  var chip = function(f, n, t, id){ return '<div class="pzaChip"' + (id ? ' id="' + id + '"' : '') + '><span style="background:' + f + ';"></span><b>' + n + '</b> ' + t + '</div>'; };
+  if(istCo2) z.desinf = 0;
+  h += '<div class="pzaChips">' + chip('#34d058', z.betrieb, 'angeschlossen') + chip('#2f8df5', z.voll, 'voll') + chip('#ff3b30', z.leer, 'leer') + (istCo2 ? chip('#9aa1a8', alle.length, 'Flaschen gesamt') : chip('#ffd600', z.desinf, 'Desinfektion fällig', 'pzaDesinfChip')) + '</div>';
+  var liste = alle.slice();
+  if(state.pzAppNurDesinf) liste = liste.filter(function(g){ return pzDesinfInfo(g).faellig; });
+  var rang = function(g){ var i = pzKegInfo(g, alle, heute); return i.sp === 'betrieb' ? (i.baldLeer ? 0 : 1) : (i.sp === 'voll' ? 2 : 3); };
+  liste.sort(function(a, b){ var d = rang(a) - rang(b); if(d) return d; if(pzSpur(a) === 'leer'){ var la = a.leerSeit ? pzTag(a.leerSeit) : '9999', lb = b.leerSeit ? pzTag(b.leerSeit) : '9999'; if(la !== lb) return la < lb ? -1 : 1; } return geraeteSortierVergleich(a, b); });
+  if(state.pzAppNurDesinf) h += '<div style="margin:6px 0; color:#ffd600; font-weight:700;">Nur Fässer mit fälliger Desinfektion &ndash; <u id="pzaAlle" style="cursor:pointer;">alle zeigen</u></div>';
+  h += '<div class="pzaGitter">';
+  liste.forEach(function(g){ h += pzAppKachel(g, alle); });
+  h += '</div>';
+  if(!liste.length) h += '<div style="padding:20px; text-align:center; color:#cfd8dc;">' + (istCo2 ? 'Keine CO2-Flaschen angelegt.' : 'Keine Fässer.') + '</div>';
+  h += '</div>';
+  h += '<div class="pzaFuss">';
+  if(istCo2){
+    h += '<div style="border-color:#2f8df5;"><span>&#129514;</span><div><small>Voll im Lager</small><b>' + z.voll + '</b></div></div>';
+    h += '<div style="border-color:#34d058;"><span>&#128268;</span><div><small>Beim Kunden</small><b>' + z.betrieb + '</b></div></div>';
+    h += '<div style="border-color:#ff3b30;"><span>&#10227;</span><div><small>Zum Füllen</small><b>' + z.leer + '</b></div></div>';
+    h += '</div>';
+    return h;
+  }
+  h += '<div style="border-color:#34d058;"><span>&#9989;</span><div><small>Gesamtfüllmenge</small><b>' + menge.toFixed(1).replace('.', ',') + ' L</b></div></div>';
+  h += '<div style="border-color:#ffb300;"><span>&#9201;</span><div><small>&Oslash; Verbrauch</small><b>' + (rate ? rate.toFixed(1).replace('.', ',') + ' L/Tag' : '&ndash;') + '</b></div></div>';
+  h += '<div style="border-color:#ffb300;"><span>&#128197;</span><div><small>Nächste Desinfektion</small><b>' + (naechste ? fmtDate(naechste) : '&ndash;') + '</b></div></div>';
+  h += '</div>';
+  return h;
+}
+function pzAppDetails(gid){
+  var g = geraetById(gid); if(!g) return;
+  var alle = pzAppFaesser(), heute = heuteLokalKurz();
+  var i = pzKegInfo(g, alle, heute), bier = pzInhalt(g) === 'Bier';
+  var art = i.sp === 'leer' ? 'leer' : (i.sp === 'voll' ? 'voll' : (i.baldLeer ? 'bald' : 'betrieb'));
+  var farbe = { leer: '#e0241b', voll: '#1d6fe0', bald: '#f08c00', betrieb: '#1f9d43' }[art];
+  var p = i.proz, v = pzVerbrauch(g), nd = pzAppNaechsteDesinf(g);
+  var anschl = g.pzStatusAm || g.letzterAnschluss || g.letztePruefung;
+  var stand = i.sp === 'betrieb' && anschl ? pzTageZwischen(anschl, heute) : null;
+  var kunde = g.standort && !istLagerStandort(g.standort) ? g.standort : (i.sp === 'betrieb' ? '' : 'Lager');
+  var zeile = function(ic, t, w, extra){ return '<div style="display:flex; gap:10px; align-items:center; padding:8px 0; border-bottom:1px solid #eee2d3;"><span style="font-size:20px; width:26px; text-align:center;">' + ic + '</span><div style="flex:1;"><div style="font-weight:800; font-size:13.5px;">' + t + '</div><div style="font-size:14px;">' + w + '</div></div>' + (extra || '') + '</div>'; };
+  var h = '<div class="modal-head" style="background:#c62828; color:#fff; margin:-16px -16px 12px; padding:12px 16px; border-radius:16px 16px 0 0;"><h3 style="color:#fff;">&#9432; ' + (String(g.kategorie || '').trim() === 'CO2-Flaschen' ? 'Flasche' : 'Keg') + ' &ndash; Details</h3><button class="close" id="mClose" style="color:#fff;">&times;</button></div>';
+  var co2D = String(g.kategorie || '').trim() === 'CO2-Flaschen';
+  h += '<div style="display:flex; gap:12px; align-items:center;">' + (co2D ? pzFlascheFensterHtml(g, p, art, 110, false) : pzKegFensterHtml(g, p, art, i.liter, 110, false));
+  h += '<div style="flex:1;"><div style="font-size:24px; font-weight:900;">Nr. ' + escapeHtml(String(g.nr || '?')) + '</div><div style="display:inline-block; background:' + (co2D ? '#4a525c' : (bier ? '#8a6100' : '#163f8f')) + '; color:#fff; border-radius:6px; padding:2px 10px; font-weight:800; margin:3px 0;">' + (co2D ? 'CO2 ' + escapeHtml(pzGroesseText(g) || '') : (bier ? 'Bier' : 'Sodawasser')) + '</div>';
+  h += '<div style="background:' + farbe + '; color:#fff; border-radius:8px; text-align:center; font-size:22px; font-weight:900; padding:3px 0; margin:3px 0;">' + (p === null || p === undefined ? '?' : p + ' %') + '</div>';
+  if(!co2D) h += '<div style="font-size:16px; font-weight:800;">&#128167; ' + (p === null || p === undefined ? '?' : (Math.round(i.liter * p / 10) / 10).toFixed(1).replace('.', ',') + ' L') + ' / ' + (i.liter || '?') + ' L</div></div></div>';
+  h += '<div style="margin-top:8px;">';
+  h += zeile('&#128101;', 'Kunde / Ort', escapeHtml(kunde || '&ndash;'));
+  if(i.sp === 'betrieb') h += zeile('&#128197;', 'Anschlussdatum', pzAppDatum(anschl));
+  else if(i.sp === 'voll') h += zeile('&#128197;', 'Befüllt am', pzAppDatum(g.abfuelldatum));
+  else h += zeile('&#128197;', 'Leer seit', pzAppDatum(g.leerSeit));
+  if(stand !== null) h += zeile('&#128339;', 'Standzeit', stand + (stand === 1 ? ' Tag' : ' Tage') + (i.unten ? ' &middot; ' + escapeHtml(i.unten) : ''));
+  h += zeile('&#128202;', 'Verbrauch (&Oslash;)', v && v.rate ? v.rate.toFixed(1).replace('.', ',') + ' L / Tag' : (v && v.tage ? 'ca. ' + v.tage + ' Tage pro Fass' : 'noch zu wenig Daten'));
+  if(!i.di.keine){
+    h += zeile('&#128167;', 'Letzte Desinfektion', g.desinfiziertAm ? pzAppDatum(g.desinfiziertAm) : 'noch nie', g.desinfiziertAm && !i.di.faellig ? '<span style="color:#1f9d43; font-size:22px;">&#9989;</span>' : '');
+    if(nd) h += zeile('&#128166;', 'Nächste Desinfektion', nd.faellig ? '<b style="color:#c62828;">jetzt fällig</b>' : fmtDate(nd.tag));
+  }
+  h += '</div>';
+  h += '<div style="display:flex; gap:8px; margin-top:12px;"><button class="btn" id="pzaDVerlauf" style="flex:1; background:#163f8f; border-color:#163f8f;">&#128202; Verlauf</button><button class="btn" id="pzaDAkt" style="flex:1; background:#1d6fe0; border-color:#1d6fe0;">&#9998; Bearbeiten / Status</button></div>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('pzaDAkt').onclick = function(){ closeModal(); modalPzMehr(g.id); };
+  document.getElementById('pzaDVerlauf').onclick = function(){ closeModal(); modalPzStatistik(g.kundeId || null); };
+}
+function pzAppRender(){
+  var el = document.getElementById('pzApp');
+  var zur = document.getElementById('pzAppZurueck');
+  if(!state.pzApp){ if(el) el.parentNode.removeChild(el); if(zur) zur.parentNode.removeChild(zur); return; }
+  var versteckt = state.tab === 'scan' || state.tab === 'geraetCheck';
+  if(!el){ el = document.createElement('div'); el.id = 'pzApp'; document.body.appendChild(el); }
+  if(versteckt){
+    el.style.display = 'none';
+    if(!zur){ zur = document.createElement('button'); zur.id = 'pzAppZurueck'; zur.type = 'button'; zur.innerHTML = '&#127866; zurück zu Perchtl Zisch'; zur.style.cssText = 'position:fixed; left:50%; transform:translateX(-50%); bottom:calc(92px + env(safe-area-inset-bottom)); z-index:95; background:#1a1410; color:#ffd54a; border:2px solid #ffb300; border-radius:24px; padding:10px 18px; font-weight:800; font-size:15px; box-shadow:0 4px 14px rgba(0,0,0,.5);'; zur.onclick = function(){ if(typeof stopScanner === 'function') try{ stopScanner(); }catch(e){} state.tab = 'dashboard'; render(); }; document.body.appendChild(zur); }
+    return;
+  }
+  if(zur) zur.parentNode.removeChild(zur);
+  el.style.display = 'flex';
+  var scroll = el.querySelector('.pzaInhalt') ? el.querySelector('.pzaInhalt').scrollTop : 0;
+  el.innerHTML = pzAppHtml();
+  var inh = el.querySelector('.pzaInhalt'); if(inh) inh.scrollTop = scroll;
+  document.getElementById('pzaZu').onclick = pzAppSchliessen;
+  document.getElementById('pzaScan').onclick = function(){ state.tab = 'scan'; render(); setTimeout(function(){ try{ if(!scannerLaeuft) startScanner(); }catch(e){} }, 400); };
+  document.getElementById('pzaStand').onclick = function(){ var f = pzAppFaesser()[0]; modalPzStatistik(f ? f.kundeId : null); };
+  document.getElementById('pzaVerb').onclick = function(){ modalPzVerbrauch(); };
+  document.getElementById('pzaUms').onclick = function(){ modalPzUmsatz(); };
+  el.querySelectorAll('[data-pzatab]').forEach(function(t){ t.onclick = function(){ state.pzAppTab = t.getAttribute('data-pzatab'); state.pzAppNurDesinf = false; pzAppRender(); var ih2 = el.querySelector('.pzaInhalt'); if(ih2) ih2.scrollTop = 0; }; });
+  var dc = document.getElementById('pzaDesinfChip'); if(dc) dc.onclick = function(){ state.pzAppNurDesinf = !state.pzAppNurDesinf; pzAppRender(); };
+  var al = document.getElementById('pzaAlle'); if(al) al.onclick = function(){ state.pzAppNurDesinf = false; pzAppRender(); };
+  el.querySelectorAll('[data-pzagid]').forEach(function(k){ k.onclick = function(){ pzAppDetails(k.getAttribute('data-pzagid')); }; });
+}
+(function(){
+  var renderOrig = render;
+  render = function(){
+    var r = renderOrig.apply(this, arguments);
+    if(!window.__pzUrlGeprueft && state.geraete && state.geraete.length){
+      window.__pzUrlGeprueft = true;
+      if(/[?&]pz=1\b/.test(location.search)) state.pzApp = true;
+    }
+    try{ pzAppRender(); }catch(e){ console.error('Perchtl Zisch', e); }
+    return r;
+  };
+})();
 
 function zeigeSpeicherFehler(err){
   var msg = 'Speichern fehlgeschlagen: ' + (err && err.message ? err.message : (err && err.name ? err.name : 'Unbekannter Fehler')) + '. Bitte Internetverbindung prüfen (Änderungen ohne Verbindung werden zwischengespeichert und automatisch nachgesendet, sobald wieder Internet da ist).';
@@ -10938,7 +11278,7 @@ function pzLiterSummeHtml(liste){
 // ---------- Neue Keg-Uebersicht (Design "Perchtl Zisch Upgrade") ----------
 function pzKegInfo(g, liste, heute){
   var sp = pzSpur(g), fs = pzFuellstand(g), di = pzDesinfInfo(g);
-  var liter = pzGroesseWert(g) || 0;
+  var liter = pzGroesseWert(g) || 0; if(liter >= 9000) liter = 0;
   var proz = sp === 'leer' ? 0 : (sp === 'voll' ? 100 : fs.proz);
   var baldLeer = sp === 'betrieb' && ((fs.rest !== undefined && fs.rest <= 7) || (proz !== null && proz !== undefined && proz < 25));
   var info = { sp: sp, fs: fs, di: di, liter: liter, proz: proz, baldLeer: baldLeer, unten: '', warn: false, ersatzFehlt: false, ort: '' };
@@ -10953,20 +11293,20 @@ function pzKegInfo(g, liste, heute){
   return info;
 }
 // Keg mit Sichtfenster: Fluessigkeit sichtbar, Nr. und Liter auf dem Fass (wie Design-Vorlage)
-function pzKegFensterHtml(g, p, art, liter){
+function pzKegFensterHtml(g, p, art, liter, basis, prozImFenster){
   var gr = liter && liter <= 12 ? 10 : (liter && liter <= 17 ? 15 : (liter && liter <= 21 ? 19 : 23));
   var b = PZ_KEG_BILDER[gr];
   var skala = gr === 10 ? 0.84 : (gr === 15 ? 0.9 : (gr === 19 ? 0.96 : 1));
-  var breite = Math.round(96 * skala), hoehe = Math.round(breite * 1.08);
+  var breite = Math.round((basis || 84) * skala), hoehe = Math.round(breite * 1.3);
   var fl = { betrieb: ['#0b8a30', '#4fe06a'], voll: ['#0d56c2', '#4fa3ff'], bald: ['#c99100', '#ffd84a'], leer: ['#b3241b', '#ff5a4a'] }[art];
   var pp = p === null || p === undefined ? null : Math.max(0, Math.min(100, p));
   var hoeheFl = pp === null ? 0 : (art === 'leer' ? 4 : Math.max(pp, 3));
   var h = '<div style="position:relative; width:' + breite + 'px; height:' + hoehe + 'px; margin:0 auto;">';
   h += '<img src="' + b.src + '" alt="" style="position:absolute; inset:0; width:100%; height:100%; filter:drop-shadow(0 3px 3px rgba(0,0,0,.35));">';
   // Beschriftung auf dem Fass
-  h += '<div style="position:absolute; left:0; right:0; top:27%; text-align:center; line-height:.95; color:#16110d; text-shadow:0 0 3px rgba(255,255,255,.95), 0 1px 0 rgba(255,255,255,.9);"><div style="font-size:' + (gr === 10 ? 13 : 15) + 'px; font-weight:900;">Nr. ' + escapeHtml(String(g.nr || '?')) + '</div><div style="font-size:' + (gr === 10 ? 9.5 : 10.5) + 'px; font-weight:800; margin-top:1px;">' + (liter ? liter + ' L' : '') + '</div></div>';
+  h += '<div style="position:absolute; left:0; right:0; top:21%; text-align:center; line-height:.92; color:#16110d; text-shadow:0 0 3px rgba(255,255,255,.95), 0 1px 0 rgba(255,255,255,.9);"><div style="font-size:' + Math.round((gr === 10 ? 13 : 15) * (basis || 84) / 84) + 'px; font-weight:900;">Nr. ' + escapeHtml(String(g.nr || '?')) + '</div><div style="font-size:' + Math.round((gr === 10 ? 9.5 : 10.5) * (basis || 84) / 84) + 'px; font-weight:800; margin-top:1px;">' + (liter ? liter + ' L' : '') + '</div></div>';
   // Sichtfenster
-  h += '<div style="position:absolute; left:17%; right:17%; top:52%; bottom:9%; border-radius:9px; overflow:hidden; background:linear-gradient(90deg,#c7ccd1,#eef1f4 45%,#c7ccd1); box-shadow:inset 0 2px 5px rgba(0,0,0,.45); border:1.5px solid rgba(255,255,255,.75);">';
+  h += '<div style="position:absolute; left:15%; right:15%; top:47%; bottom:7%; border-radius:9px; overflow:hidden; background:linear-gradient(90deg,#c7ccd1,#eef1f4 45%,#c7ccd1); box-shadow:inset 0 2px 5px rgba(0,0,0,.45); border:1.5px solid rgba(255,255,255,.75);">';
   if(hoeheFl){
     h += '<div style="position:absolute; left:0; right:0; bottom:0; height:' + hoeheFl + '%; background:linear-gradient(90deg,' + fl[0] + ',' + fl[1] + ' 50%,' + fl[0] + ');">';
     h += '<div style="position:absolute; left:0; right:0; top:-3px; height:6px; border-radius:50%; background:' + fl[1] + '; opacity:.9;"></div>';
@@ -10974,6 +11314,7 @@ function pzKegFensterHtml(g, p, art, liter){
     h += '</div>';
   }
   if(pp === null) h += '<div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:18px; font-weight:900; color:#6b5f55;">?</div>';
+  else if(prozImFenster) h += '<div style="position:absolute; left:0; right:0; bottom:16%; text-align:center; font-size:' + Math.round(breite / 4.8) + 'px; font-weight:900; color:#fff; text-shadow:0 2px 4px rgba(0,0,0,.7), 0 0 2px rgba(0,0,0,.9);">' + pp + ' %</div>';
   h += '</div></div>';
   return h;
 }
@@ -11022,15 +11363,15 @@ function pzKegKachelnHtml(liste, sichtbar){
     h += '<span style="position:absolute; top:5px; right:5px; width:22px; height:22px; border-radius:50%; background:' + farbe + '; color:#fff; font-size:12px; font-weight:900; display:flex; align-items:center; justify-content:center; box-shadow:0 1px 2px rgba(0,0,0,.3);">' + icon + '</span>';
     h += '<div style="display:flex; align-items:center; gap:2px;">';
     h += '<div style="flex:0 0 58%;">' + pzKegFensterHtml(g, p, art, i.liter) + '</div>';
-    h += '<div style="flex:1; min-width:0; text-align:center; line-height:1.05; padding-top:10px;">';
+    h += '<div style="flex:1; min-width:0; text-align:center; line-height:1.05; padding-top:16px;">';
     h += '<div style="font-size:22px; font-weight:900; color:' + farbe + '; letter-spacing:-.5px;">' + pTxt + '</div>';
     h += '<div style="font-size:12.5px; font-weight:900; color:#1c1612; margin-top:2px;">' + lTxt + '</div>';
     if(i.liter) h += '<div style="font-size:10.5px; color:#5a4f46;">von ' + i.liter + ' L</div>';
-    h += '<div style="margin-top:4px; display:inline-block; background:' + (bier ? '#b8860b' : '#1d4fa8') + '; color:#fff; border-radius:5px; font-size:9px; font-weight:800; padding:1px 4px;">' + (bier ? 'Bier' : 'Soda') + '</div>';
+    if(bier) h += '<div style="margin-top:4px; display:inline-block; background:#b8860b; color:#fff; border-radius:5px; font-size:9px; font-weight:800; padding:1px 4px;">Bier</div>';
     h += '</div></div>';
     h += '<div style="margin:6px auto 0; width:88%; background:' + farbe + '; color:#fff; border-radius:9px; font-size:12px; font-weight:800; text-align:center; padding:4px 2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 1px 2px rgba(0,0,0,.25);">' + pill + '</div>';
-    if(!i.di.keine && i.di.faellig) h += '<div style="margin:4px auto 0; width:88%; background:#ef6c00; color:#fff; border-radius:9px; font-size:10.5px; font-weight:800; text-align:center; padding:2px; white-space:nowrap;">&#128167; Desinfektion fällig</div>';
-    h += '<div style="margin-top:4px; text-align:center; font-size:11px; font-weight:700; line-height:1.2; color:' + (i.warn ? '#c23f12' : '#3a2e24') + ';">' + escapeHtml(i.unten) + '</div>';
+    if(!i.di.keine && i.di.faellig) h += '<span title="Desinfektion fällig" style="position:absolute; top:5px; left:5px; width:22px; height:22px; border-radius:50%; background:#ef6c00; color:#fff; font-size:11px; display:flex; align-items:center; justify-content:center; box-shadow:0 1px 2px rgba(0,0,0,.3);">&#128167;</span>';
+    h += '<div style="margin-top:4px; text-align:center; font-size:10.5px; font-weight:700; line-height:1.2; color:' + (i.warn ? '#c23f12' : '#6b5f55') + ';">' + escapeHtml(i.unten) + '</div>';
     if(i.ersatzFehlt) h += '<div style="text-align:center; font-size:10px; font-weight:800; color:#c23f12; line-height:1.1;">kein volles Fass bereit!</div>';
     if(i.ort) h += '<div style="text-align:center; font-size:10px; color:#6b5f55; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">&#128205; ' + escapeHtml(i.ort) + '</div>';
     h += '</div>';
@@ -11062,7 +11403,7 @@ function pzUebersichtHtml(kat, liste){
     h += pzKegZahlenHtml(liste, desinfAnz, kat, nurDesinf);
     h += pzLiterSummeHtml(liste);
     h += pzKegKachelnHtml(liste, sichtbar);
-    h += '<div class="meta" style="font-size:11px; margin-top:6px;">Kachel antippen &rarr; Befüllen, Anschließen, Leer, Desinfektion, Bearbeiten. Tipp: &bdquo;Desinf. fällig&ldquo; oben antippen zeigt nur diese.</div>';
+    h += '<div class="meta" style="font-size:11px; margin-top:6px;">Kachel antippen &rarr; Befüllen, Anschließen, Leer, Desinfektion, Bearbeiten. Oranger Tropfen links oben = Desinfektion fällig.</div>';
     h += '</div>';
     return h;
   }
@@ -21506,6 +21847,7 @@ function modalMehrMenu(){
   html += '</div>';
   // Treueprogramm direkt in der Liste (nur Chef, Janiba sen., Manuela, Sandra)
   if(istVollsicht()){
+    html += '<button type="button" class="btn block" id="mehrPerchtl" style="justify-content:flex-start; gap:10px; margin-top:8px; background:#163f8f; border-color:#163f8f; font-weight:800;">&#127866; Perchtl Zisch &ndash; Fass-Programm</button>';
     html += '<button type="button" class="btn block secondary" id="mehrTreue" style="justify-content:flex-start; gap:10px; margin-top:8px;">';
     html += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:19px; height:19px; flex-shrink:0;"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>';
     html += 'Treueprogramm (Treuekarten)</button>';
@@ -21533,6 +21875,7 @@ function modalMehrMenu(){
   document.getElementById('mehrUpdate').onclick = function(){ closeModal(); versionPruefen(true); };
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('mehrGeraetAbmelden').onclick = function(){ closeModal(); geraetAbmelden(); };
+  if(document.getElementById('mehrPerchtl')) document.getElementById('mehrPerchtl').onclick = function(){ closeModal(); pzAppOeffnen(); };
   if(document.getElementById('mehrTreue')) document.getElementById('mehrTreue').onclick = function(){ closeModal(); setTimeout(modalTreueUebersicht, 50); };
   if(document.getElementById('mehrDatenpruefung')) document.getElementById('mehrDatenpruefung').onclick = function(){ closeModal(); setTimeout(modalDatenpruefung, 50); };
   if(document.getElementById('mehrDoppelQr')) document.getElementById('mehrDoppelQr').onclick = function(){ closeModal(); setTimeout(function(){ modalDoppelteQr(''); }, 50); };
