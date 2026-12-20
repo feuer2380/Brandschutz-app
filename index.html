@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 11:00';
-var APP_VERSION_TEXT = '20.12. 11:00';
+var APP_VERSION = '2026-12-20 11:20';
+var APP_VERSION_TEXT = '20.12. 11:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21465,7 +21465,9 @@ function modalFaelligePruefungen(modus){
   var mJ = parseInt(f.monat.substring(0, 4), 10), mM = parseInt(f.monat.substring(5, 7), 10) - 1;
   var monatTitel = monatNamenFp[mM] + ' ' + mJ;
   var vonK, bisK, titel;
+  if(!f.jahr) f.jahr = mJ;
   if(f.modus === 'ueber'){ vonK = '0000-00-00'; bisK = lokTag(new Date(jetzt.getTime() - 86400000).toISOString()); titel = 'Überfällig'; }
+  else if(f.modus === 'jahr'){ vonK = f.jahr + '-01-01'; bisK = f.jahr + '-12-31'; if(f.jahr === jetzt.getFullYear()) vonK = heuteK; titel = 'Ganzes Jahr ' + f.jahr; }
   else if(f.modus === 'zeitraum'){ vonK = f.von || heuteK; bisK = f.bis || f.von || heuteK; titel = fmtDate(vonK) + (bisK !== vonK ? ' – ' + fmtDate(bisK) : ''); }
   else {
     vonK = f.monat + '-01'; bisK = lokTag(new Date(mJ, mM + 1, 0, 12).toISOString()); titel = monatTitel;
@@ -21477,14 +21479,21 @@ function modalFaelligePruefungen(modus){
   var chip = function(attr, txt, an){ return '<button type="button" ' + attr + ' style="flex:0 0 auto; border:1.5px solid ' + (an ? '#c23f12' : '#d9cbbb') + '; background:' + (an ? '#c23f12' : '#fff') + '; color:' + (an ? '#fff' : '#2b211b') + '; border-radius:16px; padding:6px 12px; font-size:14px; font-weight:700; cursor:pointer;">' + txt + '</button>'; };
   var dieserM = mKey(jetzt), naechsterM = mKey(new Date(jetzt.getFullYear(), jetzt.getMonth() + 1, 1)), uebernM = mKey(new Date(jetzt.getFullYear(), jetzt.getMonth() + 2, 1));
   var h = '<div class="modal-head"><h3>&#128203; Fällige Prüfungen</h3><button class="close" id="mClose">&times;</button></div>';
-  h += '<div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; margin-bottom:8px;">';
-  h += chip('data-fpmod="ueber"', '&#9888;&#65039; Überfällig', f.modus === 'ueber');
-  h += chip('data-fpmon="' + dieserM + '"', monatNamenFp[jetzt.getMonth()], f.modus === 'monat' && f.monat === dieserM);
-  h += chip('data-fpmon="' + naechsterM + '"', monatNamenFp[(jetzt.getMonth() + 1) % 12], f.modus === 'monat' && f.monat === naechsterM);
-  h += chip('data-fpmon="' + uebernM + '"', monatNamenFp[(jetzt.getMonth() + 2) % 12], f.modus === 'monat' && f.monat === uebernM);
-  h += chip('data-fpmod="zeitraum"', '&#128197; Datum', f.modus === 'zeitraum');
+  // Jahr waehlen + alle 12 Monate auf einen Blick (mit Anzahl Kunden)
+  h += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><button type="button" class="btn small secondary" id="fpJahrZur" style="width:auto;">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:900; font-size:20px;">' + f.jahr + '</div><button type="button" class="btn small secondary" id="fpJahrVor" style="width:auto;">&rsaquo;</button></div>';
+  h += '<div style="display:flex; gap:6px; margin-bottom:6px;">' + chip('data-fpmod="ueber"', '&#9888;&#65039; Überfällig', f.modus === 'ueber') + chip('data-fpmod="jahr"', '&#128197; Ganzes Jahr', f.modus === 'jahr') + chip('data-fpmod="zeitraum"', 'Datum', f.modus === 'zeitraum') + '</div>';
+  h += '<div style="display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:5px; margin-bottom:10px;">';
+  for(var mi = 0; mi < 12; mi++){
+    var mk = f.jahr + '-' + ('0' + (mi + 1)).slice(-2);
+    var mVon = mk + '-01', mBis = lokTag(new Date(f.jahr, mi + 1, 0, 12).toISOString());
+    var vorbei = mBis < heuteK;
+    if(mk === dieserM) mVon = heuteK;
+    var anzK = vorbei ? 0 : fpSammeln(mVon, mBis, '').length;
+    var an = f.modus === 'monat' && f.monat === mk;
+    h += '<button type="button" data-fpmon="' + mk + '" style="position:relative; border:1.5px solid ' + (an ? '#c23f12' : '#d9cbbb') + '; background:' + (an ? '#c23f12' : (vorbei ? '#f1ece6' : '#fff')) + '; color:' + (an ? '#fff' : (vorbei ? '#a99c8f' : '#2b211b')) + '; border-radius:10px; padding:7px 2px; font-size:13.5px; font-weight:800;">' + monatNamenFp[mi].substring(0, 3) + (monatNamenFp[mi].length > 3 ? '.' : '') + (anzK ? '<span style="position:absolute; top:-6px; right:-4px; min-width:18px; height:18px; border-radius:9px; background:' + (an ? '#fff' : '#e8541e') + '; color:' + (an ? '#c23f12' : '#fff') + '; font-size:10.5px; line-height:18px; padding:0 4px;">' + anzK + '</span>' : '') + '</button>';
+  }
   h += '</div>';
-  if(f.modus === 'monat') h += '<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><button type="button" class="btn small secondary" id="fpZur">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:800; font-size:17px;">' + monatTitel + '</div><button type="button" class="btn small secondary" id="fpVor">&rsaquo;</button></div>';
+  if(f.modus === 'monat') h += '<div style="text-align:center; font-weight:800; font-size:17px; margin-bottom:8px;">' + monatTitel + '</div>';
   if(f.modus === 'zeitraum') h += '<div style="display:flex; gap:8px; margin-bottom:8px;"><div style="flex:1;"><label>von</label><input type="date" id="fpVon" value="' + escapeHtml(f.von || heuteK) + '"></div><div style="flex:1;"><label>bis</label><input type="date" id="fpBis" value="' + escapeHtml(f.bis || f.von || heuteK) + '"></div></div>';
   h += '<input type="search" id="fpSuch" autocomplete="off" placeholder="&#128269; Kunde, Ort oder Kundennummer suchen" value="' + escapeHtml(f.such) + '" style="margin-bottom:8px;">';
   if(istVollsicht() && state.dashPerson) h += '<div style="background:#fff4d6; border:1px solid #e0a800; border-radius:10px; padding:6px 10px; margin-bottom:8px; font-size:13.5px;">Gefiltert nach: <b>' + escapeHtml(state.dashPerson === '__ohne' ? 'nicht zugeteilt' : state.dashPerson) + '</b> (wie auf der Übersicht)</div>';
@@ -21523,6 +21532,8 @@ function modalFaelligePruefungen(modus){
   document.getElementById('mClose').onclick = closeModal;
   document.querySelectorAll('[data-fpmod]').forEach(function(b){ b.onclick = function(){ f.modus = b.getAttribute('data-fpmod'); modalFaelligePruefungen(); }; });
   document.querySelectorAll('[data-fpmon]').forEach(function(b){ b.onclick = function(){ f.modus = 'monat'; f.monat = b.getAttribute('data-fpmon'); modalFaelligePruefungen(); }; });
+  if(document.getElementById('fpJahrZur')) document.getElementById('fpJahrZur').onclick = function(){ f.jahr = f.jahr - 1; f.monat = f.jahr + f.monat.substring(4); modalFaelligePruefungen(); };
+  if(document.getElementById('fpJahrVor')) document.getElementById('fpJahrVor').onclick = function(){ f.jahr = f.jahr + 1; f.monat = f.jahr + f.monat.substring(4); modalFaelligePruefungen(); };
   if(document.getElementById('fpZur')) document.getElementById('fpZur').onclick = function(){ f.monat = mKey(new Date(mJ, mM - 1, 1)); modalFaelligePruefungen(); };
   if(document.getElementById('fpVor')) document.getElementById('fpVor').onclick = function(){ f.monat = mKey(new Date(mJ, mM + 1, 1)); modalFaelligePruefungen(); };
   ['fpVon', 'fpBis'].forEach(function(id){ var el = document.getElementById(id); if(el) el.onchange = function(){ f.von = document.getElementById('fpVon').value; f.bis = document.getElementById('fpBis').value; if(f.bis && f.von && f.bis < f.von) f.bis = f.von; modalFaelligePruefungen(); }; });
