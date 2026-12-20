@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 15:40';
-var APP_VERSION_TEXT = '20.12. 15:40';
+var APP_VERSION = '2026-12-20 16:10';
+var APP_VERSION_TEXT = '20.12. 16:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -18621,7 +18621,7 @@ function modalStempelQr(){
 // ---------- Soll-Stunden, Plus-/Minusstunden (Zeitkonto) ----------
 // Gespeichert in einstellungen/zeitSoll: { liste: { "Name": { soll: Std/Monat, woche: Std/Woche (nur Info), gut: Std je Urlaubs-/Feiertag, ab: "JJJJ-MM", uebertrag: Std } } }
 var ZEIT_SOLL_STANDARD = {
-  'Janiba Wolfgang': { soll: 20, ab: '2026-12', uebertrag: 0 },
+  'Janiba Wolfgang': { soll: 86.67, woche: 20, ab: '2026-12', uebertrag: 0 },
   'Mayerhofer Tobias': { soll: 20, woche: 4, ab: '2026-12', uebertrag: 0 },
   'Harris Sandra': { soll: 130, woche: 30, ab: '2026-12', uebertrag: 0 }
 };
@@ -18697,13 +18697,14 @@ function modalZeitSoll(){
   var feld = 'width:100%; min-width:0; box-sizing:border-box; font-size:17px; padding:10px; border:1.5px solid #d9cbbb; border-radius:10px; background:#fff;';
   var lbl = 'display:block; font-size:12px; color:#6b5f55; margin-bottom:3px;';
   var h = '<div class="modal-head"><h3>&#9201; Soll-Stunden &amp; Zeitkonto</h3><button class="close" id="mClose">&times;</button></div>';
-  h += '<div class="meta" style="margin-bottom:10px;">Trag die <b>Stunden pro Woche</b> ein &ndash; die App rechnet den Monat selbst aus (Woche &times; 52 &divide; 12). Nur Brandschutztechnik, Bad und Eislaufplatz zählen nicht. Leer = kein Zeitkonto.</div>';
+  h += '<div class="meta" style="margin-bottom:10px;">Entweder <b>pro Monat</b> eintragen (z.B. 20) <b>oder</b> pro Woche (z.B. 30 &rarr; die App rechnet 130 im Monat). Nur Brandschutztechnik, Bad und Eislaufplatz zählen nicht. Leer = kein Zeitkonto.</div>';
   zeitMitarbeiterNamen().forEach(function(n, i){
     var s = alle[n] || {};
     h += '<div class="card" style="padding:10px; margin-bottom:8px;"><b style="font-size:16px;">' + escapeHtml(n) + '</b>';
     h += '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px;">';
-    h += '<div style="min-width:0;"><span style="' + lbl + '">Stunden pro Woche</span><input class="zsWoche" data-i="' + i + '" type="text" inputmode="decimal" autocomplete="off" style="' + feld + '" value="' + (s.woche ? String(s.woche).replace('.', ',') : '') + '" placeholder="z.B. 30"></div>';
-    h += '<div style="min-width:0;"><span style="' + lbl + '">= Stunden pro Monat</span><input class="zsSoll" data-i="' + i + '" type="text" inputmode="decimal" autocomplete="off" style="' + feld + '" value="' + (s.soll ? String(Math.round(s.soll * 100) / 100).replace('.', ',') : '') + '" placeholder="z.B. 130"></div>';
+    var sf = zeitSollFuer(n);
+    h += '<div style="min-width:0;"><span style="' + lbl + '"><b>Stunden pro MONAT</b></span><input class="zsSoll" data-i="' + i + '" type="text" inputmode="decimal" autocomplete="off" style="' + feld + ' font-weight:800;" value="' + (sf ? String(Math.round(sf.soll * 100) / 100).replace('.', ',') : '') + '" placeholder="z.B. 20"></div>';
+    h += '<div style="min-width:0;"><span style="' + lbl + '">oder pro WOCHE</span><input class="zsWoche" data-i="' + i + '" type="text" inputmode="decimal" autocomplete="off" style="' + feld + '" value="' + (sf && sf.woche ? String(sf.woche).replace('.', ',') : '') + '" placeholder="z.B. 30"></div>';
     h += '<div style="min-width:0;"><span style="' + lbl + '">Gutschrift je Urlaubstag (h)</span><input class="zsGut" data-i="' + i + '" type="text" inputmode="decimal" autocomplete="off" style="' + feld + '" value="' + (s.gut !== undefined ? String(s.gut).replace('.', ',') : '') + '" placeholder="automatisch"></div>';
     h += '<div style="min-width:0;"><span style="' + lbl + '">Zählen ab (Monat)</span><input class="zsAb" data-i="' + i + '" type="month" style="' + feld + ' padding:8px 6px;" value="' + escapeHtml(s.ab || '2026-12') + '"></div>';
     h += '<div style="min-width:0; grid-column:1 / span 2;"><span style="' + lbl + '">Übertrag vorher (h, Minus mit &minus;)</span><input class="zsUeb" data-i="' + i + '" type="text" inputmode="text" autocomplete="off" style="' + feld + '" value="' + (s.uebertrag ? String(s.uebertrag).replace('.', ',') : '') + '" placeholder="0"></div>';
@@ -18714,6 +18715,7 @@ function modalZeitSoll(){
   document.getElementById('mClose').onclick = closeModal;
   var zahl = function(v){ v = String(v || '').trim().replace(/\s/g, '').replace(',', '.').replace('−', '-').replace('–', '-'); var x = parseFloat(v); return isNaN(x) ? null : x; };
   // Woche -> Monat automatisch
+  document.querySelectorAll('.zsSoll').forEach(function(m){ m.addEventListener('input', function(){ var w = document.querySelector('.zsWoche[data-i="' + m.getAttribute('data-i') + '"]'); if(w) w.value = ''; }); });
   document.querySelectorAll('.zsWoche').forEach(function(w){
     w.addEventListener('input', function(){
       var x = zahl(w.value), m = document.querySelector('.zsSoll[data-i="' + w.getAttribute('data-i') + '"]');
