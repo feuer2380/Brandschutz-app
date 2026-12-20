@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 19:40';
-var APP_VERSION_TEXT = '20.12. 19:40';
+var APP_VERSION = '2026-12-20 20:05';
+var APP_VERSION_TEXT = '20.12. 20:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10750,7 +10750,7 @@ function renderKundeDetail(kundeId){
       if(ablaufjahrRM){
         var ablaufJetzt = new Date().getFullYear();
         var ablaufCls = ablaufjahrRM <= ablaufJetzt ? 'warn' : (ablaufjahrRM - ablaufJetzt <= 1 ? 'soon' : 'ok');
-        badgesExtra += '<span class="badge ' + ablaufCls + '">Ablauf: ' + ablaufjahrRM + '</span>';
+
       }
       var akkuStatusBadge = akkutauschStatus(g);
       if(akkuStatusBadge) badgesExtra += '<span class="badge ' + akkuStatusBadge.cls + '">' + akkuStatusBadge.label + '</span>';
@@ -10960,16 +10960,36 @@ function rwaPaketHtml(kundeId, key, teile){
   var datumWert = (state.schnellDatumWerte && state.schnellDatumWerte['rwa|' + key]) || heuteIso;
   var keyAttr = escapeHtml(key);
   var h = '';
-  h += '<div class="device-item rwa-paket" id="rwaKarte_' + rwaAnkerId(key) + '" style="flex-direction:column; align-items:stretch; border-left:5px solid #c23f12; background:#fff8f4;">';
-  h += '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">';
-  h += '<div style="flex:1; min-width:0;"><strong>&#128293; RWA-Anlage &middot; ' + escapeHtml(key) + '</strong><br><span class="meta">' + teile.length + ' Bauteil' + (teile.length === 1 ? '' : 'e') + ' (Zentrale, Notstrom, Taster, Öffnungen &hellip;) als ein Paket</span></div>';
-  h += '<div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">';
-  h += '<span class="badge ' + st.cls + '">' + st.label + '</span>';
-  h += '<button type="button" class="btn secondary small" data-rwaqr="' + keyAttr + '" style="padding:5px 9px;">QR</button>';
-  if(repAnz) h += '<span class="badge soon">' + repAnz + '&times; Reparatur</span>';
+  var ksR = kartenStatus({ naechstePruefung: naechste, letztePruefung: letzte }, st);
+  var stdR = '';
+  for(var j = 0; j < teile.length; j++){ if(teile[j].standort){ stdR = teile[j].standort; break; } }
+  var suchR = ('rwa ' + key + ' ' + teile.map(function(t){ return (t.typ || '') + ' ' + (t.seriennummer || '') + ' ' + (t.standort || ''); }).join(' ')).toLowerCase();
+  h += '<div class="device-item rwa-paket gk-karte" id="rwaKarte_' + rwaAnkerId(key) + '" data-gksuche="' + escapeHtml(suchR) + '" style="flex-direction:column; align-items:stretch; --gkf:' + ksR.farbe + '; --gkg:' + ksR.farbe + '22;">';
+  var statusR = '<span class="gk-status" style="background:' + ksR.farbe + ';">' + (ksR.farbe === '#2e7d32' ? '&#10003; ' : (ksR.farbe === '#d32f2f' ? '&#9888; ' : '&#128197; ')) + ksR.label + '</span>';
+  h += '<div class="gk">';
+  h += '<div class="gk-bild"><div style="width:104px; height:121px; border-radius:14px; background:linear-gradient(180deg,#fff4ee,#fde3d6); border:1px solid #f1cdbb; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;"><span style="font-size:46px;">&#127788;&#65039;</span><b style="font-size:13px; color:#c23f12;">RWA</b></div></div>';
+  h += '<div class="gk-info">';
+  h += '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;"><span style="font-size:14px; font-weight:900; white-space:nowrap;">RWA-Anlage</span><span class="nur-schmal">' + statusR + '</span></div>';
+  h += '<div style="font-size:16px; font-weight:800; line-height:1.15; margin-top:3px;">' + escapeHtml(key) + '</div>';
+  h += '<div style="font-size:13px; margin-top:2px; color:#444;">' + teile.length + ' Bauteil' + (teile.length === 1 ? '' : 'e') + ' &bull; Zentrale, Notstrom, Taster, Öffnungen</div>';
+  if(stdR && stdR !== key) h += '<div style="font-size:14px; font-weight:800; margin-top:3px;"><span style="color:#d32f2f;">&#128205;</span> ' + escapeHtml(stdR) + '</div>';
+  if(repAnz) h += '<div style="margin-top:4px;"><span class="badge soon">' + repAnz + '&times; Reparatur offen</span></div>';
+  if(alleHeute) h += '<div class="meta" style="margin-top:4px; color:var(--ok); font-weight:700;">&#10003; Ganze Anlage bereits geprüft</div>';
+  h += '</div>';
+  var npF = naechste ? (daysUntil(naechste) < 0 ? '#d32f2f' : (daysUntil(naechste) <= 30 ? '#ef8a17' : '#2e7d32')) : '';
+  var dzR = function(ic, l, v, f){ return '<div class="gk-dz"><span class="ic">' + ic + '</span><div style="min-width:0;"><div class="l">' + l + '</div><div class="v"' + (f ? ' style="color:' + f + ';"' : '') + '>' + v + '</div></div></div>'; };
+  h += '<div class="gk-daten">';
+  h += dzR('&#128197;', 'Letzte Prüfung', letzte ? fmtDate(letzte) : '–');
+  h += dzR('&#128198;', 'Nächste Prüfung', naechste ? fmtDate(naechste) : '–', npF);
+  h += dzR('&#129520;', 'Bauteile', String(teile.length));
+  h += dzR('&#128295;', 'Reparaturen offen', String(repAnz), repAnz ? '#ef8a17' : '');
+  h += '</div>';
+  h += '<div class="gk-aktion"><div class="nur-breit" style="justify-content:center;">' + statusR + '</div><div class="gk-knoepfe">';
+  h += '<button type="button" data-rwaqr="' + keyAttr + '"><span style="font-size:16px;">&#9638;</span>QR</button>';
+  h += '<button type="button" data-rwaverlauf="' + keyAttr + '"><span style="font-size:16px;">&#128339;</span>Verlauf</button>';
+  h += '<button type="button" data-rwapaketauf="' + keyAttr + '"><span style="font-size:16px;">' + (offen ? '&#9650;' : '&#9660;') + '</span>Bauteile</button>';
   h += '</div></div>';
-  if(alleHeute) h += '<div class="meta" style="margin-top:6px; color:var(--ok); font-weight:600;">&#10003; Ganze Anlage bereits geprüft</div>';
-  if(letzte || naechste) h += '<div class="meta" style="margin-top:6px; font-size:12px;">' + (letzte ? 'Zuletzt geprüft: <b>' + fmtDate(letzte) + '</b>' : '') + (letzte && naechste ? ' &middot; ' : '') + (naechste ? 'Nächste: <b>' + fmtDate(naechste) + '</b>' : '') + '</div>';
+  h += '</div>';
   h += '<div style="display:flex; align-items:center; gap:6px; margin-top:6px;">';
   h += '<label style="font-size:11px; color:var(--muted); flex-shrink:0;">Prüfung eintragen am</label>';
   h += '<input type="date" class="rwaPaketDatum" data-rwakey="' + keyAttr + '" value="' + datumWert + '" style="flex:1; min-width:0; padding:4px 6px; font-size:12px; box-sizing:border-box;">';
@@ -10979,7 +10999,6 @@ function rwaPaketHtml(kundeId, key, teile){
   h += '<button type="button" class="btn small secondary" style="flex:1;" data-rwapaket="' + keyAttr + '" data-erg="reparatur">Mängel / Reparatur</button>';
   h += '</div>';
   h += '<div style="display:flex; gap:6px; margin-top:6px;">';
-  h += '<button type="button" class="btn small secondary" style="flex:2;" data-rwapaketauf="' + keyAttr + '">' + (offen ? '&#9650; Bauteile ausblenden' : '&#9660; Bauteile einzeln (' + teile.length + ')') + '</button>';
   if(!istEingeschraenkt()) h += '<button type="button" class="btn small secondary" style="flex:1; color:#c23f12; border-color:#e6b19d;" data-rwapaketloeschen="' + keyAttr + '">Anlage löschen</button>';
   h += '</div>';
   h += '</div>';
@@ -13427,8 +13446,8 @@ function geraetBildHtml(g, gross){
   var foto = geraetModellFoto(g);
   if(foto) return '<div style="' + box + ' background:#fff;"><img src="' + foto + '" alt="" style="width:100%; height:100%; object-fit:contain;"></div>';
   if(kat !== 'Feuerlöscher'){
-    var ic = {'RWA-Anlage':'&#127788;&#65039;','Notbeleuchtung':'&#128161;','Rauchmelder':'&#128680;','Brandschutzbegehung':'&#128203;','Brandschutzklappen':'&#127744;','Brandschutztüren':'&#128682;'}[kat] || '&#128295;';
-    return '<div style="' + box + ' font-size:44px;">' + ic + '</div>';
+    var kd = {'RWA-Anlage':['&#127788;&#65039;','RWA','#fff4ee','#fde3d6','#c23f12'],'Notbeleuchtung':['&#128161;','NOTLICHT','#f2fbf3','#d5f0da','#2e7d32'],'Rauchmelder':['&#128680;','RAUCHMELDER','#fff8f0','#ffe7c9','#b35c00'],'Brandschutzbegehung':['&#128203;','BEGEHUNG','#f2f6fd','#dbe7fa','#1d5fa8'],'Brandschutzklappen':['&#127744;','KLAPPE','#f4f4f6','#e2e2ea','#555'],'Brandschutztüren':['&#128682;','TÜR','#fbf4ee','#efdccb','#7a4a1d']}[kat] || ['&#128295;', String(kat).toUpperCase().slice(0, 11), '#f6f4f1', '#e7e2da', '#555'];
+    return '<div style="' + box + ' flex-direction:column; gap:2px; background:linear-gradient(180deg,' + kd[2] + ',' + kd[3] + ');"><span style="font-size:' + Math.round(bw * 0.44) + 'px; line-height:1;">' + kd[0] + '</span><b style="font-size:11px; color:' + kd[4] + '; letter-spacing:.04em;">' + kd[1] + '</b></div>';
   }
   var lm = geraetLoeschmittel(g);
   var band = {wasser:'#1d6fd1', schaum:'#e8c21b', pulver:'#ffffff', co2:'#222222', fett:'#d9a400'}[lm] || '#ffffff';
@@ -13540,7 +13559,7 @@ function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
   h += '<div class="gk-bild modellFotoBtn" data-gid="' + g.id + '" style="position:relative; cursor:pointer;">' + geraetBildHtml(g, 104) + (istEingeschraenkt() ? '' : '<span style="position:absolute; right:-3px; bottom:-3px; width:22px; height:22px; border-radius:50%; background:#fff; border:1px solid #e6dfd6; display:flex; align-items:center; justify-content:center; font-size:12px; box-shadow:0 1px 3px rgba(0,0,0,.15);">&#128247;</span>') + '</div>';
   // Info
   h += '<div class="gk-info">';
-  h += '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">';
+  h += '<div style="display:flex; justify-content:space-between; align-items:center; gap:4px 6px; flex-wrap:wrap;">';
   h += '<span style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;"><span style="font-size:14px; font-weight:900;">Nr. ' + katNr + '</span><span class="nur-breit">' + herstellerLogoHtml(g) + '</span>' + (katBadgeZeigen ? '<span class="badge blau" style="font-size:10px; padding:1px 6px;">' + escapeHtml(g.kategorie) + '</span>' : '') + '</span>';
   h += '<span class="nur-schmal">' + statusHtml + '</span>';
   h += '</div>';
@@ -13587,6 +13606,15 @@ function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
     h += dz('&#128295;', 'Innenrevision', irTxt, irFarbe);
     h += dz('&#9203;', 'Ausscheiden', ausTxt, ausFarbe);
   }
+  else if(kat === 'Rauchmelder'){
+    var rmA = rauchmelderAblaufjahr(g);
+    h += dz('&#9203;', 'Austausch (10 J.)', rmA ? String(rmA) : '–', rmA ? (rmA <= jetztJ ? '#d32f2f' : (rmA - jetztJ <= 1 ? '#ef8a17' : '#2e7d32')) : '');
+    h += dz('&#128197;', 'Baujahr', g.baujahr ? escapeHtml(String(g.baujahr)) : '–');
+  } else {
+    var akS = akkutauschStatus(g);
+    if(akS) h += dz('&#128267;', 'Akku', akS.label.replace(/^Akku(tausch)?:?\s*/i, ''), akS.cls === 'warn' ? '#d32f2f' : (akS.cls === 'soon' ? '#ef8a17' : '#2e7d32'));
+    if(g.baujahr) h += dz('&#128197;', 'Baujahr', escapeHtml(String(g.baujahr)));
+  }
   h += '</div>';
   // Aktion
   h += '<div class="gk-aktion">';
@@ -13600,11 +13628,12 @@ function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
   h += '</div>';
   return h;
 }
-function modalGeraetVerlauf(gid){
-  var g = geraetById(gid);
+function modalGeraetVerlauf(gid, gidsListe, titelText){
+  var g = gidsListe ? { typ: titelText || 'RWA-Anlage' } : geraetById(gid);
   if(!g) return;
   var ev = [];
-  state.pruefungen.filter(function(p){ return p.geraetId === gid && p.erledigt; }).forEach(function(p){
+  var gids = gidsListe || [gid];
+  state.pruefungen.filter(function(p){ return gids.indexOf(p.geraetId) >= 0 && p.erledigt; }).forEach(function(p){
     var erg = p.ergebnis || 'In Ordnung';
     var art = /reparatur/i.test(erg) ? 'rep' : (/ausgeschieden|ausscheiden/i.test(erg) ? 'aus' : 'ok');
     ev.push({ d: p.erledigtAm || p.datum, art: art, titel: erg, wer: p.erledigtVon, text: p.bemerkung || p.notiz || '', p: p });
@@ -29747,6 +29776,14 @@ function bindDynamic(){
     });
   };
   if(gkSu){ gkSu.oninput = gkSucheAnwenden; if(gkSu.value) gkSucheAnwenden(); }
+  document.querySelectorAll('[data-rwaverlauf]').forEach(function(b){
+    b.onclick = function(e){
+      e.stopPropagation();
+      var key = b.getAttribute('data-rwaverlauf');
+      var ids = state.geraete.filter(function(x){ return x.kundeId === state.activeKundeId && (x.kategorie || '').trim() === 'RWA-Anlage' && !x.ausgeschieden && rwaPaketSchluessel(x) === key; }).map(function(x){ return x.id; });
+      modalGeraetVerlauf(null, ids, 'RWA-Anlage ' + key);
+    };
+  });
   document.querySelectorAll('.geraetBearbBtn').forEach(function(b){
     b.onclick = function(e){ e.stopPropagation(); modalGeraetBearbeiten(b.getAttribute('data-gid')); };
   });
