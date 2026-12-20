@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 08:50';
-var APP_VERSION_TEXT = '20.12. 08:50';
+var APP_VERSION = '2026-12-20 09:10';
+var APP_VERSION_TEXT = '20.12. 09:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1108,7 +1108,9 @@ function pzFlascheFensterHtml(g, p, art, basis, prozImFenster){
 function pzPreise(){
   var e = (state.einstellungen || []).filter(function(x){ return x.id === 'pzPreise'; })[0] || {};
   var z = function(v, d){ return v !== undefined && v !== null && v !== '' ? (parseFloat(v) || 0) : d; };
-  return { soda: z(e.soda, 0), bier: z(e.bier, 0), co2Fuellung: z(e.co2Fuellung, 6.9), co2Gramm: parseFloat(e.co2Gramm) || 425,
+  // Werte aus Rechnung 02/26 (KGV Perchtoldsdorf): Soda 150 L = 162 EUR, Bier 50 L = 191,88 EUR, Kohlensaeure 4 kg = 56 EUR
+  var alt = !e.soda && !e.bier;
+  return { soda: alt ? 1.08 : z(e.soda, 1.08), bier: alt ? 3.84 : z(e.bier, 3.84), co2Fuellung: alt ? 14 : z(e.co2Fuellung, 14), co2Gramm: alt ? 1000 : (parseFloat(e.co2Gramm) || 1000),
            ekSoda: z(e.ekSoda, 0.935), ekBier: z(e.ekBier, 3.08), ekCo2Kg: z(e.ekCo2Kg, 9.5) };
 }
 function pzEuro(x){ return (Math.round(x * 100) / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' €'; }
@@ -1138,6 +1140,18 @@ function pzUmsatzDaten(jahr){
 }
 function modalPzUmsatz(jahr){
   jahr = jahr || String(new Date().getFullYear());
+  // Preise aus der Rechnung einmalig fix speichern (damit sie auf allen Geraeten gleich sind)
+  try{
+    var eP = (state.einstellungen || []).filter(function(x){ return x.id === 'pzPreise'; })[0];
+    if(!eP || (!eP.soda && !eP.bier)){
+      var pv = pzPreise();
+      var neuP = Object.assign({}, eP || {}, { id: 'pzPreise', soda: pv.soda, bier: pv.bier, co2Fuellung: pv.co2Fuellung, co2Gramm: pv.co2Gramm, ekSoda: pv.ekSoda, ekBier: pv.ekBier, ekCo2Kg: pv.ekCo2Kg });
+      if(!state.einstellungen) state.einstellungen = [];
+      var iP = state.einstellungen.findIndex(function(x){ return x.id === 'pzPreise'; });
+      if(iP >= 0) state.einstellungen[iP] = neuP; else state.einstellungen.push(neuP);
+      dbPut('einstellungen', neuP, function(){});
+    }
+  }catch(ePz){}
   var u = pzUmsatzDaten(jahr);
   var MON = ['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
   var jahre = u.jahre.slice(); if(jahre.indexOf(jahr) < 0) jahre.unshift(jahr);
