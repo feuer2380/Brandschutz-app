@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 17:55';
-var APP_VERSION_TEXT = '20.12. 17:55';
+var APP_VERSION = '2026-12-20 19:10';
+var APP_VERSION_TEXT = '20.12. 19:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10628,6 +10628,7 @@ function renderKundeDetail(kundeId){
     }
     if(nurFaellig) geraeteGefiltert = geraeteGefiltert.filter(istFaelligG);
     var kdRfModus = state.kdReihenfolge === kundeId;
+    html += '<button type="button" class="btn small" onclick="var t=document.querySelector(\'.tabbtn[data-tab=scan]\'); if(t) t.click();" style="margin:8px 6px 4px 0; background:#1d5fa8; border-color:#1d5fa8; color:#fff;">&#128247; Gerät scannen</button>';
     html += '<button type="button" class="btn small ' + (kdRfModus ? '' : 'secondary') + '" onclick="state.kdReihenfolge = (state.kdReihenfolge === \'' + kundeId + '\') ? null : \'' + kundeId + '\'; render();" style="margin:8px 0 4px;">' + (kdRfModus ? '&#10003; Fertig mit Verschieben' : '&#8597; Reihenfolge ändern') + '</button>';
     if(kdRfModus) html += '<div class="meta" style="margin:2px 0 6px; color:#1d5fa8;">Mit &#9650; &#9660; ein Gerät nach oben oder unten schieben, oder mit &bdquo;An Stelle&ldquo; direkt an eine Nummer setzen. Die Nummern werden dabei neu vergeben.</div>';
     var geraeteNachNr = geraeteGefiltert.slice().sort(function(a,b){ return geraeteSortierVergleich(a, b); });
@@ -10669,14 +10670,14 @@ function renderKundeDetail(kundeId){
       }
       var st = istFuellKategorie(katKey) ? statusFuerAbfuellAlter(g.abfuelldatum, g.leer) : statusForDate(g.naechstePruefung);
       var bj = (istInnenrevisionspflichtig(g) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null);
-      html += '<div class="device-item" data-gid="' + g.id + '" style="flex-direction:column; align-items:stretch;">';
+      html += '<div class="device-item" data-gid="' + g.id + '" style="flex-direction:column; align-items:stretch; border-left:5px solid ' + kartenStatus(g, st).farbe + '; padding-left:8px; padding-top:8px; padding-bottom:8px; margin-bottom:2px;">';
       if(kdRfModus && !g.ausgeschieden){
         var rfB = 'border:1px solid #1d5fa8; background:#e3effc; color:#1d5fa8; border-radius:10px; font-weight:800; cursor:pointer;';
         html += '<div style="display:flex; gap:6px; margin-bottom:6px;" onclick="event.stopPropagation();"><button type="button" onclick="event.stopPropagation(); geraetVerschieben(\'' + g.id + '\', -1);" style="' + rfB + ' flex:1; padding:8px; font-size:16px;">&#9650; rauf</button><button type="button" onclick="event.stopPropagation(); geraetVerschieben(\'' + g.id + '\', 1);" style="' + rfB + ' flex:1; padding:8px; font-size:16px;">&#9660; runter</button><button type="button" onclick="event.stopPropagation(); geraetAnStelle(\'' + g.id + '\');" style="' + rfB + ' flex:1; padding:8px; font-size:14px;">An Stelle &hellip;</button></div>';
       }
       var katBadgeZeigen = g.kategorie && g.kategorie !== 'Feuerlöscher' && state.kundeGeraeteKatFilter !== katKey;
       var badgesExtra = '';
-      if(bj) badgesExtra += '<span class="badge ' + bj.cls + '">' + bj.label + '</span>';
+      if(bj && !/^(Innenrevision:|Ausscheiden:)/.test(bj.label)) badgesExtra += '<span class="badge ' + bj.cls + '">' + bj.label + '</span>';
       var ablaufjahrRM = rauchmelderAblaufjahr(g);
       if(ablaufjahrRM){
         var ablaufJetzt = new Date().getFullYear();
@@ -13382,66 +13383,168 @@ function geraetBildHtml(g, gross){
     + '</svg>';
   return '<div style="' + box + ' background:linear-gradient(180deg,#fafafa,#ecebe8);">' + svg + '</div>';
 }
+function kartenStatus(g, st){
+  var kat = (g.kategorie || 'Feuerlöscher').trim();
+  if(istFuellKategorie(kat)) return { farbe: st.cls === 'warn' ? '#d32f2f' : (st.cls === 'soon' ? '#ef8a17' : '#2e7d32'), label: st.label };
+  if(g.ausgeschieden) return { farbe:'#7a7a7a', label:'Ausgeschieden' };
+  if(!g.naechstePruefung) return { farbe:'#2e7d32', label: g.letztePruefung ? 'In Ordnung' : 'Kein Termin' };
+  var du = daysUntil(g.naechstePruefung);
+  if(du < 0) return { farbe:'#d32f2f', label:'Überfällig' + (du < -1 ? ' (' + (-du) + ' T.)' : '') };
+  if(du <= 30) return { farbe:'#ef8a17', label:'Bald fällig (' + du + ' T.)' };
+  return { farbe:'#2e7d32', label:'In Ordnung' };
+}
+function geraetIstJohnson(g){ return /johnson|\btfe\b/i.test((g.fabrikat || '') + ' ' + (g.typ || '')); }
+function herstellerLogoHtml(g){
+  var fab = geraetFabrikat(g);
+  if(!fab) return '';
+  var k = 'herstellerlogo_' + fab.toLowerCase().replace(/[^a-z0-9]/g, '');
+  var e = (state.einstellungen || []).filter(function(x){ return x.id === k; })[0];
+  var inhalt = e && e.bild ? '<img src="' + e.bild + '" alt="" style="height:18px; max-width:70px; object-fit:contain; display:block;">' : '<span style="font-size:10px; font-weight:900; letter-spacing:.06em;">' + escapeHtml(fab.toUpperCase()) + '</span>';
+  return '<span class="herstellerLogoBtn" data-fab="' + escapeHtml(fab) + '" style="display:inline-flex; align-items:center; height:22px; padding:0 6px; border-radius:6px; background:#fff; border:1px solid #d9d2c8; color:#333; vertical-align:middle; cursor:pointer;">' + inhalt + '</span>';
+}
+function fotoWaehlenUndSpeichern(id, W, H, extra, fertig){
+  var inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.onchange = function(){
+    var f = inp.files && inp.files[0];
+    if(inp.parentNode) inp.parentNode.removeChild(inp);
+    if(!f) return;
+    var rd = new FileReader();
+    rd.onload = function(){
+      var img = new Image();
+      img.onload = function(){
+        var c = document.createElement('canvas'); c.width = W; c.height = H;
+        var x = c.getContext('2d'); x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+        var sk = Math.min(W / img.width, H / img.height), w = img.width * sk, hh = img.height * sk;
+        x.drawImage(img, (W - w) / 2, (H - hh) / 2, w, hh);
+        var obj = Object.assign({ id: id, bild: c.toDataURL('image/jpeg', 0.82), geaendert: new Date().toISOString() }, extra || {});
+        pzEinstSpeichern(obj, function(){ if(fertig) fertig(); });
+      };
+      img.onerror = function(){ toast('Foto konnte nicht gelesen werden'); };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(f);
+  };
+  inp.click();
+}
+function modalHerstellerLogo(fab){
+  var k = 'herstellerlogo_' + fab.toLowerCase().replace(/[^a-z0-9]/g, '');
+  var e = (state.einstellungen || []).filter(function(x){ return x.id === k; })[0];
+  var h = '<h2>Herstellerlogo ' + escapeHtml(fab) + '</h2>';
+  h += '<div class="meta" style="margin-bottom:10px;">Fotografiere das Logo z.B. vom Etikett eines ' + escapeHtml(fab) + '-Löschers, möglichst eng zugeschnitten. Es erscheint dann klein neben dem Fabrikat bei allen ' + escapeHtml(fab) + '-Geräten.</div>';
+  if(e && e.bild) h += '<div style="text-align:center; margin-bottom:10px;"><img src="' + e.bild + '" style="max-height:60px; max-width:220px; border:1px solid #ddd; border-radius:6px;"></div>';
+  h += '<button class="btn" id="hlNeu" style="width:100%;">&#128247; Logo fotografieren / auswählen</button>';
+  if(e && e.bild) h += '<button class="btn secondary" id="hlWeg" style="width:100%; margin-top:8px; color:#c23f12;">Logo entfernen (nur Name)</button>';
+  h += '<button class="btn secondary" style="width:100%; margin-top:8px;" onclick="closeModal()">Schließen</button>';
+  openModal(h);
+  document.getElementById('hlNeu').onclick = function(){
+    fotoWaehlenUndSpeichern(k, 240, 80, { hersteller: fab }, function(){ closeModal(); render(); toast('Logo gespeichert'); });
+  };
+  var w = document.getElementById('hlWeg');
+  if(w) w.onclick = function(){
+    state.einstellungen = state.einstellungen.filter(function(x){ return x.id !== k; });
+    dbDelete('einstellungen', k, function(){ closeModal(); render(); toast('Logo entfernt'); });
+  };
+}
 function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
   var kat = (g.kategorie || 'Feuerlöscher').trim();
+  var ks = kartenStatus(g, st);
   var h = '';
-  h += '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">';
-  h += '<div style="font-size:17px; font-weight:800;">Gerät Nr. ' + katNr + (katBadgeZeigen ? ' <span class="badge blau" style="font-size:10px; padding:2px 7px; vertical-align:middle;">' + escapeHtml(g.kategorie) + '</span>' : '') + '</div>';
-  h += '<span class="badge ' + st.cls + '" style="font-size:13px; padding:4px 11px;">' + st.label + '</span>';
-  h += '</div>';
   h += (bioJetzt(g) ? '' : bioHinweisHtml(g));
-  h += '<div style="display:flex; gap:12px; margin-top:10px; align-items:flex-start;">';
-  h += '<div class="modellFotoBtn" data-gid="' + g.id + '" style="position:relative; cursor:pointer;">' + geraetBildHtml(g) + (istEingeschraenkt() ? '' : '<span style="position:absolute; right:-4px; bottom:-4px; width:26px; height:26px; border-radius:50%; background:#fff; border:1px solid #e6dfd6; display:flex; align-items:center; justify-content:center; font-size:14px; box-shadow:0 1px 3px rgba(0,0,0,.15);">&#128247;</span>') + '</div>';
+  h += '<div style="display:flex; gap:10px; align-items:stretch;">';
+  h += '<div class="modellFotoBtn" data-gid="' + g.id + '" style="position:relative; cursor:pointer; flex-shrink:0;">' + geraetBildHtml(g, 104) + (istEingeschraenkt() ? '' : '<span style="position:absolute; right:-3px; bottom:-3px; width:22px; height:22px; border-radius:50%; background:#fff; border:1px solid #e6dfd6; display:flex; align-items:center; justify-content:center; font-size:12px; box-shadow:0 1px 3px rgba(0,0,0,.15);">&#128247;</span>') + '</div>';
   h += '<div style="flex:1; min-width:0;">';
-  h += '<div style="font-size:17px; font-weight:800; line-height:1.2; word-break:break-word;">' + escapeHtml(g.typ || kat) + '</div>';
-  var fab = geraetFabrikat(g);
-  if(fab) h += '<div class="meta" style="font-size:13px; margin-top:3px;">Fabrikat: ' + escapeHtml(fab) + '</div>';
-  var mg = geraetModellGroesse(g);
-  if(mg) h += '<div style="font-size:16px; font-weight:800; margin-top:3px;">' + mg + '</div>';
-  if(g.standort) h += '<div style="font-size:15px; font-weight:700; margin-top:4px; color:var(--ink);">&#128205; ' + escapeHtml(g.standort) + '</div>';
-  if(badgesExtra) h += '<div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;">' + badgesExtra + '</div>';
-  if(g.notiz) h += '<div class="meta" style="margin-top:5px;">Notiz: ' + escapeHtml(g.notiz) + '</div>';
-  h += '</div></div>';
-  // Raster
-  var lbl = 'font-size:12px; color:var(--muted);';
-  var val = 'font-size:16px; font-weight:800; margin-top:1px;';
-  var istKeg = istFuellKategorie(kat);
-  var bjTxt = '-', bjStil = val;
-  if(g.baujahr){
-    var alter = new Date().getFullYear() - parseInt(g.baujahr, 10);
-    bjTxt = escapeHtml(String(g.baujahr)) + (alter >= 20 ? ' (' + alter + ' J.)' : '');
-    if(alter >= 20) bjStil += ' color:#c23f12;';
-  }
-  h += '<div style="border-top:1px solid #e6dfd6; margin-top:12px; padding-top:10px; display:grid; grid-template-columns:1fr 1fr; gap:8px 12px;">';
-  h += '<div><div style="' + lbl + '">Seriennummer</div><div style="' + val + ' word-break:break-all;">' + (g.seriennummer ? 'SN ' + escapeHtml(g.seriennummer) : '-') + '</div></div>';
-  h += '<div><div style="' + lbl + '">Baujahr</div><div style="' + bjStil + '">' + bjTxt + '</div></div>';
-  h += '<div><div style="' + lbl + '">' + (istKeg ? 'Zuletzt angeschlossen' : 'Letzte Prüfung') + '</div><div style="' + val + '">' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</div></div>';
-  h += '<div><div style="' + lbl + '">Nächste Prüfung</div><div style="' + val + '">' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</div></div>';
+  h += '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">';
+  h += '<span style="font-size:13px; font-weight:800; color:var(--muted);">Nr. ' + katNr + (katBadgeZeigen ? ' <span class="badge blau" style="font-size:10px; padding:1px 6px;">' + escapeHtml(g.kategorie) + '</span>' : '') + '</span>';
+  h += '<span style="background:' + ks.farbe + '; color:#fff; font-size:12px; font-weight:800; padding:3px 9px; border-radius:999px; white-space:nowrap;">' + ks.label + '</span>';
   h += '</div>';
-  // Knoepfe
-  var kb = 'flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; padding:9px 6px; border-radius:12px; border:none; background:#f1eee9; color:var(--ink); font-weight:800; font-size:15px; cursor:pointer;';
-  h += '<div style="display:flex; gap:8px; margin-top:10px;">';
-  h += '<button type="button" class="qrGeraetInlineBtn" data-gid="' + g.id + '" style="' + kb + '"><span style="font-size:20px;">&#9638;</span>QR-Code</button>';
-  h += '<button type="button" class="geraetVerlaufBtn" data-gid="' + g.id + '" style="' + kb + '"><span style="font-size:20px;">&#128339;</span>Prüfverlauf</button>';
-  if(!istEingeschraenkt()) h += '<button type="button" class="geraetLoeschInlineBtn" data-gid="' + g.id + '" style="' + kb + ' flex:0 0 64px; background:#fdeee8; color:#c23f12;"><span style="font-size:20px;">&#128465;</span>Löschen</button>';
+  h += '<div style="font-size:16px; font-weight:800; line-height:1.15; margin-top:2px; word-break:break-word;">' + escapeHtml(g.typ || kat) + '</div>';
+  var fab = geraetFabrikat(g), mg = geraetModellGroesse(g);
+  if(fab || mg) h += '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:3px;">' + herstellerLogoHtml(g) + (mg ? '<span style="font-size:14px; font-weight:800;">' + mg + '</span>' : '') + '</div>';
+  if(g.standort) h += '<div style="font-size:14px; font-weight:700; margin-top:3px;">&#128205; ' + escapeHtml(g.standort) + '</div>';
+  if(badgesExtra) h += '<div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">' + badgesExtra + '</div>';
+  if(g.notiz) h += '<div class="meta" style="margin-top:3px; font-size:12px;">Notiz: ' + escapeHtml(g.notiz) + '</div>';
+  h += '</div></div>';
+  // Raster 3 Spalten
+  var lbl = 'font-size:10.5px; color:var(--muted); line-height:1.1;';
+  var val = 'font-size:14px; font-weight:800; line-height:1.25;';
+  var zelle = function(t, v, farbe){ return '<div style="min-width:0;"><div style="' + lbl + '">' + t + '</div><div style="' + val + (farbe ? ' color:' + farbe + ';' : '') + ' word-break:break-all;">' + v + '</div></div>'; };
+  var istKeg = istFuellKategorie(kat);
+  var jetztJ = new Date().getFullYear();
+  var bjTxt = '–', bjFarbe = '';
+  if(g.baujahr){
+    var alter = jetztJ - parseInt(g.baujahr, 10);
+    bjTxt = escapeHtml(String(g.baujahr)) + (alter >= 20 ? ' (' + alter + ' J.)' : '');
+    if(alter >= 20) bjFarbe = '#d32f2f';
+  }
+  var irTxt = '–', irFarbe = '', ausTxt = '–', ausFarbe = '';
+  if(kat === 'Feuerlöscher' && g.baujahr){
+    var bjN = parseInt(g.baujahr, 10);
+    if(geraetIstJohnson(g)){
+      irTxt = 'keine'; ausTxt = String(bjN + 6);
+      if(bjN + 6 <= jetztJ) ausFarbe = '#d32f2f'; else if(bjN + 6 - jetztJ <= 1) ausFarbe = '#ef8a17';
+    } else if(istInnenrevisionspflichtig(g)){
+      var bjs = baujahrStatus(bjN, g.letzteInnenrevision, g);
+      if(bjs && bjs.faelligJahr){
+        irTxt = String(bjs.faelligJahr);
+        irFarbe = bjs.faelligJahr <= jetztJ ? '#d32f2f' : (bjs.faelligJahr - jetztJ <= 1 ? '#ef8a17' : '#2e7d32');
+      } else irTxt = 'keine';
+      if(bjs){ ausTxt = String(bjs.ausscheideJahr); ausFarbe = bjs.ausscheideJahr <= jetztJ ? '#d32f2f' : (bjs.ausscheideJahr - jetztJ <= 1 ? '#ef8a17' : ''); }
+    } else {
+      irTxt = 'keine'; ausTxt = String(bjN + 20);
+    }
+  }
+  var npFarbe = g.naechstePruefung ? (daysUntil(g.naechstePruefung) < 0 ? '#d32f2f' : (daysUntil(g.naechstePruefung) <= 30 ? '#ef8a17' : '')) : '';
+  h += '<div style="margin-top:8px; padding:7px 8px; background:#f7f4f0; border-radius:10px; display:grid; grid-template-columns:1.25fr 1fr 1fr; gap:5px 8px;">';
+  h += zelle('Seriennummer', g.seriennummer ? escapeHtml(g.seriennummer) : '–');
+  h += zelle('Baujahr', bjTxt, bjFarbe);
+  h += zelle(kat === 'Feuerlöscher' ? '&#128295; Innenrevision' : '&nbsp;', kat === 'Feuerlöscher' ? irTxt : '', irFarbe);
+  h += zelle(istKeg ? 'Zul. angeschl.' : 'Letzte Prüfung', g.letztePruefung ? fmtDate(g.letztePruefung) : '–');
+  h += zelle('Nächste Prüfung', g.naechstePruefung ? fmtDate(g.naechstePruefung) : '–', npFarbe);
+  h += zelle(kat === 'Feuerlöscher' ? 'Ausscheiden' : '&nbsp;', kat === 'Feuerlöscher' ? ausTxt : '', ausFarbe);
+  h += '</div>';
+  var kb = 'flex:1; display:flex; align-items:center; justify-content:center; gap:5px; height:34px; border-radius:9px; border:1px solid #e3dcd2; background:#fff; color:var(--ink); font-weight:800; font-size:13px; cursor:pointer; padding:0 6px;';
+  h += '<div style="display:flex; gap:6px; margin-top:7px;">';
+  h += '<button type="button" class="qrGeraetInlineBtn" data-gid="' + g.id + '" style="' + kb + '">&#9638; QR-Code</button>';
+  h += '<button type="button" class="geraetVerlaufBtn" data-gid="' + g.id + '" style="' + kb + '">&#128339; Prüfverlauf</button>';
+  if(!istEingeschraenkt()) h += '<button type="button" class="geraetLoeschInlineBtn" data-gid="' + g.id + '" title="Löschen" style="' + kb + ' flex:0 0 40px; color:#c23f12; background:#fdeee8; border-color:#f3cdbf;">&#128465;</button>';
   h += '</div>';
   return h;
 }
 function modalGeraetVerlauf(gid){
   var g = geraetById(gid);
   if(!g) return;
-  var liste = state.pruefungen.filter(function(p){ return p.geraetId === gid && p.erledigt; });
-  liste.sort(function(a,b){ return new Date(b.erledigtAm || b.datum) - new Date(a.erledigtAm || a.datum); });
-  var h = '<h2>Prüfverlauf</h2><div class="meta" style="margin-bottom:10px;">' + escapeHtml(g.typ || '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
-  if(!liste.length) h += '<div class="meta">Noch keine Prüfung eingetragen.</div>';
-  liste.forEach(function(p){
+  var ev = [];
+  state.pruefungen.filter(function(p){ return p.geraetId === gid && p.erledigt; }).forEach(function(p){
     var erg = p.ergebnis || 'In Ordnung';
-    var cls = /ordnung|angeschlossen|befüllt/i.test(erg) ? 'ok' : (/ausgeschieden|ausscheiden/i.test(erg) ? 'warn' : 'soon');
-    h += '<div style="display:flex; justify-content:space-between; gap:8px; padding:9px 0; border-bottom:1px solid #eee5da;">';
-    h += '<div><div style="font-weight:800; font-size:15px;">' + fmtDate(p.erledigtAm || p.datum) + '</div>';
-    if(p.erledigtVon) h += '<div class="meta" style="font-size:12px;">' + escapeHtml(p.erledigtVon) + '</div>';
-    if(p.bemerkung) h += '<div style="font-size:13px; margin-top:2px;">' + escapeHtml(p.bemerkung) + '</div>';
-    h += '</div><span class="badge ' + cls + '" style="align-self:flex-start;">' + escapeHtml(erg) + '</span></div>';
+    var art = /reparatur/i.test(erg) ? 'rep' : (/ausgeschieden|ausscheiden/i.test(erg) ? 'aus' : 'ok');
+    ev.push({ d: p.erledigtAm || p.datum, art: art, titel: erg, wer: p.erledigtVon, text: p.bemerkung || p.notiz || '', p: p });
+    if(art === 'rep' && p.behobenAm) ev.push({ d: p.behobenAm, art: 'beh', titel: 'Reparatur erledigt', text: p.behobenText || '' });
+  });
+  if(g.letzteInnenrevision) ev.push({ d: g.letzteInnenrevision, art: 'ir', titel: 'Innenrevision durchgeführt', text: '' });
+  ev.sort(function(a, b){ return String(b.d || '').localeCompare(String(a.d || '')); });
+  var anz = { ok: 0, rep: 0, aus: 0 };
+  ev.forEach(function(e){ if(anz[e.art] !== undefined) anz[e.art]++; });
+  var stil = { ok: ['#2e7d32', '&#10003;'], rep: ['#ef8a17', '&#128295;'], beh: ['#1d5fa8', '&#10004;'], aus: ['#d32f2f', '&#10006;'], ir: ['#6a3fb5', '&#9881;'] };
+  var h = '<h2 style="margin-bottom:2px;">Prüfverlauf</h2><div class="meta" style="margin-bottom:8px;">' + escapeHtml(g.typ || '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
+  h += '<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:10px;">';
+  [['ok','Prüfungen OK'],['rep','Reparaturen'],['aus','Ausgeschieden']].forEach(function(x){
+    h += '<div style="background:#f7f4f0; border-radius:10px; padding:6px; text-align:center;"><div style="font-size:20px; font-weight:900; color:' + stil[x[0]][0] + ';">' + anz[x[0]] + '</div><div style="font-size:11px; color:var(--muted);">' + x[1] + '</div></div>';
+  });
+  h += '</div>';
+  if(!ev.length) h += '<div class="meta">Noch nichts eingetragen.</div>';
+  var jahrVorher = null;
+  ev.forEach(function(e){
+    var j = String(e.d || '').substring(0, 4);
+    if(j !== jahrVorher){ h += '<div style="font-weight:900; font-size:13px; color:var(--muted); margin:10px 0 4px;">' + j + '</div>'; jahrVorher = j; }
+    var s2 = stil[e.art];
+    h += '<div style="display:flex; gap:10px; padding:7px 0; border-bottom:1px solid #eee5da;">';
+    h += '<div style="width:28px; height:28px; border-radius:50%; background:' + s2[0] + '; color:#fff; display:flex; align-items:center; justify-content:center; font-size:14px; flex-shrink:0;">' + s2[1] + '</div>';
+    h += '<div style="flex:1; min-width:0;"><div style="display:flex; justify-content:space-between; gap:6px;"><b style="color:' + s2[0] + ';">' + escapeHtml(e.titel) + '</b><span style="font-weight:700; font-size:13px;">' + fmtDate(e.d) + '</span></div>';
+    if(e.wer) h += '<div class="meta" style="font-size:12px;">' + escapeHtml(e.wer) + '</div>';
+    if(e.text) h += '<div style="font-size:13px; margin-top:2px;">' + escapeHtml(e.text) + '</div>';
+    h += '</div></div>';
   });
   h += '<button class="btn secondary" style="width:100%; margin-top:12px;" onclick="closeModal()">Schließen</button>';
   openModal(h);
@@ -29534,6 +29637,9 @@ function bindDynamic(){
       var box = document.querySelector('.pzDatumBox[data-gid="' + el.getAttribute('data-gid') + '"]');
       if(box) box.style.display = box.style.display === 'none' ? 'flex' : 'none';
     };
+  });
+  document.querySelectorAll('.herstellerLogoBtn').forEach(function(b){
+    b.onclick = function(e){ e.stopPropagation(); if(istEingeschraenkt()) return; modalHerstellerLogo(b.getAttribute('data-fab')); };
   });
   document.querySelectorAll('.modellFotoBtn').forEach(function(b){
     b.onclick = function(e){ e.stopPropagation(); if(istEingeschraenkt()) return; modalModellFoto(b.getAttribute('data-gid')); };
