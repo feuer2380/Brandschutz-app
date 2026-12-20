@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 23:59';
-var APP_VERSION_TEXT = '20.12. 23:59';
+var APP_VERSION = '2026-12-21 00:10';
+var APP_VERSION_TEXT = '21.12. 00:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1679,7 +1679,7 @@ function pzAppKachel(g, alle){
   var nd = pzAppNaechsteDesinf(g);
   var co2 = String(g.kategorie || '').trim() === 'CO2-Flaschen';
   var h = '<div class="pzaKachel' + (co2 ? ' co2k' : '') + '" data-pzagid="' + g.id + '" style="border-color:' + farbe + '; box-shadow:0 0 10px ' + farbe + '66, inset 0 0 18px ' + farbe + '22;">';
-  h += '<div class="pzaKeg">' + (co2 ? pzFlascheFensterHtml(g, p, art, 80, true) : pzKegFensterHtml(g, p, art, i.liter, 124, true)) + '<span class="pzaIcon" style="background:' + farbe + ';">' + icon + '</span></div>';
+  h += '<div class="pzaKeg">' + (co2 ? pzFlascheFensterHtml(g, p, art, 118, false) : pzKegFensterHtml(g, p, art, i.liter, 124, true)) + '<span class="pzaIcon" style="background:' + farbe + ';">' + icon + '</span></div>';
   h += '<div class="pzaInfo">';
   if(co2){
     h += '<div class="pzaBand" style="background:#4a525c;">Nr. ' + escapeHtml(String(g.nr || '?')) + ' &middot; CO2</div>';
