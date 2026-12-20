@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 22:45';
-var APP_VERSION_TEXT = '20.12. 22:45';
+var APP_VERSION = '2026-12-20 22:55';
+var APP_VERSION_TEXT = '20.12. 22:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -11728,8 +11728,11 @@ function pzCo2BildHtml(g, p, sp, hoehe, mitProzent){
   var pp = leer ? 0 : (sp === 'voll' ? 100 : (p === null || p === undefined ? null : Math.max(0, Math.min(100, p))));
   var farbe = leer ? '#d93025' : (sp === 'voll' ? '#1d6fe0' : (pp === null ? '#9a9a9a' : (pp >= 50 ? '#2e9a46' : (pp >= 25 ? '#e6a000' : '#d93025'))));
   var h = '<div style="display:inline-flex; align-items:flex-end; gap:4px; margin:2px auto 0;">';
-  h += '<div style="width:' + W + 'px; height:' + H + 'px; border-radius:8px; overflow:hidden; ' + (k === '425g' ? 'background:linear-gradient(180deg,#3a3a3a,#9c9c9c);' : '') + ' box-shadow:0 2px 5px rgba(0,0,0,.3);">';
-  h += '<img src="' + b.src + '" alt="" style="width:100%; height:100%; display:block; object-fit:cover;' + (leer ? ' filter:grayscale(1); opacity:.5;' : '') + '">';
+  h += '<div style="padding:3px; border-radius:11px; background:linear-gradient(180deg,#ffffff,#dfe4ea); box-shadow:0 0 0 2px ' + farbe + ', 0 3px 8px rgba(0,0,0,.35);">';
+  h += '<div style="position:relative; width:' + W + 'px; height:' + H + 'px; border-radius:8px; overflow:hidden; background:' + (k === '425g' ? 'linear-gradient(180deg,#eef1f4,#c9ced4)' : '#2a2a2a') + ';">';
+  h += '<img src="' + b.src + '" alt="" style="width:100%; height:100%; display:block; object-fit:cover; filter:' + (leer ? 'grayscale(1) brightness(1.25); opacity:.55' : 'brightness(1.15) contrast(1.05) saturate(1.1)') + ';">';
+  if(k !== '425g') h += '<div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(225,232,240,.85) 0%, rgba(225,232,240,.55) 22%, rgba(225,232,240,0) 42%); mix-blend-mode:screen; pointer-events:none;"></div>';
+  h += '</div>';
   h += '</div>';
   var bh = Math.round(H * 0.7);
   h += '<div title="Füllstand" style="width:7px; height:' + bh + 'px; border-radius:4px; background:#e9e3da; border:1px solid #cfc6ba; position:relative; overflow:hidden; margin-bottom:' + Math.round(H * 0.06) + 'px;">';
