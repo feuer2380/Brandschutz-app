@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 10:30';
-var APP_VERSION_TEXT = '20.12. 10:30';
+var APP_VERSION = '2026-12-20 11:00';
+var APP_VERSION_TEXT = '20.12. 11:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -28825,8 +28825,8 @@ function bindDynamic(){
         return q.every(function(x){ return f.indexOf(x) > -1; });
       }).slice(0, 8);
       var hh = '<div style="background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,.35); overflow:hidden;">';
-      if(!tr.length) hh += '<div class="meta" style="padding:10px 12px;">Kein Kunde gefunden</div>';
-      tr.forEach(function(k){ hh += '<div class="dashSucheKunde" data-kid="' + k.id + '" style="padding:9px 12px; border-bottom:1px solid var(--line); cursor:pointer; color:#3b2f26;"><b>' + escapeHtml(kundeAnzeigeName(k)) + '</b>' + (k.objekt ? ' <span style="color:#b26a00;">&middot; ' + escapeHtml(objektKurz(k)) + '</span>' : '') + '<div class="meta" style="font-size:12px;">' + (k.kundennummer ? 'Nr. ' + escapeHtml(k.kundennummer) + ' &middot; ' : '') + escapeHtml(k.objektAdresse || k.adresse || '') + '</div></div>'; });
+      if(!tr.length) hh += '<div style="padding:12px 14px; color:#4a3f36; font-size:15px; text-shadow:none;">Kein Kunde gefunden</div>';
+      tr.forEach(function(k){ hh += '<div class="dashSucheKunde" data-kid="' + k.id + '" style="padding:11px 14px; border-bottom:1px solid #e5dfd5; cursor:pointer; color:#2b211b; background:#fff; text-shadow:none;"><b style="font-size:17px; color:#1a1410; text-shadow:none;">' + escapeHtml(kundeAnzeigeName(k)) + '</b>' + (k.objekt ? ' <span style="color:#a65f00; font-weight:700; text-shadow:none;">&middot; ' + escapeHtml(objektKurz(k)) + '</span>' : '') + '<div style="font-size:14px; color:#4a3f36; font-weight:600; margin-top:2px; text-shadow:none;">' + (k.kundennummer ? 'Nr. ' + escapeHtml(k.kundennummer) + ' &middot; ' : '') + escapeHtml(k.objektAdresse || k.adresse || '') + '</div></div>'; });
       hh += '</div>';
       box.innerHTML = hh;
       box.querySelectorAll('.dashSucheKunde').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
