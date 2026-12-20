@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 16:10';
-var APP_VERSION_TEXT = '20.12. 16:10';
+var APP_VERSION = '2026-12-20 16:30';
+var APP_VERSION_TEXT = '20.12. 16:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1380,6 +1380,7 @@ function modalPzRechnungBearbeiten(rid){
   h += '<div style="display:flex; gap:8px;"><div style="flex:1;"><label>Nummer</label><input id="pzrNr" value="' + escapeHtml(r.nr) + '"></div><div style="flex:1;"><label>Datum</label><input id="pzrDatum" type="date" value="' + escapeHtml(r.datum) + '"></div></div>';
   h += '<label style="margin-top:8px;">Kunde</label><input id="pzrKunde" list="pzrKundenListe" value="' + escapeHtml(r.kundeName) + '" placeholder="z.B. KGV Perchtoldsdorf">';
   var namen = {}; pzRechnungen().forEach(function(x){ if(x.kundeName) namen[x.kundeName] = x.kundeAdr || ''; });
+  (state.kunden || []).forEach(function(k){ if(k.geloescht) return; var n = kundeAnzeigeName(k); if(n && namen[n] === undefined) namen[n] = String(k.adresse || '').replace(/,\s*(\d{4})/, '\n$1'); });
   try{ var orteAlle = pzUmsatzDaten('').orte || {}; Object.keys(orteAlle).forEach(function(k){ var n = orteAlle[k].name; if(n && n !== 'ohne Ort' && namen[n] === undefined) namen[n] = ''; }); }catch(eN){}
   h += '<datalist id="pzrKundenListe">' + Object.keys(namen).map(function(n){ return '<option value="' + escapeHtml(n) + '">'; }).join('') + '</datalist>';
   h += '<label style="margin-top:8px;">Adresse</label><textarea id="pzrAdr" rows="3" placeholder="Straße&#10;PLZ Ort">' + escapeHtml(r.kundeAdr) + '</textarea>';
@@ -1387,7 +1388,8 @@ function modalPzRechnungBearbeiten(rid){
   h += '<div style="font-weight:800; margin:14px 0 6px;">Positionen</div>';
   (r.pos || []).forEach(function(p, i){
     h += '<div class="card" style="padding:8px; margin-bottom:6px;"><div style="display:flex; justify-content:space-between; gap:6px;"><b style="font-size:14px;">' + escapeHtml(p.nr + ' ' + p.bez) + '</b><button type="button" class="pzrWeg" data-i="' + i + '" style="background:none; border:0; color:#c23f12; font-size:20px;">&times;</button></div>';
-    h += '<div style="display:flex; gap:6px; margin-top:4px;"><div style="flex:1;"><span class="meta" style="font-size:11px;">Menge (' + escapeHtml(p.eh) + ')</span><input class="pzrM" data-i="' + i + '" inputmode="decimal" value="' + pzZ(p.menge, p.menge % 1 ? 2 : 0) + '"></div><div style="flex:1;"><span class="meta" style="font-size:11px;">Preis €</span><input class="pzrP" data-i="' + i + '" inputmode="decimal" value="' + pzZ(p.preis) + '"></div><div style="flex:.7;"><span class="meta" style="font-size:11px;">Rabatt %</span><input class="pzrR" data-i="' + i + '" inputmode="decimal" value="' + (p.rabatt || '') + '"></div></div></div>';
+    h += '<div style="display:flex; gap:6px; margin-top:4px;"><div style="flex:1;"><span class="meta" style="font-size:11px;">Menge (' + escapeHtml(p.eh) + ')</span><input class="pzrM" data-i="' + i + '" inputmode="decimal" value="' + pzZ(p.menge, p.menge % 1 ? 2 : 0) + '"></div><div style="flex:1;"><span class="meta" style="font-size:11px;">Preis €</span><input class="pzrP" data-i="' + i + '" inputmode="decimal" value="' + pzZ(p.preis) + '"></div><div style="flex:.7;"><span class="meta" style="font-size:11px;">Rabatt %</span><input class="pzrR" data-i="' + i + '" inputmode="decimal" value="' + (p.rabatt || '') + '"></div></div>';
+    h += '<div style="text-align:right; margin-top:6px; font-size:14px;">' + (p.bst ? '<span class="meta">+ Biersteuer ' + pzZ(p.bst) + ' €/' + escapeHtml(p.eh) + ' &middot; </span>' : '') + 'Zeile: <b id="pzrZs' + i + '" style="font-size:16px;">' + pzEuro(p._summe || 0) + '</b></div></div>';
   });
   h += '<div style="display:flex; gap:6px; margin-top:4px;"><select id="pzrArt" style="flex:1;"><option value="">+ Artikel hinzufügen …</option>' + art.map(function(a, i){ return '<option value="' + i + '">' + escapeHtml(a.nr + ' ' + a.bez) + ' (' + pzZ(a.preis) + ' €/' + escapeHtml(a.eh) + ')</option>'; }).join('') + '</select></div>';
   h += '<button type="button" class="btn block secondary" id="pzrAusAnschl" style="margin-top:8px;">&#127866; Fässer &amp; CO2 aus den Anschlüssen übernehmen</button>';
@@ -1395,7 +1397,7 @@ function modalPzRechnungBearbeiten(rid){
   h += '<label style="display:flex; align-items:center; gap:10px; margin-top:12px; font-size:15px;"><input type="checkbox" id="pzrMwst" style="width:22px; height:22px;"' + (r.mwst ? ' checked' : '') + '> 20 % MwSt. ausweisen</label>';
   h += '<label style="display:flex; align-items:center; gap:10px; margin-top:6px; font-size:15px;"><input type="checkbox" id="pzrBez" style="width:22px; height:22px;"' + (r.bezahlt ? ' checked' : '') + '> bezahlt</label>';
   h += '<label style="margin-top:8px;">Text unten</label><input id="pzrFuss" value="' + escapeHtml(r.fuss || '') + '">';
-  h += '<div style="margin-top:12px; padding:10px; border-radius:12px; background:#f6f1ea; font-size:15px;">Summe: <b style="font-size:20px;">' + pzEuro(s.gesamt) + '</b>' + (s.bst ? '<br><span class="meta">inkl. Biersteuer ' + pzEuro(s.bst) + '</span>' : '') + (s.rabatt ? '<br><span class="meta">Rabatt ' + pzEuro(s.rabatt) + '</span>' : '') + '</div>';
+  h += '<div id="pzrSummenBox" style="margin-top:12px; padding:10px 12px; border-radius:12px; background:#f6f1ea; font-size:15px;"></div>';
   h += '<div style="display:flex; gap:8px; margin-top:12px;"><button class="btn" id="pzrSpeichern" style="flex:1;">Speichern</button><button class="btn" id="pzrDruck" style="flex:1; background:#1d4fa8; border-color:#1d4fa8;">&#128424; PDF / Drucken</button></div>';
   if(alt) h += '<button class="btn block secondary" id="pzrLoeschen" style="margin-top:10px; color:#c23f12;">Rechnung löschen</button>';
   openModal(h);
@@ -1409,8 +1411,26 @@ function modalPzRechnungBearbeiten(rid){
     document.querySelectorAll('.pzrR').forEach(function(x){ r.pos[+x.getAttribute('data-i')].rabatt = pzZahl(x.value); });
     (r.pos || []).forEach(function(p){ delete p._summe; });
   };
+  var neuRechnen = function(){
+    lesen();
+    var sm = pzRechnungSummen(r);
+    (r.pos || []).forEach(function(p, i){ var e = document.getElementById('pzrZs' + i); if(e) e.textContent = pzEuro(p._summe || 0); });
+    var z = function(t, w, fett){ return '<div style="display:flex; justify-content:space-between;' + (fett ? ' font-weight:900; font-size:20px; border-top:1.5px solid #d9cbbb; padding-top:6px; margin-top:4px;' : '') + '"><span>' + t + '</span><span>' + pzEuro(w) + '</span></div>'; };
+    var hh = '';
+    if(sm.rabatt) hh += z('darin Rabatt', -sm.rabatt);
+    if(sm.bst) hh += z('darin Biersteuer', sm.bst);
+    if(r.mwst){ hh += z('Summe netto', sm.basis); hh += z('+ 20 % MwSt.', sm.mwst); }
+    if(sm.pfand) hh += z('Pfand (ohne MwSt.)', sm.pfand);
+    hh += z('Gesamtsumme', sm.gesamt, true);
+    document.getElementById('pzrSummenBox').innerHTML = hh;
+  };
+  document.querySelectorAll('.pzrM, .pzrP, .pzrR').forEach(function(x){ x.addEventListener('input', neuRechnen); });
+  document.getElementById('pzrMwst').addEventListener('change', neuRechnen);
+  neuRechnen();
   document.getElementById('mClose').onclick = function(){ state.pzRechnungEntwurf = null; modalPzRechnungen(); };
-  document.getElementById('pzrKunde').onchange = function(){ var a = namen[this.value]; if(a && !document.getElementById('pzrAdr').value.trim()) document.getElementById('pzrAdr').value = a; };
+  var kundeAdrSetzen = function(){ var a = namen[document.getElementById('pzrKunde').value]; if(a && !document.getElementById('pzrAdr').value.trim()) document.getElementById('pzrAdr').value = a; };
+  document.getElementById('pzrKunde').onchange = kundeAdrSetzen;
+  document.getElementById('pzrKunde').addEventListener('input', kundeAdrSetzen);
   document.getElementById('pzrArt').onchange = function(){
     if(this.value === '') return; lesen();
     var a = art[+this.value];
