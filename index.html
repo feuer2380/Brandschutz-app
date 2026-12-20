@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 11:20';
-var APP_VERSION_TEXT = '20.12. 11:20';
+var APP_VERSION = '2026-12-20 15:20';
+var APP_VERSION_TEXT = '20.12. 15:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -18474,6 +18474,7 @@ function renderZeit(){
     html += '<button class="btn small secondary" id="zeitMonatBtn">Monatsliste</button>';
     html += '<button class="btn small" id="zeitNachtragBtn">Tag nachtragen</button>';
     html += '<button class="btn small" id="zeitUrlaubBtn" style="background:#2a6fb0;">Urlaub eintragen</button>';
+    if(istChef) html += '<button class="btn small" id="zeitSollBtn" style="background:#2f7a4f;">&#9201; Soll-Stunden</button>';
     html += '</div>';
   } else if(darfStundenSehen()){
     html += '<div style="margin-bottom:12px;"><button class="btn small secondary" id="zeitMonatBtn">Monatslisten (alle Mitarbeiter)</button></div>';
@@ -18486,6 +18487,10 @@ function renderZeit(){
     var b = zeitBerechne(st.liste, true);
     html += '<div class="card">';
     html += '<div class="row"><h3>' + escapeHtml(name) + '</h3><span style="font-weight:600; color:' + st.farbe + ';">' + st.label + '</span></div>';
+    try{
+      var jz = new Date(), kz = zeitMonatKonto(name, jz.getFullYear(), jz.getMonth());
+      if(kz){ var sz = zeitSaldoBis(name, jz.getFullYear(), jz.getMonth()); html += '<div style="font-size:13.5px; margin:2px 0 4px;">&#9201; Monat: <b>' + zeitStdText(kz.ist + kz.gut) + '</b> von ' + zeitStdText(kz.soll) + ' &middot; Zeitkonto: <b style="color:' + (sz >= 0 ? '#1e8449' : '#c62828') + ';">' + zeitStdText(sz, true) + '</b></div>'; }
+    }catch(eKz){}
     if(st.liste.length > 0){
       html += '<div class="meta">' + zeitZeilenText(st.liste).join(' &middot; ') + '</div>';
       html += '<div class="meta"><b>Arbeitszeit heute: ' + zeitDauer(b.arbeit) + '</b> &middot; Pause: ' + zeitDauer(b.pause) + (b.arzt ? ' &middot; davon Arzt: ' + zeitDauer(b.arzt) : '') + (b.telew ? ' &middot; davon Teleworking: ' + zeitDauer(b.telew) : '') + (b.bad ? ' &middot; davon Bad: ' + zeitDauer(b.bad) : '') + (b.eis ? ' &middot; davon Eislaufplatz: ' + zeitDauer(b.eis) : '') + '</div>';
@@ -18498,10 +18503,38 @@ function renderZeit(){
     html += '<div style="margin-top:6px;">' + zeitAktionenHtml(name, st) + '</div>';
     html += '</div>';
   });
+  if(zeitVoll) html += zeitKontoUebersichtHtml(namen);
   return html;
+}
+// Uebersicht unten: alle Mitarbeiter mit Soll, Ist, Plus/Minus und Zeitkonto (aktueller + letzter Monat)
+function zeitKontoUebersichtHtml(namen){
+  var jetzt = new Date(), j = jetzt.getFullYear(), m = jetzt.getMonth();
+  var vj = m === 0 ? j - 1 : j, vm = m === 0 ? 11 : m - 1;
+  var MON = ['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  var mit = namen.filter(function(n){ return zeitSollFuer(n); });
+  if(!mit.length) return '';
+  var th = 'padding:7px 5px; font-size:11px; text-transform:uppercase; background:#2b211b; color:#fff; text-align:right;';
+  var td = 'padding:8px 5px; border-bottom:1px solid #e5dfd5; font-size:13.5px; text-align:right; white-space:nowrap;';
+  var f = function(x){ return x >= 0 ? '#1e8449' : '#c62828'; };
+  var h = '<div class="card" style="margin-top:14px;"><div style="display:flex; justify-content:space-between; align-items:center;"><h3 style="margin:0;">&#9201; Stundenkonto</h3>' + (state.rolle === 'chef' ? '<button class="btn small secondary" id="zeitSollBtn2" style="width:auto;">Soll ändern</button>' : '') + '</div>';
+  h += '<div class="meta" style="margin:4px 0 8px;">Nur Brandschutztechnik &middot; Urlaub/Kur/Feiertag gutgeschrieben &middot; laufender Monat zählt erst am Monatsende als Minus</div>';
+  h += '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse;"><tr><th style="' + th + 'text-align:left;">Mitarbeiter</th><th style="' + th + '">' + MON[m] + '<br>Ist / Soll</th><th style="' + th + '">' + MON[vm] + '<br>+/&minus;</th><th style="' + th + '">Zeit&shy;konto</th></tr>';
+  mit.forEach(function(n){
+    var k = zeitMonatKonto(n, j, m), kv = zeitMonatKonto(n, vj, vm), s = zeitSaldoBis(n, j, m);
+    var sv = zeitSollFuer(n), vorAb = (vj + '-' + ('0' + (vm + 1)).slice(-2)) < sv.ab;
+    var proz = k.soll ? Math.min(100, Math.round((k.ist + k.gut) / k.soll * 100)) : 0;
+    h += '<tr data-zeitkontoname="' + escapeHtml(n) + '" style="cursor:pointer;"><td style="' + td + ' text-align:left; white-space:normal;"><b>' + escapeHtml(n) + '</b><div style="height:5px; background:#eee2d3; border-radius:3px; margin-top:4px;"><div style="height:5px; width:' + proz + '%; background:' + (proz >= 100 ? '#1e8449' : '#e8541e') + '; border-radius:3px;"></div></div></td>';
+    h += '<td style="' + td + '"><b>' + zeitStdText(k.ist + k.gut) + '</b><br><span class="meta">von ' + zeitStdText(k.soll) + '</span></td>';
+    h += '<td style="' + td + ' font-weight:800; color:' + (vorAb ? '#999' : f(kv.diff)) + ';">' + (vorAb ? '&ndash;' : zeitStdText(kv.diff, true)) + '</td>';
+    h += '<td style="' + td + ' font-size:16px; font-weight:900; color:' + f(s) + ';">' + zeitStdText(s, true) + '</td></tr>';
+  });
+  h += '</table></div><div class="meta" style="font-size:12px; margin-top:6px;">Zeile antippen = Monatsliste mit allen Stempeln.</div></div>';
+  return h;
 }
 
 function bindZeit(){
+  var sb2 = document.getElementById('zeitSollBtn2'); if(sb2) sb2.onclick = modalZeitSoll;
+  document.querySelectorAll('[data-zeitkontoname]').forEach(function(r){ r.onclick = function(){ modalZeitMonat(r.getAttribute('data-zeitkontoname')); }; });
   document.querySelectorAll('[data-zeitzukunftdel]').forEach(function(b){
     b.onclick = function(){
       var zid = b.getAttribute('data-zeitzukunftdel');
@@ -18520,6 +18553,8 @@ function bindZeit(){
   if(q) q.onclick = modalStempelQr;
   var ub = document.getElementById('zeitUrlaubBtn');
   if(ub) ub.onclick = function(){ modalZeitUrlaub(zeitMitarbeiterNamen()[0]); };
+  var sb = document.getElementById('zeitSollBtn');
+  if(sb) sb.onclick = modalZeitSoll;
   var nt = document.getElementById('zeitNachtragBtn');
   if(nt) nt.onclick = function(){
     var d = new Date();
@@ -18583,6 +18618,113 @@ function modalStempelQr(){
   };
 }
 
+// ---------- Soll-Stunden, Plus-/Minusstunden (Zeitkonto) ----------
+// Gespeichert in einstellungen/zeitSoll: { liste: { "Name": { soll: Std/Monat, woche: Std/Woche (nur Info), gut: Std je Urlaubs-/Feiertag, ab: "JJJJ-MM", uebertrag: Std } } }
+var ZEIT_SOLL_STANDARD = {
+  'Janiba Wolfgang': { soll: 20, ab: '2026-12', uebertrag: 0 },
+  'Mayerhofer Tobias': { soll: 20, woche: 4, ab: '2026-12', uebertrag: 0 },
+  'Harris Sandra': { soll: 30, ab: '2026-12', uebertrag: 0 }
+};
+function zeitSollAlle(){
+  var e = (state.einstellungen || []).filter(function(x){ return x.id === 'zeitSoll'; })[0];
+  return e && e.liste ? e.liste : ZEIT_SOLL_STANDARD;
+}
+function zeitSollFuer(name){
+  var s = zeitSollAlle()[name];
+  if(!s || !(parseFloat(s.soll) > 0)) return null;
+  var soll = parseFloat(s.soll);
+  return { soll: soll, woche: parseFloat(s.woche) || 0, gut: s.gut !== undefined && s.gut !== '' ? parseFloat(s.gut) || 0 : Math.round(soll * 12 / 52 / 5 * 100) / 100, ab: s.ab || '2026-12', uebertrag: parseFloat(s.uebertrag) || 0 };
+}
+function zeitStdText(stunden, mitVorzeichen){
+  var neg = stunden < 0, min = Math.round(Math.abs(stunden) * 60);
+  var t = Math.floor(min / 60) + ':' + ('0' + (min % 60)).slice(-2) + ' h';
+  return mitVorzeichen ? (neg ? '−' : (min ? '+' : '±')) + t : (neg ? '−' : '') + t;
+}
+// Ein Monat: Ist (nur Brandschutztechnik, ohne Bad/Eislaufplatz) + Gutschrift Urlaub/Kur/Feiertag gegen Soll
+function zeitMonatKonto(name, jahr, monat, daten){
+  var s = zeitSollFuer(name); if(!s) return null;
+  daten = daten || zeitMonatDaten(name, jahr, monat);
+  var ist = (daten.summe - (daten.summeBad || 0) - (daten.summeEis || 0)) / 3600000;
+  var gutTage = {};
+  (state.zeiten || []).forEach(function(z){
+    if(z.mitarbeiter !== name || ['urlaub', 'kur', 'feiertag'].indexOf(z.typ) < 0) return;
+    var key = zeitArbeitstagKey(z);
+    if(parseInt(key.substring(0, 4), 10) === jahr && parseInt(key.substring(5, 7), 10) - 1 === monat) gutTage[key] = 1;
+  });
+  var nGut = Object.keys(gutTage).length;
+  var gut = nGut * s.gut;
+  return { soll: s.soll, ist: ist, gutTage: nGut, gut: gut, diff: ist + gut - s.soll, ext: ((daten.summeBad || 0) + (daten.summeEis || 0)) / 3600000 };
+}
+// Gesamtsaldo vom Startmonat bis einschliesslich jahr/monat
+function zeitSaldoBis(name, jahr, monat){
+  var s = zeitSollFuer(name); if(!s) return null;
+  var j = parseInt(s.ab.substring(0, 4), 10), m = parseInt(s.ab.substring(5, 7), 10) - 1;
+  var saldo = s.uebertrag, n = 0;
+  var jetzt = new Date();
+  while((j < jahr || (j === jahr && m <= monat)) && n < 240){
+    var k = zeitMonatKonto(name, j, m);
+    // laufender Monat: Minus zaehlt erst am Monatsende, Plus sofort
+    var laufend = j === jetzt.getFullYear() && m === jetzt.getMonth();
+    var zukunft = j > jetzt.getFullYear() || (j === jetzt.getFullYear() && m > jetzt.getMonth());
+    if(k && !zukunft) saldo += laufend ? Math.max(0, k.diff) : k.diff;
+    m++; if(m > 11){ m = 0; j++; } n++;
+  }
+  return saldo;
+}
+function zeitKontoBoxHtml(name, jahr, monat, daten){
+  var k = zeitMonatKonto(name, jahr, monat, daten); if(!k) return '';
+  var saldo = zeitSaldoBis(name, jahr, monat);
+  var jetzt = new Date(), laufend = jetzt.getFullYear() === jahr && jetzt.getMonth() === monat;
+  var farbe = function(x){ return x >= 0 ? '#1e8449' : '#c62828'; };
+  var h = '<div style="border:2px solid ' + farbe(saldo) + '; border-radius:14px; padding:10px 12px; margin-bottom:12px; background:#fff;">';
+  h += '<div style="display:flex; gap:6px; text-align:center;">';
+  h += '<div style="flex:1;"><div style="font-size:11px; font-weight:800; color:#6b5f55;">SOLL</div><div style="font-size:18px; font-weight:900;">' + zeitStdText(k.soll) + '</div></div>';
+  h += '<div style="flex:1;"><div style="font-size:11px; font-weight:800; color:#6b5f55;">IST</div><div style="font-size:18px; font-weight:900;">' + zeitStdText(k.ist + k.gut) + '</div></div>';
+  h += '<div style="flex:1;"><div style="font-size:11px; font-weight:800; color:#6b5f55;">' + (laufend ? 'NOCH OFFEN' : 'MONAT') + '</div><div style="font-size:18px; font-weight:900; color:' + (laufend && k.diff < 0 ? '#b26a00' : farbe(k.diff)) + ';">' + (laufend && k.diff < 0 ? zeitStdText(-k.diff) : zeitStdText(k.diff, true)) + '</div></div>';
+  h += '</div>';
+  h += '<div style="margin-top:8px; padding-top:8px; border-top:1px solid #eee2d3; display:flex; justify-content:space-between; align-items:center;"><span style="font-weight:800;">Zeitkonto gesamt</span><span style="font-size:22px; font-weight:900; color:' + farbe(saldo) + ';">' + zeitStdText(saldo, true) + '</span></div>';
+  var info = [];
+  if(k.gutTage) info.push(k.gutTage + ' Urlaubs-/Feiertag' + (k.gutTage === 1 ? '' : 'e') + ' = ' + zeitStdText(k.gut) + ' gutgeschrieben');
+  if(k.ext > 0) info.push('Bad/Eislaufplatz (' + zeitStdText(k.ext) + ') zählt nicht');
+  info.push(saldo >= 0 ? 'Plusstunden' : 'Minusstunden');
+  if(laufend) info.push('laufender Monat zählt erst am Monatsende ins Zeitkonto (Plusstunden sofort)');
+  h += '<div class="meta" style="font-size:12px; margin-top:4px;">' + info.join(' &middot; ') + '</div>';
+  h += '</div>';
+  return h;
+}
+function modalZeitSoll(){
+  var alle = JSON.parse(JSON.stringify(zeitSollAlle()));
+  var h = '<div class="modal-head"><h3>&#9201; Soll-Stunden &amp; Zeitkonto</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:10px;">Pro Monat, nur Brandschutztechnik (Bad und Eislaufplatz zählen nicht). Leer lassen = kein Zeitkonto für diese Person.</div>';
+  zeitMitarbeiterNamen().forEach(function(n, i){
+    var s = alle[n] || {};
+    h += '<div class="card" style="padding:10px; margin-bottom:8px;"><b>' + escapeHtml(n) + '</b>';
+    h += '<div style="display:flex; gap:6px; margin-top:6px;"><div style="flex:1;"><span class="meta" style="font-size:11px;">Soll pro Monat (h)</span><input class="zsSoll" data-i="' + i + '" inputmode="decimal" value="' + (s.soll || '') + '"></div><div style="flex:1;"><span class="meta" style="font-size:11px;">pro Woche (Info)</span><input class="zsWoche" data-i="' + i + '" inputmode="decimal" value="' + (s.woche || '') + '"></div></div>';
+    h += '<div style="display:flex; gap:6px; margin-top:6px;"><div style="flex:1;"><span class="meta" style="font-size:11px;">Gutschrift je Urlaubstag (h)</span><input class="zsGut" data-i="' + i + '" inputmode="decimal" value="' + (s.gut !== undefined ? s.gut : '') + '" placeholder="automatisch"></div><div style="flex:1;"><span class="meta" style="font-size:11px;">Zählen ab (Monat)</span><input class="zsAb" data-i="' + i + '" type="month" value="' + escapeHtml(s.ab || '2026-12') + '"></div></div>';
+    h += '<div style="margin-top:6px;"><span class="meta" style="font-size:11px;">Übertrag vorher (h, Minus mit &minus;)</span><input class="zsUeb" data-i="' + i + '" inputmode="decimal" value="' + (s.uebertrag || '') + '" placeholder="0"></div>';
+    h += '</div>';
+  });
+  h += '<button class="btn block" id="zsSpeichern">Speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('zsSpeichern').onclick = function(){
+    var namen = zeitMitarbeiterNamen(), neu = {};
+    var wert = function(cls, i){ var el = document.querySelector('.' + cls + '[data-i="' + i + '"]'); return el ? String(el.value).trim().replace(',', '.').replace('−', '-') : ''; };
+    namen.forEach(function(n, i){
+      var soll = parseFloat(wert('zsSoll', i));
+      if(!(soll > 0)) return;
+      var o = { soll: soll, ab: wert('zsAb', i) || '2026-12', uebertrag: parseFloat(wert('zsUeb', i)) || 0 };
+      var w = parseFloat(wert('zsWoche', i)); if(w > 0) o.woche = w;
+      var g = wert('zsGut', i); if(g !== '' && !isNaN(parseFloat(g))) o.gut = parseFloat(g);
+      neu[n] = o;
+    });
+    var obj = { id: 'zeitSoll', liste: neu };
+    if(!state.einstellungen) state.einstellungen = [];
+    var ix = state.einstellungen.findIndex(function(x){ return x.id === 'zeitSoll'; });
+    if(ix >= 0) state.einstellungen[ix] = obj; else state.einstellungen.push(obj);
+    dbPut('einstellungen', obj, function(){ toast('Soll-Stunden gespeichert'); closeModal(); render(); });
+  };
+}
 function zeitMonatDaten(name, jahr, monat){
   var tage = {};
   var tagesNotizen = {};
@@ -18658,6 +18800,7 @@ function modalZeitMonat(name, jahr, monat){
   html += '<div style="flex:1; text-align:center; font-weight:700;">' + monatNamen[monat] + ' ' + jahr + '</div>';
   html += '<button class="btn small secondary" id="zmVor">&rsaquo;</button>';
   html += '</div>';
+  html += zeitKontoBoxHtml(name, jahr, monat, daten);
   html += '<div id="zeitMonatInhalt">' + zeitMonatTabelleHtml(name, jahr, monat, daten, zeitVoll, true) + '</div>';
   html += '<div style="margin-top:14px; display:flex; gap:8px;">';
   html += '<button class="btn" id="zmDruck" style="flex:1;">Drucken / PDF</button>';
@@ -18851,6 +18994,14 @@ function zeitDruckHtml(name, jahr, monat, daten){
     h += '<tr><td colspan="4" style="' + zelle + ' text-align:right;">davon Brandschutztechnik</td><td style="' + zelle + ' font-weight:700;">' + zeitDauer(daten.summe - daten.summeBad - daten.summeEis) + '</td><td style="' + zelle + '"></td></tr>';
     if(daten.summeBad) h += '<tr><td colspan="4" style="' + zelle + ' text-align:right;">davon Bad (extern)</td><td style="' + zelle + ' font-weight:700;">' + zeitDauer(daten.summeBad) + '</td><td style="' + zelle + '"></td></tr>';
     if(daten.summeEis) h += '<tr><td colspan="4" style="' + zelle + ' text-align:right;">davon Eislaufplatz (extern)</td><td style="' + zelle + ' font-weight:700;">' + zeitDauer(daten.summeEis) + '</td><td style="' + zelle + '"></td></tr>';
+  }
+  var kd = zeitMonatKonto(name, jahr, monat, daten);
+  if(kd){
+    var sd = zeitSaldoBis(name, jahr, monat);
+    h += '<tr><td colspan="4" style="' + zelle + ' text-align:right;">Soll-Stunden Monat</td><td style="' + zelle + ' font-weight:700;">' + zeitStdText(kd.soll) + '</td><td style="' + zelle + '"></td></tr>';
+    if(kd.gutTage) h += '<tr><td colspan="4" style="' + zelle + ' text-align:right;">Gutschrift ' + kd.gutTage + ' Urlaubs-/Feiertag(e)</td><td style="' + zelle + ' font-weight:700;">' + zeitStdText(kd.gut) + '</td><td style="' + zelle + '"></td></tr>';
+    h += '<tr><td colspan="4" style="' + zelle + ' text-align:right;">Plus/Minus diesen Monat</td><td style="' + zelle + ' font-weight:700;">' + zeitStdText(kd.diff, true) + '</td><td style="' + zelle + '"></td></tr>';
+    h += '<tr><td colspan="4" style="' + kopf + ' text-align:right;">Zeitkonto gesamt</td><td style="' + kopf + '">' + zeitStdText(sd, true) + '</td><td style="' + kopf + '"></td></tr>';
   }
   h += '</table>';
   h += '<table style="width:100%; border-collapse:collapse; margin-top:30px; page-break-inside:avoid; break-inside:avoid;"><tr>';
