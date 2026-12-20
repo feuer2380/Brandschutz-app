@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-20 09:10';
-var APP_VERSION_TEXT = '20.12. 09:10';
+var APP_VERSION = '2026-12-20 09:30';
+var APP_VERSION_TEXT = '20.12. 09:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1138,6 +1138,34 @@ function pzUmsatzDaten(jahr){
   var gesamt = summe.soda + summe.bier + summe.co2, kGes = kosten.soda + kosten.bier + kosten.co2;
   return { jahre: d.jahre, monate: monate, orte: orte, summe: summe, kosten: kosten, menge: menge, anzahl: anzahl, preise: pr, proKg: proKg, ohneMenge: ohneMenge, gesamt: gesamt, kostenGesamt: kGes, gewinn: gesamt - kGes };
 }
+// Preistabelle: was 1 Liter / 1 Fass / 1 Flasche im Einkauf und Verkauf kostet
+function pzPreisTabelleHtml(ohneTitel){
+  var p = pzPreise();
+  var vkKg = p.co2Gramm ? p.co2Fuellung / (p.co2Gramm / 1000) : 0;
+  var zeilen = [
+    { g: '&#128167; Sodawasser', a: '1 Liter', ek: p.ekSoda, vk: p.soda },
+    { g: '', a: 'Fass 10 L', ek: p.ekSoda * 10, vk: p.soda * 10 },
+    { g: '', a: 'Fass 15 L', ek: p.ekSoda * 15, vk: p.soda * 15 },
+    { g: '', a: 'Fass 19 L', ek: p.ekSoda * 19, vk: p.soda * 19 },
+    { g: '', a: 'Fass 23 L', ek: p.ekSoda * 23, vk: p.soda * 23 },
+    { g: '&#127866; Bier', a: '1 Liter', ek: p.ekBier, vk: p.bier },
+    { g: '', a: 'Fass 25 L', ek: p.ekBier * 25, vk: p.bier * 25 },
+    { g: '', a: 'Fass 50 L', ek: p.ekBier * 50, vk: p.bier * 50 },
+    { g: '&#129514; CO2', a: 'Flasche 425 g', ek: p.ekCo2Kg * 0.425, vk: vkKg * 0.425 },
+    { g: '', a: 'Flasche 1 kg', ek: p.ekCo2Kg, vk: vkKg },
+    { g: '', a: 'Flasche 2 kg', ek: p.ekCo2Kg * 2, vk: vkKg * 2 }
+  ];
+  var th = 'padding:6px 4px; font-size:10.5px; text-transform:uppercase; background:#2b211b; color:#fff; text-align:right;';
+  var td = 'padding:6px 4px; border-bottom:1px solid #e5dfd5; font-size:13px; text-align:right; white-space:nowrap;';
+  var h = ohneTitel ? '<div style="height:8px;"></div>' : '<div style="font-weight:800; margin:14px 0 6px;">&#128203; Preisübersicht (pro Stück)</div>';
+  h += '<table style="width:100%; border-collapse:collapse;"><tr><th style="' + th + 'text-align:left;">Artikel</th><th style="' + th + '">Einkauf</th><th style="' + th + '">Verkauf netto</th><th style="' + th + '">Verkauf brutto</th><th style="' + th + '">Gewinn</th></tr>';
+  zeilen.forEach(function(z){
+    var gw = z.vk - z.ek;
+    h += '<tr' + (z.g ? ' style="border-top:2px solid #2b211b;"' : '') + '><td style="' + td + ' text-align:left;">' + (z.g ? '<b>' + z.g + '</b><br>' : '') + z.a + '</td><td style="' + td + '">' + pzEuro(z.ek) + '</td><td style="' + td + ' font-weight:800;">' + pzEuro(z.vk) + '</td><td style="' + td + '">' + pzEuro(z.vk * 1.2) + '</td><td style="' + td + ' font-weight:800; color:' + (gw >= 0 ? '#1e8449' : '#c62828') + ';">' + pzEuro(gw) + '</td></tr>';
+  });
+  h += '</table><div class="meta" style="font-size:11.5px; margin-top:4px;">Einkauf und Gewinn netto, brutto = mit 20 % MwSt. Bier ohne Biersteuer. Preise ändern unter &#9881; Preise.</div>';
+  return h;
+}
 function modalPzUmsatz(jahr){
   jahr = jahr || String(new Date().getFullYear());
   // Preise aus der Rechnung einmalig fix speichern (damit sie auf allen Geraeten gleich sind)
@@ -1171,6 +1199,7 @@ function modalPzUmsatz(jahr){
   h += box('#b8860b', 'Bier', pzEuro(u.summe.bier), u.anzahl.bier + ' Fässer &middot; ' + Math.round(u.menge.bier) + ' L' + gw('bier'));
   h += box('#555', 'CO2', pzEuro(u.summe.co2), u.anzahl.co2 + ' Füllungen' + gw('co2'));
   h += '</div>';
+  h += '<details style="margin-bottom:8px; border:1.5px solid #e5dfd5; border-radius:12px; padding:6px 10px;"><summary style="font-weight:800; cursor:pointer;">&#128203; Preisübersicht: was kostet 1 Liter / 1 Fass / 1 Flasche?</summary>' + pzPreisTabelleHtml(true) + '</details>';
   var th = 'padding:6px 5px; text-align:left; font-size:11px; text-transform:uppercase; background:#2b211b; color:#fff;';
   var td = 'padding:6px 5px; border-bottom:1px solid #e5dfd5; font-size:13px;';
   var tdr = td + ' text-align:right; white-space:nowrap;';
@@ -1210,6 +1239,7 @@ function modalPzPreise(jahr){
   h += f('pzpEkBier', 'Bier &ndash; Einkauf pro Liter (€)', p.ekBier, 'Goldbräu 25 L um 77,00 € = 3,08 €/L');
   h += f('pzpEkCo2', 'CO2 &ndash; Einkauf pro kg (€)', p.ekCo2Kg, 'Kohlensäure 1 kg um 9,50 €');
   h += '<button class="btn block" id="pzpSpeichern" style="margin-top:14px;">Speichern</button>';
+  h += pzPreisTabelleHtml();
   openModal(h);
   document.getElementById('mClose').onclick = function(){ modalPzUmsatz(jahr); };
   document.getElementById('pzpSpeichern').onclick = function(){
