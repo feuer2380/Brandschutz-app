@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 19:40';
-var APP_VERSION_TEXT = '21.12. 19:40';
+var APP_VERSION = '2026-12-21 19:55';
+var APP_VERSION_TEXT = '21.12. 19:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -8740,7 +8740,11 @@ function renderGeraetCheck(geraetId){
       html += '<button class="btn secondary small" id="checkSigClearKunde" style="margin-top:6px;">Löschen</button>';
       html += '<label style="margin-top:12px; color:#2b211b; text-shadow:none;">Unterschrift Techniker</label><canvas class="sig" id="checkSigTechniker"></canvas>';
       html += '<button class="btn secondary small" id="checkSigClearTechniker" style="margin-top:6px;">Löschen</button>';
-      if(!nachtrag) html += '<button type="button" class="btn block" id="btnSigWeiter" style="margin-top:12px; background:#1e8449; border-color:#1e8449; color:#fff; font-weight:800;">&#9997;&#65039; Fertig unterschrieben &rarr; Anschließen &amp; Bericht</button><div style="font-size:12px; color:#6b5f55; margin-top:4px;">Danach öffnet sich der Bericht mit Unterschrift zum Drucken oder Senden.</div>';
+      if(!nachtrag){
+        var zSig = pzZustand(g).key;
+        if(zSig === 'voll') html += '<button type="button" class="btn block" id="btnSigAbf" style="margin-top:12px; background:#1d5fa8; border-color:#1d5fa8; color:#fff; font-weight:800;">&#9997;&#65039; Fertig unterschrieben &rarr; Abfüllbericht</button><div style="font-size:12px; color:#6b5f55; margin-top:4px;">Bestätigt die Abfüllung mit Unterschrift &ndash; wird <b>nicht</b> angeschlossen. Danach drucken oder senden.</div>';
+        html += '<button type="button" class="btn block' + (zSig === 'voll' ? ' secondary' : '') + '" id="btnSigWeiter" style="margin-top:10px;' + (zSig === 'voll' ? '' : ' background:#1e8449; border-color:#1e8449; color:#fff;') + ' font-weight:800;">&#9997;&#65039; ' + (zSig === 'voll' ? 'Oder: gleich anschließen &amp; Anschlussbericht' : 'Fertig unterschrieben &rarr; Anschließen &amp; Bericht') + '</button>';
+      }
       if(nachtrag) html += '<button type="button" class="btn block" id="btnSigNachtragen" data-pid="' + escapeHtml(pzLetzterAn.id) + '" style="margin-top:12px; background:#1e8449; border-color:#1e8449; color:#fff; font-weight:800;">&#9997;&#65039; Unterschrift auf Bericht übernehmen &amp; anzeigen</button>';
       html += '</div>';
       // ---- Klare Status-Leiste: Leer -> Voll -> Angeschlossen (die letzte Aktion gilt) ----
@@ -29247,6 +29251,17 @@ function pzTauschNeuesFass(gNeu){
 }
 // Fass-/Flaschen-Knoepfe extra binden: funktionieren auch, wenn anderswo in bindDynamic ein Fehler auftritt
 function bindPzKnoepfe(){
+  var bSA = document.getElementById('btnSigAbf');
+  if(bSA) bSA.onclick = function(){
+    var gS = geraetById(state.activeGeraetId); if(!gS) return;
+    var sk = sigBild(document.getElementById('checkSigKunde')), st = sigBild(document.getElementById('checkSigTechniker'));
+    if(!sk && !st){ toast('Bitte zuerst unterschreiben'); return; }
+    var jetztIsoA = new Date().toISOString();
+    var pA = { id: uid(), kundeId: gS.kundeId, geraetId: gS.id, typ: gS.typ, datum: heuteLokalKurz(), erledigt: true, erledigtAm: jetztIsoA, erledigtVon: (state.rolle === 'chef' ? 'Chef' : (state.mitarbeiterName || 'Mitarbeiter')), bericht: true, ergebnis: 'Abgefüllt', bemerkung: ((document.getElementById('checkBemerkung') || {}).value || '').trim() };
+    if(sk) pA.unterschriftKunde = sk;
+    if(st) pA.unterschriftTechniker = st;
+    dbPut('pruefungen', pA, function(){ toast('Abfüllbericht erstellt'); loadAll(function(){ render(); modalBerichtAnsicht(pA.id); }); });
+  };
   var bSW = document.getElementById('btnSigWeiter');
   if(bSW) bSW.onclick = function(){
     var sk = sigBild(document.getElementById('checkSigKunde')), st = sigBild(document.getElementById('checkSigTechniker'));
