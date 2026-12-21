@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 11:10';
-var APP_VERSION_TEXT = '21.12. 11:10';
+var APP_VERSION = '2026-12-21 12:40';
+var APP_VERSION_TEXT = '21.12. 12:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22354,6 +22354,7 @@ function artikelWaehlen(zielId, art){
   arts.forEach(function(a, i){
     h += '<div class="awZeile" data-i="' + i + '" data-such="' + escapeHtml(String(a.name).toLowerCase()) + '" style="display:flex; align-items:center; gap:8px; padding:9px 0; border-bottom:1px solid #eadfd2;">';
     h += '<div style="flex:1; min-width:0;"><div style="font-size:15px; font-weight:600;">' + escapeHtml(nameOhneNr(a.name)) + '</div><div style="font-size:12px; color:#8a7d70;">Lager: ' + (a.bestand != null ? a.bestand : '–') + ' Stk</div></div>';
+    if(art !== 'termin' && /l(ö|oe)scher/i.test(a.name)) h += '<button type="button" class="awNk" data-i="' + i + '" style="height:32px; padding:0 8px; border-radius:8px; border:1.5px solid #2e7d32; background:#fff; color:#2e7d32; font-size:12px; font-weight:800; cursor:pointer;">Neukauf</button>';
     h += '<button type="button" class="awMinus" data-i="' + i + '" style="width:40px; height:40px; border-radius:50%; border:1px solid #d8cfc4; background:#fff; font-size:22px; cursor:pointer;">&minus;</button>';
     h += '<span class="awAnz" data-i="' + i + '" style="width:28px; text-align:center; font-size:18px; font-weight:800;">0</span>';
     h += '<button type="button" class="awPlus" data-i="' + i + '" style="width:40px; height:40px; border-radius:50%; border:none; background:#e8541e; color:#fff; font-size:22px; cursor:pointer;">+</button></div>';
@@ -22366,13 +22367,20 @@ function artikelWaehlen(zielId, art){
   document.getElementById('awZu').onclick = zu;
   var setz = function(i, d){ anz[i] = Math.max(0, (anz[i] || 0) + d); var el = ov.querySelector('.awAnz[data-i="' + i + '"]'); el.textContent = anz[i]; el.style.color = anz[i] ? '#e8541e' : '#2b211b'; var n = 0; Object.keys(anz).forEach(function(k){ n += anz[k]; }); document.getElementById('awOk').textContent = n ? 'Einfügen (' + n + ' Stück)' : 'Einfügen'; };
   ov.querySelectorAll('.awPlus').forEach(function(b){ b.onclick = function(){ setz(+b.getAttribute('data-i'), 1); }; });
+  var nkZ = {};
+  ov.querySelectorAll('.awNk').forEach(function(b){ b.onclick = function(){
+    var i = +b.getAttribute('data-i'); nkZ[i] = !nkZ[i];
+    b.style.background = nkZ[i] ? '#2e7d32' : '#fff'; b.style.color = nkZ[i] ? '#fff' : '#2e7d32';
+    b.innerHTML = nkZ[i] ? '&#10003; Neukauf' : 'Neukauf';
+    if(nkZ[i] && !anz[i]) setz(i, 1);
+  }; });
   ov.querySelectorAll('.awMinus').forEach(function(b){ b.onclick = function(){ setz(+b.getAttribute('data-i'), -1); }; });
   document.getElementById('awSuche').oninput = function(){ var q = this.value.trim().toLowerCase(); ov.querySelectorAll('.awZeile').forEach(function(z){ z.style.display = (!q || z.getAttribute('data-such').indexOf(q) > -1) ? 'flex' : 'none'; }); };
   document.getElementById('awOk').onclick = function(){
     var nk = art === 'termin' && document.getElementById('awNeukauf') && document.getElementById('awNeukauf').checked;
     var zeilen = [];
     Object.keys(anz).forEach(function(i){ if(!anz[i]) return; var a = arts[+i];
-      zeilen.push(art === 'termin' ? anz[i] + ' Stück ' + (nk ? 'Neukauf ' : '') + nameOhneNr(a.name) : anz[i] + 'x ' + a.name);
+      zeilen.push(art === 'termin' ? anz[i] + ' Stück ' + (nk ? 'Neukauf ' : '') + nameOhneNr(a.name) : anz[i] + 'x ' + a.name + (nkZ[+i] ? ' – Neukauf' : ''));
     });
     if(!zeilen.length){ toast('Bitte mit + die Anzahl wählen'); return; }
     var v = String(ziel.value || '').replace(/\s+$/, '');
