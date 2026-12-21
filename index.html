@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 12:40';
-var APP_VERSION_TEXT = '21.12. 12:40';
+var APP_VERSION = '2026-12-21 14:40';
+var APP_VERSION_TEXT = '21.12. 14:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10213,13 +10213,11 @@ function checkAbgefuellt(geraetId){
   var mengeInfoAbf = mengeAusTyp(g.typ, g.kategorie);
   g.fuellungen.push({ datum: jetztLokalDatumZeit(), menge: mengeInfoAbf.wert, einheit: mengeInfoAbf.einheit, standort: g.standort || '', abfuelldatum: g.abfuelldatum });
   dbPut('geraete', g, function(){
-    var rueckkehrKunde = state.checkRueckkehrZuKunde || g.kundeId;
+    // auf der Flaschen-/Fass-Seite bleiben, damit man sieht, dass es gespeichert ist
     loadAll(function(){
-      state.activeKundeId = rueckkehrKunde;
-      state.checkRueckkehrZuKunde = null;
-      state.tab = 'kundeDetail';
       render();
-      toast('Abfüllung erfasst: ' + fmtDate(heuteKurz));
+      try{ window.scrollTo(0, 0); }catch(e){}
+      toast('✓ Gespeichert: Nr. ' + geraeteNummerWert(g) + ' ist jetzt VOLL (' + fmtDate(heuteKurz) + ')');
     });
   });
 }
@@ -10767,11 +10765,13 @@ function renderKundeDetail(kundeId){
       html += '<select id="gkStatus"><option value="">Status: Alle</option>' + [['ok','In Ordnung'],['soon','Bald fällig'],['warn','Überfällig'],['aus','Ausgeschieden']].map(function(x){ return '<option value="' + x[0] + '"' + (gkF.status === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>';
       html += '</div>';
     }
-    if(gkF.status === 'aus') geraeteGefiltert = state.geraete.filter(function(g){ return g.kundeId === kundeId && g.ausgeschieden && (!state.kundeGeraeteKatFilter || (g.kategorie || 'Feuerlöscher').trim() === state.kundeGeraeteKatFilter); });
-    else if(gkF.status) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetStatusKey(g) === gkF.status; });
-    if(gkF.lm) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetLmGruppe(g) === gkF.lm; });
-    if(gkF.herst) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return geraetFabrikat(g) === gkF.herst; });
-    if(gkF.status || gkF.lm || gkF.herst) html += '<div class="meta" style="margin-bottom:4px;">' + geraeteGefiltert.length + ' Gerät(e) gefiltert &middot; <a href="#" id="gkFilterWeg" style="color:#e8541e; font-weight:800;">Filter löschen</a></div>';
+    var gkAktiv = gkBasis.length >= 2;
+    var gkFuell = function(g){ return istFuellKategorie((g.kategorie || 'Feuerlöscher').trim()); };
+    if(gkAktiv && gkF.status === 'aus') geraeteGefiltert = state.geraete.filter(function(g){ return g.kundeId === kundeId && g.ausgeschieden && !gkFuell(g) && (!state.kundeGeraeteKatFilter || (g.kategorie || 'Feuerlöscher').trim() === state.kundeGeraeteKatFilter); });
+    else if(gkAktiv && gkF.status) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return gkFuell(g) || geraetStatusKey(g) === gkF.status; });
+    if(gkAktiv && gkF.lm) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return gkFuell(g) || geraetLmGruppe(g) === gkF.lm; });
+    if(gkAktiv && gkF.herst) geraeteGefiltert = geraeteGefiltert.filter(function(g){ return gkFuell(g) || geraetFabrikat(g) === gkF.herst; });
+    if(gkAktiv && (gkF.status || gkF.lm || gkF.herst)) html += '<div class="meta" style="margin-bottom:4px;">' + geraeteGefiltert.length + ' Gerät(e) gefiltert &middot; <a href="#" id="gkFilterWeg" style="color:#e8541e; font-weight:800;">Filter löschen</a></div>';
     var kdRfModus = state.kdReihenfolge === kundeId;
     html += '<button type="button" class="btn small" onclick="var t=document.querySelector(\'.tabbtn[data-tab=scan]\'); if(t) t.click();" style="margin:8px 6px 4px 0; background:#1d5fa8; border-color:#1d5fa8; color:#fff;">&#128247; Gerät scannen</button>';
     html += '<button type="button" class="btn small ' + (kdRfModus ? '' : 'secondary') + '" onclick="state.kdReihenfolge = (state.kdReihenfolge === \'' + kundeId + '\') ? null : \'' + kundeId + '\'; render();" style="margin:8px 0 4px;">' + (kdRfModus ? '&#10003; Fertig mit Verschieben' : '&#8597; Reihenfolge ändern') + '</button>';
