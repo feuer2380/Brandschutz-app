@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 20:05';
-var APP_VERSION_TEXT = '21.12. 20:05';
+var APP_VERSION = '2026-12-21 20:30';
+var APP_VERSION_TEXT = '21.12. 20:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -24541,6 +24541,16 @@ function modalSammelbericht(kundeId, nurIds){
             erstelltVon: (state.rolle === 'chef' ? 'Wolfgang Janiba' : (state.mitarbeiterName || ''))
           };
         });
+        // Prüfbericht-Nr. eindeutig machen (z.B. mehrere Objekte am selben Tag)
+        try{
+          var vergeben = {};
+          (state.sammelberichte || []).forEach(function(x){ if(x.berichtNr) vergeben[String(x.berichtNr).trim()] = true; });
+          berichteZuSpeichern.forEach(function(nb){
+            var nrB = String(nb.berichtNr || '').trim(); if(!nrB) return;
+            if(vergeben[nrB]){ var z = 2; while(vergeben[nrB + '-' + z]) z++; nrB = nrB + '-' + z; }
+            nb.berichtNr = nrB; vergeben[nrB] = true;
+          });
+        }catch(eNr){}
 
         var bi = 0;
         function speichereNaechstenBericht(){
@@ -26795,6 +26805,8 @@ function modalSammelberichtAnsicht(sbId){
   var k = kundeById(sb.kundeId);
   var html = '';
   html += '<div class="modal-head no-print"><h3>Sammelbericht</h3><button class="close" id="mClose">&times;</button></div>';
+  var sbDoppelt = sb.berichtNr ? (state.sammelberichte || []).filter(function(x){ return x.id !== sb.id && String(x.berichtNr || '').trim() === String(sb.berichtNr).trim(); }).length : 0;
+  if(sbDoppelt) html += '<div class="no-print" style="background:#fdecea; border:2px solid #c62828; color:#8e1b1b; border-radius:10px; padding:9px 11px; margin-bottom:10px; font-size:14px;"><b>&#9888;&#65039; Diese Nummer gibt es ' + (sbDoppelt + 1) + '&times;!</b><br><button type="button" id="sbNrEindeutig" class="btn small" style="margin-top:6px; background:#c62828; border-color:#c62828;">Für diesen Bericht eigene Nummer vergeben</button></div>';
   html += '<div class="no-print" style="margin-bottom:10px;"><label>Prüfbericht-Nr.</label><input id="sbNrBearbeiten" type="text" value="' + escapeHtml(sb.berichtNr || '') + '"><button class="btn small secondary" id="sbNrSpeichern">Nummer speichern</button></div>';
   if(window.__sbFrisch && window.__sbFrisch[sb.id] && (sb.geraeteSnapshot || []).some(function(x){ return String(x.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; })) html += '<button type="button" class="no-print" id="sbArtBtnOben" style="width:100%; margin:0 0 12px; border:2px solid #e8541e; background:#fff4ee; color:#c23f12; border-radius:12px; padding:10px; font-size:15px; font-weight:800; cursor:pointer;">&#127381; Neukauf / Überprüfung ändern</button>';
   html += buildSammelberichtHtml(sb, k);
@@ -26824,6 +26836,14 @@ function modalSammelberichtAnsicht(sbId){
   document.getElementById('lsBtnSb').onclick = function(){ modalLieferschein([sb], k); };
   if(document.getElementById('sbErsatzBtn')) document.getElementById('sbErsatzBtn').onclick = function(){ sbErsatzBearbeiten(sb); };
   if(document.getElementById('sbArtBtn')) document.getElementById('sbArtBtn').onclick = function(){ sbArtBearbeiten(sb); };
+  var sbNE = document.getElementById('sbNrEindeutig');
+  if(sbNE) sbNE.onclick = function(){
+    var basis = String(sb.berichtNr).trim(), alle = {};
+    (state.sammelberichte || []).forEach(function(x){ if(x.berichtNr) alle[String(x.berichtNr).trim()] = true; });
+    var z = 2; while(alle[basis + '-' + z]) z++;
+    sb.berichtNr = basis + '-' + z;
+    dbPut('sammelberichte', sb, function(){ loadAll(function(){ toast('Neue Nummer: ' + sb.berichtNr); modalSammelberichtAnsicht(sb.id); }); });
+  };
   if(document.getElementById('sbArtBtnOben')) document.getElementById('sbArtBtnOben').onclick = function(){ sbArtBearbeiten(sb); };
   document.getElementById('sbNrSpeichern').onclick = function(){
     sb.berichtNr = document.getElementById('sbNrBearbeiten').value.trim();
