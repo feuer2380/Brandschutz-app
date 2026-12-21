@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 00:55';
-var APP_VERSION_TEXT = '21.12. 00:55';
+var APP_VERSION = '2026-12-21 07:35';
+var APP_VERSION_TEXT = '21.12. 07:35';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -22973,7 +22973,8 @@ function modalMehrMenu(){
   ];
   if(!darfStatistik()) eintraege = eintraege.filter(function(e){ return e.tab !== 'statistik'; });
   if(!istVollsicht()) eintraege = eintraege.filter(function(e){ return e.tab !== 'auslastung'; });
-  var MEHR_FARBEN = { infodok: '#d39200', berichte: '#2f7fd6', statistik: '#7a5cf0', fahrtenbuch: '#2a9d7c', kalender: '#2f7fd6', auslastung: '#e8541e', aufgaben: '#3a9a3a', zeit: '#e08a00', lager: '#9a6b44', schnellfuell: '#2a9cc8' };
+  if(istVollsicht()) eintraege.push({ tab:'perchtl', label:'Perchtl Zisch', svg:'<path d="M5 8h10v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M15 10h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2"/><path d="M5 8c0-2 1.5-3 3-3 .5-1.2 1.6-2 3-2s2.6.9 3 2c1 .2 1 1.5 1 3"/><path d="M8.5 12v5M11.5 12v5"/>' });
+  var MEHR_FARBEN = { infodok: '#d39200', berichte: '#2f7fd6', statistik: '#7a5cf0', fahrtenbuch: '#2a9d7c', kalender: '#2f7fd6', auslastung: '#e8541e', aufgaben: '#3a9a3a', zeit: '#e08a00', lager: '#9a6b44', schnellfuell: '#2a9cc8', perchtl: '#163f8f' };
   html += '<div class="mehrGitter">';
   eintraege.forEach(function(e){
     html += '<button type="button" class="mehrKachel" data-mehrtab="' + e.tab + '" style="--mk:' + (MEHR_FARBEN[e.tab] || '#e8541e') + ';">';
@@ -22983,7 +22984,6 @@ function modalMehrMenu(){
   html += '</div>';
   // Treueprogramm direkt in der Liste (nur Chef, Janiba sen., Manuela, Sandra)
   if(istVollsicht()){
-    html += '<button type="button" class="btn block" id="mehrPerchtl" style="justify-content:flex-start; gap:10px; margin-top:8px; background:#163f8f; border-color:#163f8f; font-weight:800;">&#127866; Perchtl Zisch &ndash; Fass-Programm</button>';
     html += '<button type="button" class="btn block secondary" id="mehrTreue" style="justify-content:flex-start; gap:10px; margin-top:8px;">';
     html += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:19px; height:19px; flex-shrink:0;"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>';
     html += 'Treueprogramm (Treuekarten)</button>';
@@ -23023,6 +23023,7 @@ function modalMehrMenu(){
   document.getElementById('mehrQuer').onchange = function(){ bsvQuerformatSetzen(this.checked); toast(this.checked ? 'Querformat ein' : 'Hochformat'); };
   document.querySelectorAll('[data-mehrtab]').forEach(function(b){
     b.onclick = function(){
+      if(b.getAttribute('data-mehrtab') === 'perchtl'){ closeModal(); pzAppOeffnen(); return; }
       state.tab = b.getAttribute('data-mehrtab');
       closeModal();
       render();
