@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 14:40';
-var APP_VERSION_TEXT = '21.12. 14:40';
+var APP_VERSION = '2026-12-21 19:40';
+var APP_VERSION_TEXT = '21.12. 19:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -575,46 +575,47 @@ try {
 .mehrKachel .mehrIc svg{ width:20px; height:20px; }
 /* ---------- Perchtl Zisch – eigenes Programm ---------- */
 #pzApp{ position:fixed; inset:0; z-index:90; color:#fff; background-color:#14100d; background-image:linear-gradient(180deg,rgba(14,11,9,.55),rgba(14,11,9,.88) 30%,rgba(14,11,9,.92)),var(--flammenBildUnten); background-size:cover; background-position:center bottom; display:flex; flex-direction:column; font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif; }
-#pzApp .pzaKopf{ display:flex; justify-content:space-between; align-items:center; gap:10px; padding:calc(10px + env(safe-area-inset-top)) 14px 10px; background-image:linear-gradient(90deg,rgba(10,20,40,.95),rgba(10,30,70,.75)),var(--flammenBild); background-size:cover; border-bottom:3px solid #e0241b; }
-#pzApp .pzaTitel{ font-size:28px; font-weight:900; font-style:italic; letter-spacing:-.5px; text-shadow:0 2px 6px rgba(0,0,0,.6); white-space:nowrap; }
-#pzApp .pzaUnter{ font-size:13px; font-weight:700; color:#bfe3ff; }
-#pzApp .pzaZu{ margin-top:4px; background:rgba(255,255,255,.12); color:#fff; border:1.5px solid rgba(255,255,255,.4); border-radius:16px; padding:4px 10px; font-size:12px; font-weight:700; }
-#pzApp .pzaInhalt{ flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:10px 12px 14px; }
-#pzApp .pzaTabs{ display:flex; gap:6px; margin-bottom:8px; }
-#pzApp .pzaTabs button{ flex:1; background:rgba(255,255,255,.08); color:#fff; border:2px solid rgba(255,255,255,.3); border-radius:12px; padding:9px 4px; font-size:15px; font-weight:800; }
-#pzApp .pzaTabs button.an{ background:#c62828; border-color:#ff5a4a; box-shadow:0 0 10px rgba(255,60,40,.5); }
-#pzApp .pzaAktionen{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
-#pzApp .pzaAktionen button{ flex:1; background:#f4f1ec; color:#1a1410; border:0; border-radius:10px; padding:9px 2px; font-size:12.5px; font-weight:800; box-shadow:0 2px 4px rgba(0,0,0,.4); }
-#pzApp .pzaChips{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:10px 0 4px; }
-#pzApp .pzaChip{ display:flex; align-items:center; gap:7px; background:#f4f1ec; color:#1a1410; border-radius:10px; padding:7px 9px; font-size:13.5px; font-weight:700; white-space:nowrap; overflow:hidden; }
-#pzApp .pzaChip span{ width:16px; height:20px; border-radius:4px; flex-shrink:0; box-shadow:inset 0 -4px 0 rgba(0,0,0,.25); }
-#pzApp .pzaChip b{ font-size:16px; }
-#pzApp .pzaGitter.co2{ grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:8px; }
-#pzApp .pzaKachel.co2k{ padding:6px 6px 6px 4px; gap:4px; border-width:2px; align-items:center; }
-#pzApp .co2k .pzaKeg{ flex:0 0 auto; }
-#pzApp .co2k .pzaIcon{ width:20px; height:20px; font-size:11px; top:-5px; right:-6px; border-width:1.5px; }
-#pzApp .co2k .pzaBand{ font-size:11.5px; padding:2px; margin-bottom:3px; }
-#pzApp .co2k .pzaZeile{ margin-bottom:3px; gap:3px; }
-#pzApp .co2k .pzaZeile > div{ font-size:11.5px !important; }
-#pzApp .co2k .pzaZeile b{ font-size:17px !important; }
-#pzApp .co2k .pzaIc{ display:none; }
-#pzApp .co2k .pzaKnopf{ font-size:11px; padding:4px 2px; border-radius:7px; }
-#pzApp .co2k .pzaKlein{ font-size:10.5px; margin-left:0 !important; }
-#pzApp .pzaGitter{ display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:12px; margin-top:10px; }
-#pzApp .pzaKachel{ display:flex; gap:8px; align-items:center; background:rgba(22,20,24,.92); border:2.5px solid; border-radius:14px; padding:10px 10px 10px 6px; cursor:pointer; }
-#pzApp .pzaKeg{ position:relative; flex:0 0 46%; }
-#pzApp .pzaIcon{ position:absolute; top:-2px; right:2px; width:28px; height:28px; border-radius:50%; color:#fff; font-weight:900; font-size:15px; display:flex; align-items:center; justify-content:center; border:2px solid #fff; box-shadow:0 2px 4px rgba(0,0,0,.5); }
-#pzApp .pzaInfo{ flex:1; min-width:0; }
-#pzApp .pzaBand{ color:#fff; text-align:center; font-weight:800; font-size:14px; border-radius:6px; padding:3px 4px; margin-bottom:6px; }
-#pzApp .pzaZeile{ display:flex; gap:6px; align-items:center; margin-bottom:5px; }
-#pzApp .pzaIc{ width:22px; text-align:center; font-size:17px; }
-#pzApp .pzaKlein{ font-size:11.5px; color:#cfd8dc; }
-#pzApp .pzaKnopf{ text-align:center; font-weight:800; font-size:13px; border-radius:8px; padding:6px 4px; line-height:1.2; }
-#pzApp .pzaFuss{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:rgba(10,8,6,.92); border-top:1px solid #3a2e24; }
-#pzApp .pzaFuss > div{ display:flex; align-items:center; gap:6px; border:2px solid; border-radius:10px; padding:5px 6px; background:rgba(255,255,255,.05); min-width:0; }
-#pzApp .pzaFuss span{ font-size:20px; }
-#pzApp .pzaFuss small{ display:block; font-size:9.5px; color:#cfd8dc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-#pzApp .pzaFuss b{ font-size:14px; white-space:nowrap; }
+:is(#pzApp,.pzaWrap) .pzaKopf{ display:flex; justify-content:space-between; align-items:center; gap:10px; padding:calc(10px + env(safe-area-inset-top)) 14px 10px; background-image:linear-gradient(90deg,rgba(10,20,40,.95),rgba(10,30,70,.75)),var(--flammenBild); background-size:cover; border-bottom:3px solid #e0241b; }
+:is(#pzApp,.pzaWrap) .pzaTitel{ font-size:28px; font-weight:900; font-style:italic; letter-spacing:-.5px; text-shadow:0 2px 6px rgba(0,0,0,.6); white-space:nowrap; }
+:is(#pzApp,.pzaWrap) .pzaUnter{ font-size:13px; font-weight:700; color:#bfe3ff; }
+:is(#pzApp,.pzaWrap) .pzaZu{ margin-top:4px; background:rgba(255,255,255,.12); color:#fff; border:1.5px solid rgba(255,255,255,.4); border-radius:16px; padding:4px 10px; font-size:12px; font-weight:700; }
+:is(#pzApp,.pzaWrap) .pzaInhalt{ flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:10px 12px 14px; }
+:is(#pzApp,.pzaWrap) .pzaTabs{ display:flex; gap:6px; margin-bottom:8px; }
+:is(#pzApp,.pzaWrap) .pzaTabs button{ flex:1; background:rgba(255,255,255,.08); color:#fff; border:2px solid rgba(255,255,255,.3); border-radius:12px; padding:9px 4px; font-size:15px; font-weight:800; }
+:is(#pzApp,.pzaWrap) .pzaTabs button.an{ background:#c62828; border-color:#ff5a4a; box-shadow:0 0 10px rgba(255,60,40,.5); }
+:is(#pzApp,.pzaWrap) .pzaAktionen{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+:is(#pzApp,.pzaWrap) .pzaAktionen button{ flex:1; background:#f4f1ec; color:#1a1410; border:0; border-radius:10px; padding:9px 2px; font-size:12.5px; font-weight:800; box-shadow:0 2px 4px rgba(0,0,0,.4); }
+:is(#pzApp,.pzaWrap) .pzaChips{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:10px 0 4px; }
+:is(#pzApp,.pzaWrap) .pzaChip{ display:flex; align-items:center; gap:7px; background:#f4f1ec; color:#1a1410; border-radius:10px; padding:7px 9px; font-size:13.5px; font-weight:700; white-space:nowrap; overflow:hidden; }
+:is(#pzApp,.pzaWrap) .pzaChip span{ width:16px; height:20px; border-radius:4px; flex-shrink:0; box-shadow:inset 0 -4px 0 rgba(0,0,0,.25); }
+:is(#pzApp,.pzaWrap) .pzaChip b{ font-size:16px; }
+:is(#pzApp,.pzaWrap) .pzaGitter.co2{ grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:8px; }
+:is(#pzApp,.pzaWrap) .pzaKachel.co2k{ padding:6px 6px 6px 4px; gap:4px; border-width:2px; align-items:center; }
+:is(#pzApp,.pzaWrap) .co2k .pzaKeg{ flex:0 0 auto; }
+:is(#pzApp,.pzaWrap) .co2k .pzaIcon{ width:20px; height:20px; font-size:11px; top:-5px; right:-6px; border-width:1.5px; }
+:is(#pzApp,.pzaWrap) .co2k .pzaBand{ font-size:11.5px; padding:2px; margin-bottom:3px; }
+:is(#pzApp,.pzaWrap) .co2k .pzaZeile{ margin-bottom:3px; gap:3px; }
+:is(#pzApp,.pzaWrap) .co2k .pzaZeile > div{ font-size:11.5px !important; }
+:is(#pzApp,.pzaWrap) .co2k .pzaZeile b{ font-size:17px !important; }
+:is(#pzApp,.pzaWrap) .co2k .pzaIc{ display:none; }
+:is(#pzApp,.pzaWrap) .co2k .pzaKnopf{ font-size:11px; padding:4px 2px; border-radius:7px; }
+:is(#pzApp,.pzaWrap) .co2k .pzaKlein{ font-size:10.5px; margin-left:0 !important; }
+.pzaWrap{ color:#fff; }
+:is(#pzApp,.pzaWrap) .pzaGitter{ display:grid; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); gap:12px; margin-top:10px; }
+:is(#pzApp,.pzaWrap) .pzaKachel{ display:flex; gap:8px; align-items:center; background:rgba(22,20,24,.92); border:2.5px solid; border-radius:14px; padding:10px 10px 10px 6px; cursor:pointer; }
+:is(#pzApp,.pzaWrap) .pzaKeg{ position:relative; flex:0 0 46%; }
+:is(#pzApp,.pzaWrap) .pzaIcon{ position:absolute; top:-2px; right:2px; width:28px; height:28px; border-radius:50%; color:#fff; font-weight:900; font-size:15px; display:flex; align-items:center; justify-content:center; border:2px solid #fff; box-shadow:0 2px 4px rgba(0,0,0,.5); }
+:is(#pzApp,.pzaWrap) .pzaInfo{ flex:1; min-width:0; }
+:is(#pzApp,.pzaWrap) .pzaBand{ color:#fff; text-align:center; font-weight:800; font-size:14px; border-radius:6px; padding:3px 4px; margin-bottom:6px; }
+:is(#pzApp,.pzaWrap) .pzaZeile{ display:flex; gap:6px; align-items:center; margin-bottom:5px; }
+:is(#pzApp,.pzaWrap) .pzaIc{ width:22px; text-align:center; font-size:17px; }
+:is(#pzApp,.pzaWrap) .pzaKlein{ font-size:11.5px; color:#cfd8dc; }
+:is(#pzApp,.pzaWrap) .pzaKnopf{ text-align:center; font-weight:800; font-size:13px; border-radius:8px; padding:6px 4px; line-height:1.2; }
+:is(#pzApp,.pzaWrap) .pzaFuss{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:rgba(10,8,6,.92); border-top:1px solid #3a2e24; }
+:is(#pzApp,.pzaWrap) .pzaFuss > div{ display:flex; align-items:center; gap:6px; border:2px solid; border-radius:10px; padding:5px 6px; background:rgba(255,255,255,.05); min-width:0; }
+:is(#pzApp,.pzaWrap) .pzaFuss span{ font-size:20px; }
+:is(#pzApp,.pzaWrap) .pzaFuss small{ display:block; font-size:9.5px; color:#cfd8dc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+:is(#pzApp,.pzaWrap) .pzaFuss b{ font-size:14px; white-space:nowrap; }
 </style>
 </head>
 <body class="bgFlammenDunkel">
@@ -1542,7 +1543,12 @@ function modalPzAusAnschluessen(r, zurueck){
     dazu(finde(function(a){ return a.art === 'soda'; }), e.z.soda);
     Object.keys(e.z.bier).forEach(function(l){ var a = finde(function(x){ return x.art === 'bier' && String(x.liter) === String(l); }); if(a) dazu(a, e.z.bier[l]); else dazu({ nr: '', bez: 'Bier ' + l + ' L', eh: 'FA', preis: pzPreise().bier * l, art: 'bier' }, e.z.bier[l]); });
     dazu(finde(function(a){ return a.art === 'co2'; }), e.z.co2);
-    if(!r.kundeName) r.kundeName = document.getElementById('pzaOrt').value;
+    if(!r.kundeName){
+      var ortR = document.getElementById('pzaOrt').value, kunR = '';
+      (state.geraete || []).forEach(function(g){ if(!kunR && istFuellKategorie(String(g.kategorie || '').trim())) pzAnschluesse(g).forEach(function(a){ if(!kunR && a.ort === ortR && a.kunde) kunR = a.kunde; }); });
+      r.kundeName = kunR || ortR;
+      if(kunR && !r.kundeAdr) r.kundeAdr = ortR;
+    }
     toast(e.n ? 'Übernommen' : 'Nichts gefunden');
     zurueck();
   };
@@ -1682,14 +1688,14 @@ function pzAppKachel(g, alle){
   var lTxt = p === null || p === undefined ? '?' : (Math.round(i.liter * p / 10) / 10).toFixed(1).replace('.', ',') + ' L';
   var nd = pzAppNaechsteDesinf(g);
   var co2 = String(g.kategorie || '').trim() === 'CO2-Flaschen';
-  var h = '<div class="pzaKachel' + (co2 ? ' co2k' : '') + '" data-pzagid="' + g.id + '" style="border-color:' + farbe + '; box-shadow:0 0 10px ' + farbe + '66, inset 0 0 18px ' + farbe + '22;">';
-  h += '<div class="pzaKeg">' + (co2 ? pzFlascheFensterHtml(g, p, art, 118, false) : pzKegFensterHtml(g, p, art, i.liter, 124, true)) + '<span class="pzaIcon" style="background:' + farbe + ';">' + icon + '</span></div>';
+  var h = '<div class="pzaKachel" data-pzagid="' + g.id + '" style="border-color:' + farbe + '; box-shadow:0 0 10px ' + farbe + '66, inset 0 0 18px ' + farbe + '22;">';
+  h += '<div class="pzaKeg">' + (co2 ? pzFlascheFensterHtml(g, p, art, 150, false) : pzKegFensterHtml(g, p, art, i.liter, 124, true)) + '<span class="pzaIcon" style="background:' + farbe + ';">' + icon + '</span></div>';
   h += '<div class="pzaInfo">';
   if(co2){
     h += '<div class="pzaBand" style="background:#4a525c;">Nr. ' + escapeHtml(String(g.nr || '?')) + ' &middot; CO2</div>';
     var pf = pzCo2Farbe(i.sp === 'leer' ? 0 : p);
-    h += '<div style="font-size:14px; font-weight:800; white-space:nowrap;">' + pzCo2GroesseLabel(g).replace(' ', '&nbsp;') + '&nbsp;CO&#8322;</div>';
-    if(i.sp === 'leer' || (p !== null && p !== undefined)) h += '<div style="font-size:30px; font-weight:900; line-height:1.05; color:' + (i.sp === 'leer' ? '#ff5a4a' : pf) + '; white-space:nowrap;">' + (i.sp === 'leer' ? 0 : p) + '&nbsp;%</div>';
+    h += '<div style="font-size:18px; font-weight:800; white-space:nowrap;">' + pzCo2GroesseLabel(g).replace(' ', '&nbsp;') + '&nbsp;CO&#8322;</div>';
+    if(i.sp === 'leer' || (p !== null && p !== undefined)) h += '<div style="font-size:40px; font-weight:900; line-height:1.05; color:' + (i.sp === 'leer' ? '#ff5a4a' : pf) + '; white-space:nowrap;">' + (i.sp === 'leer' ? 0 : p) + '&nbsp;%</div>';
     if(i.sp !== 'voll') h += '<div style="font-size:11.5px; color:#fff; font-weight:700; margin-bottom:4px; white-space:nowrap; letter-spacing:-.2px;">Restmenge: <b style="color:' + pf + ';">' + pzCo2RestText(g, i.sp === 'leer' ? 0 : p).replace(' ', '&nbsp;') + '</b></div>';
     h += '<div style="display:none;"></div>';
   } else {
@@ -1700,7 +1706,7 @@ function pzAppKachel(g, alle){
   if(i.sp === 'betrieb' && i.unten && !(co2 && /^leer\?/.test(i.unten))) h += '<div class="pzaKlein" style="margin:-2px 0 4px 28px; color:' + (i.warn ? '#ff8a80' : '#cfd8dc') + ';">' + escapeHtml(i.unten) + '</div>';
   h += co2 ? knopf.replace('<br>', ' ') : knopf;
   if(nd && (nd.faellig || nd.inTagen <= 14)) h += '<div class="pzaKnopf" style="margin-top:5px; background:#ffd600; color:#3a2a00; font-size:12px;">&#128167; Desinfektion ' + (nd.faellig ? 'fällig' : (nd.inTagen === 0 ? 'heute fällig' : 'in ' + nd.inTagen + ' Tagen fällig')) + '</div>';
-  if(i.ort) h += '<div class="pzaKlein" style="margin-top:4px;' + (co2 ? ' white-space:normal; word-break:break-word; font-size:12px !important; color:#fff; font-weight:700;' : ' white-space:nowrap; overflow:hidden; text-overflow:ellipsis;') + '">&#128205; ' + escapeHtml(i.ort) + '</div>';
+  if(i.ort) h += '<div class="pzaKlein" style="margin-top:4px;' + (co2 ? ' white-space:normal; word-break:break-word; font-size:12px !important; color:#fff; font-weight:700;' : ' white-space:nowrap; overflow:hidden; text-overflow:ellipsis;') + '">&#128205; ' + escapeHtml(i.ort) + (i.sp === 'betrieb' && g.pzKunde ? ' &middot; ' + escapeHtml(g.pzKunde) : '') + '</div>';
   h += '</div></div>';
   return h;
 }
@@ -1731,7 +1737,7 @@ function pzAppHtml(){
   var rang = function(g){ var i = pzKegInfo(g, alle, heute); return i.sp === 'betrieb' ? (i.baldLeer ? 0 : 1) : (i.sp === 'voll' ? 2 : 3); };
   liste.sort(function(a, b){ var d = rang(a) - rang(b); if(d) return d; if(pzSpur(a) === 'leer'){ var la = a.leerSeit ? pzTag(a.leerSeit) : '9999', lb = b.leerSeit ? pzTag(b.leerSeit) : '9999'; if(la !== lb) return la < lb ? -1 : 1; } return geraeteSortierVergleich(a, b); });
   if(state.pzAppNurDesinf) h += '<div style="margin:6px 0; color:#ffd600; font-weight:700;">Nur Fässer mit fälliger Desinfektion &ndash; <u id="pzaAlle" style="cursor:pointer;">alle zeigen</u></div>';
-  h += '<div class="pzaGitter' + (istCo2 ? ' co2' : '') + '">';
+  h += '<div class="pzaGitter">';
   liste.forEach(function(g){ h += pzAppKachel(g, alle); });
   h += '</div>';
   if(!liste.length) h += '<div style="padding:20px; text-align:center; color:#cfd8dc;">' + (istCo2 ? 'Keine CO2-Flaschen angelegt.' : 'Keine Fässer.') + '</div>';
@@ -2728,8 +2734,24 @@ function bsvDruckenOderTeilen(html, dateiname, cb){
       var err = new Error(fehlerListe.concat(d).join(' | '));
       throw err;
     }).then(function(canvas){
+      // leeres Bild (iPhone: zu wenig Speicher) -> kleiner und ohne Effekte nochmal versuchen
+      var leer = function(c){ return !c || !c.width || !c.height; };
+      if(!leer(canvas)) return canvas;
+      fehlerListe.push('leer V1');
+      try{ pa.querySelectorAll('img').forEach(function(im){ im.style.filter = 'none'; im.style.boxShadow = 'none'; }); pa.querySelectorAll('*').forEach(function(el){ if(el.style){ el.style.filter = ''; } }); }catch(eF){}
+      var zurueck = canvasWeg();
+      return pdfVersuch(1.2, null, true).then(function(c2){
+        if(!leer(c2)){ zurueck(); return c2; }
+        fehlerListe.push('leer V2');
+        return pdfVersuch(0.8, null, true).then(function(c3){ zurueck(); return c3; }, function(e){ zurueck(); throw e; });
+      }, function(e){ zurueck(); throw e; });
+    }).then(function(canvas){
       aufraeumen();
-      if(!canvas || !canvas.width || !canvas.height) throw new Error('Leeres Bild (Bericht konnte nicht gezeichnet werden)');
+      if(!canvas || !canvas.width || !canvas.height){
+        var dd = [];
+        try{ dd.push('pa ' + pa.scrollWidth + 'x' + pa.scrollHeight); dd.push(pa.querySelectorAll('img').length + ' Bilder'); dd.push(String(dateiname || '')); }catch(eD){}
+        throw new Error('Leeres Bild (Bericht konnte nicht gezeichnet werden) | ' + fehlerListe.concat(dd).join(' | '));
+      }
       // Unterschriften selbst ins fertige Abbild malen (html2canvas verliert sie auf dem iPhone)
       try{
         var fz = canvas.width / cssBreite;
@@ -8718,6 +8740,7 @@ function renderGeraetCheck(geraetId){
       html += '<button class="btn secondary small" id="checkSigClearKunde" style="margin-top:6px;">Löschen</button>';
       html += '<label style="margin-top:12px; color:#2b211b; text-shadow:none;">Unterschrift Techniker</label><canvas class="sig" id="checkSigTechniker"></canvas>';
       html += '<button class="btn secondary small" id="checkSigClearTechniker" style="margin-top:6px;">Löschen</button>';
+      if(!nachtrag) html += '<button type="button" class="btn block" id="btnSigWeiter" style="margin-top:12px; background:#1e8449; border-color:#1e8449; color:#fff; font-weight:800;">&#9997;&#65039; Fertig unterschrieben &rarr; Anschließen &amp; Bericht</button><div style="font-size:12px; color:#6b5f55; margin-top:4px;">Danach öffnet sich der Bericht mit Unterschrift zum Drucken oder Senden.</div>';
       if(nachtrag) html += '<button type="button" class="btn block" id="btnSigNachtragen" data-pid="' + escapeHtml(pzLetzterAn.id) + '" style="margin-top:12px; background:#1e8449; border-color:#1e8449; color:#fff; font-weight:800;">&#9997;&#65039; Unterschrift auf Bericht übernehmen &amp; anzeigen</button>';
       html += '</div>';
       // ---- Klare Status-Leiste: Leer -> Voll -> Angeschlossen (die letzte Aktion gilt) ----
@@ -11311,6 +11334,7 @@ function pzStandortDialog(g, weiter){
   (state.geraete || []).forEach(function(x){ if(x.kundeId === g.kundeId && String(x.kategorie || '').trim() === String(g.kategorie || '').trim()){ dazu(x.standort); (x.pzStandorte || []).forEach(dazu); } });
   var k = kundeById(g.kundeId); if(k){ dazu(k.objekt); }
   vorschlaege = vorschlaege.slice(0, 8);
+  if(vorschlaege.indexOf('Eigenverbrauch') < 0) vorschlaege.push('Eigenverbrauch');
   var ov = document.createElement('div');
   ov.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:16px;';
   var h = '<div style="background:#fbf7f1; color:#2b211b; width:100%; max-width:420px; border-radius:16px; padding:16px;">';
@@ -11318,15 +11342,42 @@ function pzStandortDialog(g, weiter){
   h += '<div style="font-size:14px; color:#6b5f55; margin:4px 0 10px;">Wo wird es angeschlossen?</div>';
   if(vorschlaege.length){ h += '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">'; vorschlaege.forEach(function(v){ h += '<button type="button" class="psdVor" data-v="' + escapeHtml(v) + '" style="border:1.5px solid #1e8449; background:#fff; color:#1e8449; border-radius:14px; padding:7px 12px; font-size:14.5px; font-weight:700; cursor:pointer;">' + escapeHtml(v) + '</button>'; }); h += '</div>'; }
   h += '<input type="text" id="psdOrt" placeholder="z.B. Bar, Küche, Schremsgasse 25" value="' + escapeHtml(vorschlaege[0] || '') + '" style="width:100%; font-size:16px; padding:10px; border:1px solid #d9cbbb; border-radius:10px; box-sizing:border-box;">';
+  var kNamen = [];
+  (state.geraete || []).forEach(function(x){ if(x.pzOrtKunden) Object.keys(x.pzOrtKunden).forEach(function(o){ var n = x.pzOrtKunden[o]; if(n && kNamen.indexOf(n) < 0) kNamen.push(n); }); });
+  (state.kunden || []).forEach(function(kk){ var n = kundeAnzeigeName ? kundeAnzeigeName(kk) : kk.name; if(n && kNamen.indexOf(n) < 0) kNamen.push(n); });
+  var ortKunde = function(o){ var n = ''; (state.geraete || []).forEach(function(x){ if(!n && x.pzOrtKunden && x.pzOrtKunden[o]) n = x.pzOrtKunden[o]; }); return n; };
+  h += '<div style="font-size:13px; color:#6b5f55; margin:10px 0 4px;">Kunde / Name <span style="font-size:12px;">(optional &ndash; kommt auf die Rechnung)</span></div>';
+  h += '<input type="text" id="psdKunde" list="psdKundenListe" autocomplete="off" placeholder="z.B. Firma Krogger, Max Muster" value="' + escapeHtml(g.pzKunde || ortKunde(vorschlaege[0] || '') || '') + '" style="width:100%; font-size:16px; padding:10px; border:1px solid #d9cbbb; border-radius:10px; box-sizing:border-box;">';
+  h += '<datalist id="psdKundenListe">' + kNamen.slice(0, 300).map(function(n){ return '<option value="' + escapeHtml(n) + '">'; }).join('') + '</datalist>';
+  h += '<div id="psdHinweis" style="display:none; margin-top:10px; background:#fff4e5; border:1.5px solid #ef8a17; color:#6b3b00; border-radius:10px; padding:10px; font-size:14px;"></div>';
   h += '<div style="display:flex; gap:10px; margin-top:14px;"><button type="button" id="psdAbbr" style="flex:1; border:1px solid #d9cbbb; background:#fff; border-radius:12px; padding:12px; font-size:16px;">Abbrechen</button><button type="button" id="psdOk" style="flex:2; border:none; background:#1e8449; color:#fff; border-radius:12px; padding:12px; font-size:16px; font-weight:800;">Angeschlossen</button></div></div>';
   ov.innerHTML = h;
   document.body.appendChild(ov);
   var inp = document.getElementById('psdOrt');
-  ov.querySelectorAll('.psdVor').forEach(function(b){ b.onclick = function(){ inp.value = b.getAttribute('data-v'); ov.querySelectorAll('.psdVor').forEach(function(x){ x.style.background = '#fff'; x.style.color = '#1e8449'; }); b.style.background = '#1e8449'; b.style.color = '#fff'; }; });
+  ov.querySelectorAll('.psdVor').forEach(function(b){ b.onclick = function(){ inp.value = b.getAttribute('data-v'); var kn = ortKunde(inp.value); var kf = document.getElementById('psdKunde'); if(kf && kn) kf.value = kn; ov.querySelectorAll('.psdVor').forEach(function(x){ x.style.background = '#fff'; x.style.color = '#1e8449'; }); b.style.background = '#1e8449'; b.style.color = '#fff'; }; });
   document.getElementById('psdAbbr').onclick = function(){ ov.remove(); };
   document.getElementById('psdOk').onclick = function(){
     var ort = inp.value.trim();
-    if(!ort || istLagerStandort(ort)){ toast('Bitte eintragen, wo es angeschlossen ist'); inp.focus(); return; }
+    var hinw = document.getElementById('psdHinweis');
+    if(!ort){ if(hinw){ hinw.innerHTML = 'Bitte eintragen, wo es angeschlossen ist.'; hinw.style.display = 'block'; } return; }
+    if(istLagerStandort(ort)){
+      if(hinw){
+        hinw.innerHTML = '&bdquo;' + escapeHtml(ort) + '&ldquo; ist euer <b>Lager</b>. Wird die Flasche bei euch selbst verwendet?<br><button type="button" id="psdEigen" style="margin-top:8px; width:100%; border:none; background:#1e8449; color:#fff; border-radius:10px; padding:11px; font-size:15px; font-weight:800;">&#10003; Ja &ndash; als &bdquo;Eigenverbrauch&ldquo; anschließen</button>';
+        hinw.style.display = 'block';
+        try{ inp.blur(); }catch(eB){}
+        document.getElementById('psdEigen').onclick = function(){ inp.value = 'Eigenverbrauch'; document.getElementById('psdOk').click(); };
+      }
+      return;
+    }
+    var kName = ((document.getElementById('psdKunde') || {}).value || '').trim();
+    g.pzKunde = kName;
+    if(kName){
+      if(!g.pzOrtKunden) g.pzOrtKunden = {};
+      g.pzOrtKunden[ort] = kName;
+      if(!g.anschlussKunden) g.anschlussKunden = {};
+      var tagK = (pzSpur(g) === 'betrieb' && g.pzStatusAm) ? pzTag(g.pzStatusAm) : heuteLokalKurz();
+      g.anschlussKunden[tagK] = kName;
+    }
     if(!g.pzStandorte) g.pzStandorte = [];
     g.pzStandorte = g.pzStandorte.filter(function(x){ return x !== ort; }); g.pzStandorte.push(ort);
     if(g.pzStandorte.length > 10) g.pzStandorte = g.pzStandorte.slice(-10);
@@ -11584,9 +11635,11 @@ function pzAnschluesse(g){
     var vorher = fl.filter(function(f){ return pzTag(f.datum) <= a.tag; });
     var fVor = vorher[vorher.length - 1];
     if(hand) a.ort = hand;
+    a.kunde = (g.anschlussKunden && g.anschlussKunden[a.tag]) || '';
     if(!a.ort && fVor && fVor.standort && !istLagerStandort(fVor.standort) && pzTag(fVor.datum) === a.tag) a.ort = fVor.standort;
     if(!a.ort && idx === liste.length - 1 && g.standort && !istLagerStandort(g.standort) && pzZustand(g).key === 'angeschlossen') a.ort = g.standort;
     a.ort = a.ort || '';
+    if(!a.kunde && a.ort && g.pzOrtKunden && g.pzOrtKunden[a.ort]) a.kunde = g.pzOrtKunden[a.ort];
     // Menge: Fuellung davor, sonst Groesse aus dem Typ
     var menge = null;
     if(fVor){ var info = fuellungLesen(fVor, g.kategorie, g.standort); if(typeof info.menge === 'number' && info.menge > 0) menge = info.einheit === 'g' ? info.menge / 1000 : info.menge; }
@@ -12038,6 +12091,19 @@ function pzUebersichtHtml(kat, liste){
     h += pzLiterSummeHtml(liste);
     h += pzKegKachelnHtml(liste, sichtbar);
     h += '<div class="meta" style="font-size:11px; margin-top:6px;">Kachel antippen &rarr; Befüllen, Anschließen, Leer, Desinfektion, Bearbeiten. Oranger Tropfen links oben = Desinfektion fällig.</div>';
+    h += '</div>';
+    return h;
+  }
+  if(true){
+    var heuteC = heuteLokalKurz();
+    var rangC = function(g){ var i = pzKegInfo(g, liste, heuteC); return i.sp === 'betrieb' ? (i.baldLeer ? 0 : 1) : (i.sp === 'voll' ? 2 : 3); };
+    var lc = sichtbar.slice().sort(function(a, b){ var d = rangC(a) - rangC(b); if(d) return d; var ia = pzKegInfo(a, liste, heuteC), ib = pzKegInfo(b, liste, heuteC); if(ia.proz != null && ib.proz != null && ia.proz !== ib.proz) return ia.proz - ib.proz; return geraeteSortierVergleich(a, b); });
+    h += '<div style="display:flex; flex-wrap:wrap; gap:12px; margin:8px 0 8px 0;">' + leg(PZ_FARBE.betrieb, alle.betrieb, 'angeschlossen') + leg(PZ_FARBE.voll, alle.voll, 'voll') + leg(PZ_FARBE.leer, alle.leer, 'leer') + '</div>';
+    h += '<div class="pzaWrap" style="background:#15110e; border-radius:16px; padding:10px;"><div class="pzaGitter">';
+    lc.forEach(function(g){ h += pzAppKachel(g, liste); });
+    h += '</div></div>';
+    if(!lc.length) h += '<div class="meta" style="margin-top:8px;">Keine.</div>';
+    h += '<div class="meta" style="font-size:11px; margin-top:6px;">Flasche antippen &rarr; Details, Kunde/Ort, Verlauf, Status ändern.</div>';
     h += '</div>';
     return h;
   }
@@ -17330,7 +17396,15 @@ function buildBerichtHtml(p, k){
   html += '</div>';
   html += '<div class="pb-berichtnr">' + (fuellArt ? 'Bericht Nr.: ' : 'Prüfbericht Nr.: ') + berichtNr + '</div>';
 
-  if(k && k.objekt){
+  var pzKdName = (fuellArt === 'anschluss' && gRef && gRef.anschlussKunden && p && p.erledigtAm) ? gRef.anschlussKunden[pzTag(p.erledigtAm)] : '';
+  if(pzKdName){
+    var pzKdOrt = (gRef.pzOrtKunden ? Object.keys(gRef.pzOrtKunden).filter(function(o){ return gRef.pzOrtKunden[o] === pzKdName; }).pop() : '') || gRef.standort || '';
+    html += '<div class="pb-kundenbox">';
+    html += '<div class="knr">Kunde</div>';
+    html += '<div style="font-weight:700; margin:2px 0;">' + escapeHtml(pzKdName) + '</div>';
+    html += '<div>' + escapeHtml(pzKdOrt) + '</div>';
+    html += '</div>';
+  } else if(k && k.objekt){
     html += '<div class="pb-kundenreihe">';
     html += '<div class="pb-kundenbox">';
     html += '<div class="knr">Kunde' + (k.kundennummer ? ' Nr. ' + escapeHtml(k.kundennummer) : '') + '</div>';
@@ -29173,6 +29247,14 @@ function pzTauschNeuesFass(gNeu){
 }
 // Fass-/Flaschen-Knoepfe extra binden: funktionieren auch, wenn anderswo in bindDynamic ein Fehler auftritt
 function bindPzKnoepfe(){
+  var bSW = document.getElementById('btnSigWeiter');
+  if(bSW) bSW.onclick = function(){
+    var sk = sigBild(document.getElementById('checkSigKunde')), st = sigBild(document.getElementById('checkSigTechniker'));
+    if(!sk && !st){ toast('Bitte zuerst unterschreiben'); return; }
+    var bA = document.getElementById('btnAngeschlossen');
+    if(bA && bA.getAttribute('data-akt') === '1'){ toast('Ist schon angeschlossen'); return; }
+    if(bA) bA.click();
+  };
   var bSN = document.getElementById('btnSigNachtragen');
   if(bSN) bSN.onclick = function(){
     var pid = bSN.getAttribute('data-pid');
@@ -29924,6 +30006,7 @@ function bindDynamic(){
       if(box) box.style.display = box.style.display === 'none' ? 'flex' : 'none';
     };
   });
+  document.querySelectorAll('.pzaWrap [data-pzagid]').forEach(function(k){ k.onclick = function(){ pzAppDetails(k.getAttribute('data-pzagid')); }; });
   document.querySelectorAll('[data-gkstatus]').forEach(function(b){
     b.onclick = function(){ var f = state.gkFilter || {}; var v = b.getAttribute('data-gkstatus'); f.status = (f.status === v) ? '' : v; state.gkFilter = f; render(); };
   });
