@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 00:40';
-var APP_VERSION_TEXT = '21.12. 00:40';
+var APP_VERSION = '2026-12-21 00:55';
+var APP_VERSION_TEXT = '21.12. 00:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1750,6 +1750,47 @@ function pzAppHtml(){
   h += '</div>';
   return h;
 }
+function modalPzEinzelVerlauf(gid){
+  var g = geraetById(gid); if(!g) return;
+  var co2 = String(g.kategorie || '').trim() === 'CO2-Flaschen';
+  var sp = pzSpur(g), heute = heuteLokalKurz();
+  var einheit = co2 ? 'Flasche' : 'Fass';
+  var h = '<div class="modal-head"><h3>&#128202; Verlauf &ndash; Nr. ' + escapeHtml(String(g.nr || '?')) + '</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:6px;">' + escapeHtml(g.typ || '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + '</div>';
+  h += pzDurchlaufHtml(g, sp);
+  var z = (pzZyklenVon(g) || []).slice().reverse();
+  var anschl = {}; try{ pzAnschluesse(g).forEach(function(a){ anschl[a.tag] = a.ort; }); }catch(e){}
+  var fertig = z.filter(function(zy){ var t = pzZyklusTage(zy).angeschlossen; return t !== null && t >= 1; });
+  var summe = 0; fertig.forEach(function(zy){ summe += pzZyklusTage(zy).angeschlossen; });
+  h += '<div style="margin:12px 0 6px; font-size:12px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.05em;">Alle Runden ' + (co2 ? 'dieser Flasche' : 'dieses Fasses') + ' (' + z.length + ')</div>';
+  if(fertig.length) h += '<div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px;"><div style="background:#f3efe9; border-radius:10px; padding:6px; text-align:center;"><b style="font-size:20px;">' + fertig.length + '</b><div class="meta" style="font-size:11px;">Runden fertig</div></div><div style="background:#f3efe9; border-radius:10px; padding:6px; text-align:center;"><b style="font-size:20px;">' + Math.round(summe / fertig.length) + '</b><div class="meta" style="font-size:11px;">&Oslash; Tage angeschlossen</div></div></div>';
+  if(!z.length) h += '<div class="meta">Noch keine Runden aufgezeichnet.</div>';
+  z.forEach(function(zy, k){
+    var t = pzZyklusTage(zy);
+    var ort = zy.ort || (zy.angeschlossen ? anschl[pzTag(zy.angeschlossen)] : '') || '';
+    var laufend = k === 0 && !zy.leer;
+    h += '<div style="border:1.5px solid ' + (laufend ? PZ_FARBE[sp] : '#e6dccf') + '; border-radius:12px; padding:8px 10px; margin-bottom:7px; background:#fff;">';
+    h += '<div style="display:flex; justify-content:space-between; gap:6px; font-weight:800;"><span>Runde ' + (z.length - k) + (laufend ? ' <span style="color:' + PZ_FARBE[sp] + ';">(aktuell)</span>' : '') + '</span>' + (t.angeschlossen !== null && t.angeschlossen >= 0 ? '<span>' + t.angeschlossen + ' Tage angeschl.</span>' : '') + '</div>';
+    h += '<div style="font-size:13.5px; margin-top:3px; line-height:1.5;">';
+    h += '&#128167; Befüllt: <b>' + (zy.abgefuellt ? fmtDate(zy.abgefuellt) : '&ndash;') + '</b><br>';
+    h += '&#10003; Angeschlossen: <b>' + (zy.angeschlossen ? fmtDate(zy.angeschlossen) : '&ndash;') + '</b>' + (ort ? ' &middot; ' + escapeHtml(ort) : '') + (t.bisAnschluss !== null && t.bisAnschluss >= 0 && zy.angeschlossen ? ' <span class="meta">(' + t.bisAnschluss + ' T. im ' + einheit + ' davor)</span>' : '') + '<br>';
+    h += '&#9675; Leer: <b>' + (zy.leer ? fmtDate(zy.leer) : (laufend && zy.angeschlossen ? 'noch in Betrieb (' + pzTageZwischen(zy.angeschlossen, heute) + ' T.)' : '&ndash;')) + '</b>';
+    h += '</div></div>';
+  });
+  var log = (g.pzLog || []).slice().reverse();
+  if(log.length){
+    h += '<div style="margin:12px 0 6px; font-size:12px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.05em;">Alle Einträge (' + log.length + ')</div>';
+    log.forEach(function(l){
+      var txt = { leer: 'Leer gemeldet', voll: 'Befüllt', angeschlossen: 'Angeschlossen', desinfiziert: 'Desinfiziert' }[l.s] || l.s;
+      h += '<div style="display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px solid #eee2d3; font-size:13.5px;"><span>' + escapeHtml(txt) + (l.von ? ' <span class="meta">&middot; ' + escapeHtml(l.von) + '</span>' : '') + '</span><b>' + escapeHtml(fmtDatumZeitLokal(l.am)) + '</b></div>';
+    });
+  }
+  if(g.desinfiziertAm) h += '<div class="meta" style="margin-top:8px;">&#128166; Letzte Desinfektion: ' + fmtDate(g.desinfiziertAm) + '</div>';
+  h += '<button class="btn secondary" id="pzEvZur" style="width:100%; margin-top:12px;">&larr; Zurück</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('pzEvZur').onclick = function(){ closeModal(); if(state.pzApp) pzAppDetails(g.id); };
+}
 function pzAppDetails(gid){
   var g = geraetById(gid); if(!g) return;
   var alle = pzAppFaesser(), heute = heuteLokalKurz();
@@ -1786,7 +1827,7 @@ function pzAppDetails(gid){
   openModal(h);
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('pzaDAkt').onclick = function(){ closeModal(); modalPzMehr(g.id); };
-  document.getElementById('pzaDVerlauf').onclick = function(){ closeModal(); modalPzStatistik(g.kundeId || null); };
+  document.getElementById('pzaDVerlauf').onclick = function(){ closeModal(); modalPzEinzelVerlauf(g.id); };
   var ortB = document.getElementById('pzaOrtBtn');
   if(ortB) ortB.onclick = function(){
     closeModal();
