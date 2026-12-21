@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 20:30';
-var APP_VERSION_TEXT = '21.12. 20:30';
+var APP_VERSION = '2026-12-21 22:10';
+var APP_VERSION_TEXT = '21.12. 22:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -5054,6 +5054,7 @@ function renderDashboard(){
   var taZeile = function(attr, sym, links, pill, pillRot){ return '<button type="button" ' + attr + ' style="width:100%; display:flex; align-items:center; gap:10px; background:none; border:none; border-top:1px solid rgba(255,255,255,.12); padding:10px 2px; color:#fff; text-align:left; font-size:15px; font-weight:700; cursor:pointer;"><span style="font-size:18px; width:24px; text-align:center;">' + sym + '</span><span style="min-width:74px;">' + links + '</span><span style="flex:1; min-width:0;"><span style="display:inline-block; background:' + (pillRot ? '#d92b20' : 'rgba(255,255,255,.16)') + '; border-radius:12px; padding:2px 10px; font-size:13px; font-weight:800; white-space:nowrap;">' + pill + '</span></span><span style="font-size:22px; opacity:.8;">&rsaquo;</span></button>'; };
   leiste += '<div style="' + KARTE + '"><div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;"><span style="font-size:20px;">&#128467;&#65039;</span><span style="font-size:17px; font-weight:800;">Termine &amp; Aktivitäten</span></div>';
   leiste += taZeile('onclick="var b = document.getElementById(\'aufgabenBannerBtn\'); if(b) b.click();"', '&#128203;', 'Heute', offeneAuf + ' Aufgabe' + (offeneAuf === 1 ? '' : 'n') + ' offen', offeneAuf > 0);
+  try{ var bhZ = berichteHeuteListe(); leiste += taZeile('onclick="modalBerichteHeute()"', '&#128196;', 'Berichte heute', (bhZ.sb.length + bhZ.ep.length) + ' Prüfb. &middot; ' + bhZ.tb.length + ' Tagesb.', false); }catch(eBH){}
   leiste += taZeile((dashZ.termine ? 'class="dashReiterBtn" data-reiter="termine"' : 'onclick="state.tab = \'kalender\'; render(); window.scrollTo(0, 0);"'), '&#128197;', 'In 7 Tagen', (dashZ.termine || 0) + ' Termin' + (dashZ.termine === 1 ? '' : 'e'), false);
   leiste += taZeile('class="dashReiterBtn" data-reiter="naechst"', '&#128198;', monatNamen[naechsterMonatIndex] + ' ' + naechsterMonatJahr, bald.length + ' Prüfung' + (bald.length === 1 ? '' : 'en') + ' fällig', false);
   try{
@@ -26037,6 +26038,53 @@ function tagesberichtBetreff(tb, k){
 // Bericht (Tagesbericht oder Pruefbericht/Sammelbericht) intern als Aufgabe ans Sekretariat (Rechnung schreiben)
 // art: 'tb' = Tagesbericht, 'sb' = Pruefbericht (+ Lieferschein)
 function berStore(art){ return art === 'sb' ? 'sammelberichte' : 'tagesberichte'; }
+function berichtIstHeute(v){
+  if(!v) return false;
+  var str = String(v);
+  if(str.length <= 10) return str === kalHeuteKey();
+  var d = new Date(str); if(isNaN(d.getTime())) return str.substring(0, 10) === kalHeuteKey();
+  return (d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2)) === kalHeuteKey();
+}
+function berichteHeuteListe(){
+  var sb = (state.sammelberichte || []).filter(function(x){ return berichtIstHeute(x.datum); });
+  var tb = (state.tagesberichte || []).filter(function(x){ return berichtIstHeute(x.erstelltAm || x.datum); });
+  var ep = (state.pruefungen || []).filter(function(p){ return p.erledigt && p.bericht && berichtIstHeute(p.erledigtAm); });
+  if(istEingeschraenkt()){
+    var ich = state.mitarbeiterName || '';
+    sb = sb.filter(function(x){ return !x.erstelltVon || x.erstelltVon === ich; });
+    tb = tb.filter(function(x){ return !x.techniker || String(x.techniker).indexOf(ich) > -1; });
+    ep = ep.filter(function(p){ return p.erledigtVon === ich; });
+  }
+  var zeit = function(v){ var d = new Date(v); return isNaN(d.getTime()) || String(v).length <= 10 ? '' : ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); };
+  sb.sort(function(a, b){ return String(b.datum).localeCompare(String(a.datum)); });
+  tb.sort(function(a, b){ return String(b.erstelltAm || b.datum).localeCompare(String(a.erstelltAm || a.datum)); });
+  ep.sort(function(a, b){ return String(b.erledigtAm).localeCompare(String(a.erledigtAm)); });
+  return { sb: sb, tb: tb, ep: ep, zeit: zeit };
+}
+function modalBerichteHeute(){
+  var L = berichteHeuteListe();
+  var kn = function(id){ var k = kundeById(id); return k ? (k.name || '') + (k.objekt ? ' &middot; ' + escapeHtml(k.objekt) : '') : ''; };
+  var zeile = function(attr, icon, titel, unter, zeit){ return '<button type="button" ' + attr + ' style="width:100%; display:flex; align-items:center; gap:10px; text-align:left; background:#fff; border:1px solid #e6dccf; border-radius:12px; padding:10px; margin-bottom:7px; cursor:pointer;"><span style="font-size:22px;">' + icon + '</span><span style="flex:1; min-width:0;"><b style="font-size:15px;">' + titel + '</b><br><span style="font-size:12.5px; color:#6b5f55;">' + unter + '</span></span><span style="font-size:13px; font-weight:800; color:#6b5f55;">' + (zeit || '') + '</span><span style="color:#999;">&rsaquo;</span></button>'; };
+  var h = '<div class="modal-head"><h3>&#128196; Berichte heute &ndash; ' + fmtDate(kalHeuteKey()) + '</h3><button class="close" id="mClose">&times;</button></div>';
+  var abschnitt = function(t, n){ return '<div style="margin:12px 0 6px; font-size:12px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.05em;">' + t + ' (' + n + ')</div>'; };
+  h += abschnitt('Prüfberichte (Sammelberichte)', L.sb.length);
+  if(!L.sb.length) h += '<div class="meta">Heute noch keiner.</div>';
+  L.sb.forEach(function(x){ h += zeile('data-bhart="sb" data-bhid="' + x.id + '"', '&#128203;', escapeHtml(x.berichtNr || 'Prüfbericht'), kn(x.kundeId) + ' &middot; ' + (x.geraeteSnapshot || []).length + ' Geräte' + (x.erstelltVon ? ' &middot; ' + escapeHtml(x.erstelltVon) : ''), L.zeit(x.datum)); });
+  h += abschnitt('Tagesberichte', L.tb.length);
+  if(!L.tb.length) h += '<div class="meta">Heute noch keiner.</div>';
+  L.tb.forEach(function(x){ h += zeile('data-bhart="tb" data-bhid="' + x.id + '"', '&#128221;', 'Tagesbericht' + (x.techniker ? ' &middot; ' + escapeHtml(x.techniker) : ''), kn(x.kundeId), L.zeit(x.erstelltAm || x.datum)); });
+  if(L.ep.length){
+    h += abschnitt('Einzelberichte (Gerät / Abfüllung / Anschluss)', L.ep.length);
+    L.ep.forEach(function(p){ var g = geraetById(p.geraetId); h += zeile('data-bhart="ep" data-bhid="' + p.id + '"', '&#128196;', escapeHtml(p.ergebnis || 'Bericht') + (g ? ' &middot; Nr. ' + escapeHtml(String(geraeteNummerWert(g))) : ''), kn(p.kundeId) + (g ? ' &middot; ' + escapeHtml(g.typ || '') : ''), L.zeit(p.erledigtAm)); });
+  }
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.querySelectorAll('[data-bhart]').forEach(function(b){ b.onclick = function(){
+    var art = b.getAttribute('data-bhart'), id = b.getAttribute('data-bhid');
+    window.__tbAusUebersicht = false;
+    if(art === 'ep') modalBerichtAnsicht(id); else berOeffnen(art, id);
+  }; });
+}
 function berFinden(art, id){ return ((art === 'sb' ? state.sammelberichte : state.tagesberichte) || []).filter(function(x){ return x.id === id; })[0]; }
 function berOeffnen(art, id){ if(art === 'sb') modalSammelberichtAnsicht(id); else modalTagesberichtAnsicht(id); }
 function sbKurzText(sb){
