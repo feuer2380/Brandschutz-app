@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 19:55';
-var APP_VERSION_TEXT = '21.12. 19:55';
+var APP_VERSION = '2026-12-21 20:05';
+var APP_VERSION_TEXT = '21.12. 20:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -24550,6 +24550,7 @@ function modalSammelbericht(kundeId, nurIds){
             loadAll(function(){ state.tab = 'berichte'; render(); closeModal(); toast(berichteZuSpeichern.length + ' Prüfbericht(e) erstellt'); var kLs = kundeById(kundeId); modalLieferschein(berichteZuSpeichern, kLs); });
             return;
           }
+          try{ window.__sbFrisch = window.__sbFrisch || {}; window.__sbFrisch[berichteZuSpeichern[bi].id] = true; }catch(eFr){}
           dbPut('sammelberichte', berichteZuSpeichern[bi], function(){
             bi++;
             speichereNaechstenBericht();
@@ -26795,7 +26796,7 @@ function modalSammelberichtAnsicht(sbId){
   var html = '';
   html += '<div class="modal-head no-print"><h3>Sammelbericht</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div class="no-print" style="margin-bottom:10px;"><label>Prüfbericht-Nr.</label><input id="sbNrBearbeiten" type="text" value="' + escapeHtml(sb.berichtNr || '') + '"><button class="btn small secondary" id="sbNrSpeichern">Nummer speichern</button></div>';
-  if((sb.geraeteSnapshot || []).some(function(x){ return String(x.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; })) html += '<button type="button" class="no-print" id="sbArtBtnOben" style="width:100%; margin:0 0 12px; border:2px solid #e8541e; background:#fff4ee; color:#c23f12; border-radius:12px; padding:10px; font-size:15px; font-weight:800; cursor:pointer;">&#127381; Neukauf / Überprüfung ändern</button>';
+  if(window.__sbFrisch && window.__sbFrisch[sb.id] && (sb.geraeteSnapshot || []).some(function(x){ return String(x.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; })) html += '<button type="button" class="no-print" id="sbArtBtnOben" style="width:100%; margin:0 0 12px; border:2px solid #e8541e; background:#fff4ee; color:#c23f12; border-radius:12px; padding:10px; font-size:15px; font-weight:800; cursor:pointer;">&#127381; Neukauf / Überprüfung ändern</button>';
   html += buildSammelberichtHtml(sb, k);
   html += '<div class="no-print" style="margin-top:16px;">';
   html += querSchalterHtml();
