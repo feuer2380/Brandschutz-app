@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 17:20';
-var APP_VERSION_TEXT = '22.12. 17:20';
+var APP_VERSION = '2026-12-22 17:40';
+var APP_VERSION_TEXT = '22.12. 17:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -11193,7 +11193,6 @@ function renderKundeDetail(kundeId){
         }
         }
       }
-      if(String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher') html += geraetVerlaufPanelHtml(g);
       html += '</div>';
     });
     html += '</div>';
@@ -14060,7 +14059,7 @@ function geraetPruefArt(p){
 function geraetWartungsPlan(g){
   var bj = parseInt(g.baujahr, 10); if(!bj) return null;
   var jetztJ = new Date().getFullYear();
-  var pr = (state.pruefungen || []).filter(function(p){ return p.geraetId === g.id && p.erledigt; });
+  var pr = geraetPruefListe(g);
   var prJahre = {}; pr.forEach(function(p){ var j = +String(p.erledigtAm || p.datum || '').substring(0, 4); if(j) prJahre[j] = 1; });
   if(g.letztePruefung){ var lj = +String(g.letztePruefung).substring(0, 4); if(lj) prJahre[lj] = 1; }
   var irJ = {}; irListe(g).forEach(function(d){ irJ[+d.substring(0, 4)] = 1; });
@@ -14073,27 +14072,36 @@ function geraetWartungsPlan(g){
     slots.push({ art: 'p', jahr: y, status: y > jetztJ ? 'zukunft' : (done ? 'ok' : (y === jetztJ ? 'offen' : 'fehlt')) });
   }
   if(irPflicht) for(var yi = bj + 6; yi < bj + 20; yi += 6){
-    var dI = irJ[yi] || irJ[yi - 1] || irJ[yi + 1];
+    var dI = irJ[yi] || irJ[yi - 1] || irJ[yi + 1] || irJ[yi + 2] || irJ[yi - 2];
     slots.push({ art: 'ir', jahr: yi, status: yi > jetztJ ? 'zukunft' : (dI ? 'ok' : (yi === jetztJ ? 'offen' : 'fehlt')) });
   }
   var faellig = slots.filter(function(x){ return x.status === 'ok' || x.status === 'fehlt'; });
   var okN = faellig.filter(function(x){ return x.status === 'ok'; }).length;
   return { bj: bj, ende: ende, slots: slots, irPflicht: irPflicht, quote: faellig.length ? Math.round(okN * 100 / faellig.length) : null, okN: okN, sollN: faellig.length };
 }
-function geraetVerlaufPanelHtml(g){
-  if(!state.gvOffen) state.gvOffen = {};
-  var offen = !!state.gvOffen[g.id];
+function geraetPruefListe(g){
   var pr = (state.pruefungen || []).filter(function(p){ return p.geraetId === g.id && p.erledigt; });
+  if(g.letztePruefung){
+    var lt = pzTag(g.letztePruefung), ltT = new Date(lt).getTime();
+    var da = pr.some(function(p){ return Math.abs(new Date(pzTag(p.erledigtAm || p.datum)).getTime() - ltT) < 40 * 864e5; });
+    if(!da) pr.push({ id: '', geraetId: g.id, erledigt: true, erledigtAm: lt, ergebnis: 'In Ordnung', art: 'Prüfung (lt. Gerätedaten)' });
+  }
+  return pr;
+}
+function geraetVerlaufPanelHtml(g, imModal){
+  if(!state.gvOffen) state.gvOffen = {};
+  var offen = imModal || !!state.gvOffen[g.id];
+  var pr = geraetPruefListe(g);
   pr.sort(function(a, b){ return String(a.erledigtAm || a.datum).localeCompare(String(b.erledigtAm || b.datum)); });
   var irs = irListe(g);
   var anz = { ok: 0, rep: 0, mangel: 0, aus: 0 };
   pr.forEach(function(p){ anz[geraetPruefArt(p)]++; });
   var plan = geraetWartungsPlan(g);
-  var h = '<div style="margin-top:9px; border:1px solid #e6dccf; border-radius:12px; background:#fff; overflow:hidden;">';
-  h += '<button type="button" class="gvKopf" data-gid="' + g.id + '" style="width:100%; display:flex; align-items:center; gap:8px; padding:9px 11px; background:#faf7f2; border:none; cursor:pointer; text-align:left;"><span style="font-size:17px;">&#128202;</span><b style="flex:1; font-size:14.5px;">Prüfverlauf &amp; Statistik</b>';
-  h += '<span style="font-size:11.5px; color:#2e7d32; font-weight:800;">' + anz.ok + ' OK</span>' + (anz.rep + anz.mangel ? '<span style="font-size:11.5px; color:#c98a1c; font-weight:800;">' + (anz.rep + anz.mangel) + ' Rep.</span>' : '') + (plan && plan.quote !== null ? '<span style="font-size:11.5px; font-weight:800; color:' + (plan.quote >= 100 ? '#2e7d32' : (plan.quote >= 70 ? '#c98a1c' : '#c62828')) + ';">Wartung ' + plan.quote + '%</span>' : '') + '<span style="font-size:15px;">' + (offen ? '&#9650;' : '&#9660;') + '</span></button>';
+  var h = '<div style="margin-top:' + (imModal ? '0' : '9px') + '; ' + (imModal ? '' : 'border:1px solid #e6dccf; ') + 'border-radius:12px; background:#fff; overflow:hidden;">';
+  if(!imModal) h += '<button type="button" class="gvKopf" data-gid="' + g.id + '" style="width:100%; display:flex; align-items:center; gap:8px; padding:9px 11px; background:#faf7f2; border:none; cursor:pointer; text-align:left;"><span style="font-size:17px;">&#128202;</span><b style="flex:1; font-size:14.5px;">Prüfverlauf &amp; Statistik</b>';
+  if(!imModal) h += '<span style="font-size:11.5px; color:#2e7d32; font-weight:800;">' + anz.ok + ' OK</span>' + (anz.rep + anz.mangel ? '<span style="font-size:11.5px; color:#c98a1c; font-weight:800;">' + (anz.rep + anz.mangel) + ' Rep.</span>' : '') + (plan && plan.quote !== null ? '<span style="font-size:11.5px; font-weight:800; color:' + (plan.quote >= 100 ? '#2e7d32' : (plan.quote >= 70 ? '#c98a1c' : '#c62828')) + ';">Wartung ' + plan.quote + '%</span>' : '') + '<span style="font-size:15px;">' + (offen ? '&#9650;' : '&#9660;') + '</span></button>';
   if(!offen) return h + '</div>';
-  h += '<div style="padding:9px;">';
+  h += '<div style="padding:' + (imModal ? '0' : '9px') + ';">';
   // Kacheln
   var k = function(icon, n, t, bg, f){ return '<div style="background:' + bg + '; border-radius:10px; padding:6px 3px; text-align:center;"><div style="font-size:15px;">' + icon + ' <b style="font-size:19px; color:' + f + ';">' + n + '</b></div><div style="font-size:10.5px; color:#555;">' + t + '</div></div>'; };
   h += '<div style="display:grid; grid-template-columns:repeat(5,1fr); gap:5px;">';
@@ -14107,15 +14115,15 @@ function geraetVerlaufPanelHtml(g){
   var ev = pr.map(function(p){ return { d: pzTag(p.erledigtAm || p.datum), a: geraetPruefArt(p) }; });
   irs.forEach(function(d){ ev.push({ d: d, a: 'ir' }); });
   ev.sort(function(a, b){ return a.d.localeCompare(b.d); });
-  h += '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:7px; margin-top:8px;">';
+  h += '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:7px; margin-top:8px;">';
   h += '<div style="border:1px solid #ece3d7; border-radius:10px; padding:7px;"><b style="font-size:13px;">&#128203; Prüfverlauf</b>';
   if(!ev.length) h += '<div class="meta" style="font-size:12px; margin-top:6px;">Noch keine Prüfung erfasst.</div>';
   else {
-    var W = 240, H = 104, pl = 40, prr = 10, t0 = new Date(ev[0].d).getTime(), t1 = new Date(ev[ev.length - 1].d).getTime(), sp = Math.max(1, t1 - t0);
+    var W = 240, H = 104, pl = 46, prr = 10, t0 = new Date(ev[0].d).getTime(), t1 = new Date(ev[ev.length - 1].d).getTime(), sp = Math.max(1, t1 - t0);
     var X = function(d){ return ev.length === 1 ? (pl + W - prr) / 2 : pl + (new Date(d).getTime() - t0) / sp * (W - pl - prr); };
     var Y = { ok: 22, rep: 52, mangel: 52, aus: 52, ir: 80 };
     var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; display:block; margin-top:3px;">';
-    svg += '<text x="2" y="25" font-size="8.5" fill="#2e7d32" font-weight="700">OK</text><text x="2" y="55" font-size="8.5" fill="#c62828" font-weight="700">Mangel</text><text x="2" y="83" font-size="8.5" fill="#6a3fb5" font-weight="700">Innenrev.</text>';
+    svg += '<text x="2" y="25" font-size="8.5" fill="#2e7d32" font-weight="700">OK</text><text x="2" y="55" font-size="8.5" fill="#c62828" font-weight="700">Mangel</text><text x="2" y="83" font-size="8.5" fill="#6a3fb5" font-weight="700">Revision</text>';
     svg += '<line x1="' + pl + '" x2="' + (W - prr) + '" y1="92" y2="92" stroke="#bbb"/>';
     var pts = ev.filter(function(e){ return e.a !== 'ir'; });
     if(pts.length > 1) svg += '<polyline fill="none" stroke="#2e9a46" stroke-width="2" points="' + pts.map(function(e){ return X(e.d) + ',' + Y[e.a]; }).join(' ') + '"/>';
@@ -14172,11 +14180,11 @@ function geraetVerlaufPanelHtml(g){
   h += '</div>';
   h += '<div style="display:flex; gap:6px; margin-top:8px;">';
   if(!istEingeschraenkt() && (!plan || plan.irPflicht)) h += '<button type="button" class="btn small secondary gvIrNeu" data-gid="' + g.id + '" style="flex:1;">&#9881;&#65039; Innenrevision nachtragen</button>';
-  h += '<button type="button" class="btn small secondary geraetVerlaufBtn" data-gid="' + g.id + '" style="flex:1;">&#128202; Gesamten Verlauf</button>';
+  if(!imModal) h += '<button type="button" class="btn small secondary geraetVerlaufBtn" data-gid="' + g.id + '" style="flex:1;">&#128202; Gesamten Verlauf</button>';
   h += '</div></div></div>';
   return h;
 }
-function modalIrNachtragen(gid){
+function modalIrNachtragen(gid, ausVerlauf){
   var g = geraetById(gid); if(!g) return;
   var l = irListe(g);
   var h = '<h2>&#9881;&#65039; Innenrevisionen</h2><div class="meta" style="margin-bottom:8px;">' + escapeHtml(g.typ || '') + (g.baujahr ? ' &middot; Bj. ' + escapeHtml(String(g.baujahr)) : '') + '</div>';
@@ -14184,18 +14192,19 @@ function modalIrNachtragen(gid){
   else h += '<div class="meta" style="margin-bottom:8px;">Noch keine Innenrevision eingetragen.</div>';
   h += '<label>Datum der Innenrevision</label><input type="date" id="irDat">';
   h += '<div class="meta" style="font-size:12px;">Kein genaues Datum? Einfach den 1.1. des Jahres nehmen.</div>';
-  h += '<button class="btn block" id="irOk" style="margin-top:10px;">Hinzufügen</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Fertig</button>';
+  h += '<button class="btn block" id="irOk" style="margin-top:10px;">Hinzufügen</button><button class="btn secondary block" id="irFertig" style="margin-top:8px;">Fertig</button>';
   openModal(h);
+  document.getElementById('irFertig').onclick = function(){ if(ausVerlauf) modalGeraetVerlauf(gid); else closeModal(); };
   document.getElementById('irOk').onclick = function(){
     var d = document.getElementById('irDat').value; if(!d){ toast('Datum wählen'); return; }
     irHinzu(g, d);
-    dbPut('geraete', g, function(){ toast('Innenrevision ' + fmtDate(d) + ' gespeichert'); render(); modalIrNachtragen(gid); });
+    dbPut('geraete', g, function(){ toast('Innenrevision ' + fmtDate(d) + ' gespeichert'); render(); modalIrNachtragen(gid, ausVerlauf); });
   };
   document.querySelectorAll('.irWeg').forEach(function(b){ b.onclick = function(){
     var d = b.getAttribute('data-d');
     g.innenrevisionen = (g.innenrevisionen || []).filter(function(x){ return pzTag(x) !== d; });
     if(g.letzteInnenrevision && pzTag(g.letzteInnenrevision) === d){ var r = (g.innenrevisionen || []).map(pzTag).sort(); g.letzteInnenrevision = r.length ? r[r.length - 1] : null; }
-    dbPut('geraete', g, function(){ toast('Entfernt'); render(); modalIrNachtragen(gid); });
+    dbPut('geraete', g, function(){ toast('Entfernt'); render(); modalIrNachtragen(gid, ausVerlauf); });
   }; });
 }
 function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
@@ -14243,7 +14252,7 @@ function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
       if(bjs && bjs.faelligJahr){
         irTxt = String(bjs.faelligJahr);
         irFarbe = bjs.faelligJahr <= jetztJ ? '#d32f2f' : (bjs.faelligJahr - jetztJ <= 1 ? '#ef8a17' : '#2e7d32');
-      } else irTxt = 'keine';
+      } else irTxt = g.letzteInnenrevision ? fmtDate(g.letzteInnenrevision) : 'keine';
       if(bjs){ ausTxt = String(bjs.ausscheideJahr); ausFarbe = bjs.ausscheideJahr <= jetztJ ? '#d32f2f' : (bjs.ausscheideJahr - jetztJ <= 1 ? '#ef8a17' : ''); }
     } else { irTxt = 'keine'; ausTxt = String(bjN + 20); }
   }
@@ -14289,17 +14298,26 @@ function modalGeraetVerlauf(gid, gidsListe, titelText){
     ev.push({ d: p.erledigtAm || p.datum, art: art, titel: erg, wer: p.erledigtVon, text: p.bemerkung || p.notiz || '', p: p });
     if(art === 'rep' && p.behobenAm) ev.push({ d: p.behobenAm, art: 'beh', titel: 'Reparatur erledigt', text: p.behobenText || '' });
   });
-  if(!gidsListe) irListe(g).forEach(function(d){ ev.push({ d: d, art: 'ir', titel: 'Innenrevision durchgeführt', text: '' }); });
+  if(!gidsListe){
+    irListe(g).forEach(function(d){ ev.push({ d: d, art: 'ir', titel: 'Innenrevision durchgeführt', text: '' }); });
+    geraetPruefListe(g).forEach(function(p){ if(!p.id) ev.push({ d: p.erledigtAm, art: 'ok', titel: 'In Ordnung', text: 'Prüfdatum aus den Gerätedaten' }); });
+  }
   ev.sort(function(a, b){ return String(b.d || '').localeCompare(String(a.d || '')); });
   var anz = { ok: 0, rep: 0, aus: 0 };
   ev.forEach(function(e){ if(anz[e.art] !== undefined) anz[e.art]++; });
   var stil = { ok: ['#2e7d32', '&#10003;'], rep: ['#ef8a17', '&#128295;'], beh: ['#1d5fa8', '&#10004;'], aus: ['#d32f2f', '&#10006;'], ir: ['#6a3fb5', '&#9881;'] };
-  var h = '<h2 style="margin-bottom:2px;">Prüfverlauf</h2><div class="meta" style="margin-bottom:8px;">' + escapeHtml(g.typ || '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
+  var istFL = !gidsListe && String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher';
+  var h = '<h2 style="margin-bottom:2px;">' + (istFL ? 'Prüfverlauf &amp; Statistik' : 'Prüfverlauf') + '</h2><div class="meta" style="margin-bottom:8px;">' + escapeHtml(g.typ || '') + (g.baujahr ? ' &middot; Bj. ' + escapeHtml(String(g.baujahr)) : '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
+  if(istFL){
+    h += geraetVerlaufPanelHtml(g, true);
+    h += '<div style="font-weight:900; font-size:15px; margin:14px 0 2px;">&#128337; Alle Einträge</div>';
+  } else {
   h += '<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:10px;">';
   [['ok','Prüfungen OK'],['rep','Reparaturen'],['aus','Ausgeschieden']].forEach(function(x){
     h += '<div style="background:#f7f4f0; border-radius:10px; padding:6px; text-align:center;"><div style="font-size:20px; font-weight:900; color:' + stil[x[0]][0] + ';">' + anz[x[0]] + '</div><div style="font-size:11px; color:var(--muted);">' + x[1] + '</div></div>';
   });
   h += '</div>';
+  }
   if(!ev.length) h += '<div class="meta">Noch nichts eingetragen.</div>';
   var jahrVorher = null;
   ev.forEach(function(e){
@@ -14315,6 +14333,8 @@ function modalGeraetVerlauf(gid, gidsListe, titelText){
   });
   h += '<button class="btn secondary" style="width:100%; margin-top:12px;" onclick="closeModal()">Schließen</button>';
   openModal(h);
+  document.querySelectorAll('.gvIrNeu').forEach(function(b){ b.onclick = function(){ modalIrNachtragen(b.getAttribute('data-gid'), true); }; });
+  document.querySelectorAll('.gvBericht').forEach(function(b){ b.onclick = function(){ modalBerichtAnsicht(b.getAttribute('data-pid')); }; });
 }
 function geraetInfoZeileHtml(g){
   var h = '<div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">';
