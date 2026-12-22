@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 18:15';
-var APP_VERSION_TEXT = '22.12. 18:15';
+var APP_VERSION = '2026-12-22 19:50';
+var APP_VERSION_TEXT = '22.12. 19:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1659,6 +1659,117 @@ function pzAppFaesser(){
   var kat = pzAppKat();
   return (state.geraete || []).filter(function(g){ return !g.ausgeschieden && !g.geloescht && String(g.kategorie || '').trim() === kat; });
 }
+// ---------- Gesamtstatistik: alle Behaelter (Soda, Bier) und CO2-Flaschen ----------
+function pzGsTyp(g){
+  if(String(g.kategorie || '').trim() === 'CO2-Flaschen'){
+    var kg = pzGroesseWert(g);
+    if(kg && kg < 1) return 'c425'; if(kg >= 9 && kg < 100) return 'c10'; if(kg >= 5 && kg < 9) return 'c6'; return 'c2';
+  }
+  return pzInhalt(g) === 'Bier' ? 'bier' : 'soda';
+}
+var PZ_GS_TYPEN = [
+  { k: 'bier', t: 'Bier-Kegs', f: '#c98a1c', ic: '&#127866;', gr: 'bier' },
+  { k: 'soda', t: 'Sodawasser-Kegs', f: '#2f6fd6', ic: '&#128167;', gr: 'soda' },
+  { k: 'c425', t: 'CO&#8322; 425 g', f: '#8e5bd0', ic: '&#129514;', gr: 'co2' },
+  { k: 'c2', t: 'CO&#8322; 2 kg', f: '#d93025', ic: '&#129514;', gr: 'co2' },
+  { k: 'c6', t: 'CO&#8322; 6 kg', f: '#e5739a', ic: '&#129514;', gr: 'co2' },
+  { k: 'c10', t: 'CO&#8322; 10 kg', f: '#6b4a3a', ic: '&#129514;', gr: 'co2' }
+];
+function modalPzGesamt(){
+  var filt = state.pzGsFilter || 'alle';
+  var alleG = (state.geraete || []).filter(function(g){ var k = String(g.kategorie || '').trim(); return !g.ausgeschieden && !g.geloescht && (k === 'Perchtl Zisch' || k === 'CO2-Flaschen'); });
+  var typInfo = {}; PZ_GS_TYPEN.forEach(function(t){ typInfo[t.k] = t; });
+  var liste = alleG.filter(function(g){ return filt === 'alle' || typInfo[pzGsTyp(g)].gr === filt; });
+  var heute = heuteLokalKurz();
+  var z = { betrieb: 0, voll: 0, leer: 0 }, proTyp = {};
+  liste.forEach(function(g){ z[pzSpur(g)]++; var t = pzGsTyp(g); proTyp[t] = (proTyp[t] || 0) + 1; });
+  var n = liste.length;
+  // Runden
+  var runden = [], lz = { soda: [], bier: [], co2: [] };
+  liste.forEach(function(g){
+    var gr = typInfo[pzGsTyp(g)].gr;
+    pzZyklenVon(g).forEach(function(zy){
+      var t = pzZyklusTage(zy);
+      var tage = t.angeschlossen !== null ? t.angeschlossen : t.gesamt;
+      runden.push({ g: g, zy: zy, tage: tage, offen: !zy.leer });
+      if(zy.leer && tage !== null) lz[gr].push(tage);
+    });
+  });
+  var avg = function(a){ return a.length ? a.reduce(function(x, y){ return x + y; }, 0) / a.length : null; };
+  var alleTage = lz.soda.concat(lz.bier, lz.co2);
+  var f1 = function(v){ return v === null ? '&ndash;' : v.toFixed(1).replace('.', ','); };
+  var h = '<h2 style="margin-bottom:0;">&#128202; Behälter &amp; Flaschen &ndash; Übersicht</h2><div class="meta" style="margin-bottom:8px;">Bier-Kegs &middot; Sodawasser &middot; CO&#8322;-Flaschen &middot; automatisch aus deinen Einträgen</div>';
+  // Filter
+  h += '<div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:9px;">';
+  [['alle', '&#128202; Alle'], ['soda', '&#128167; Soda'], ['bier', '&#127866; Bier'], ['co2', '&#129514; CO&#8322;']].forEach(function(x){
+    var an = filt === x[0];
+    h += '<button type="button" class="pzGsF" data-f="' + x[0] + '" style="flex:1; border:none; border-radius:9px; padding:8px 4px; font-weight:800; font-size:13px; background:' + (an ? '#e8590c' : '#2b2520') + '; color:#fff;">' + x[1] + '</button>';
+  });
+  h += '</div>';
+  // KPIs
+  var kpi = function(bg, ic, l, v){ return '<div style="background:' + bg + '; color:#fff; border-radius:11px; padding:7px 4px; text-align:center;"><div style="font-size:11px; opacity:.9;">' + ic + ' ' + l + '</div><div style="font-size:23px; font-weight:900; line-height:1.1;">' + v + '</div></div>'; };
+  h += '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(88px,1fr)); gap:5px;">';
+  h += kpi('#2b2520', '&#128230;', 'Gesamt', n);
+  h += kpi('#2e8b3e', '&#10003;', 'Angeschlossen', z.betrieb);
+  h += kpi('#2f6fd6', '&#9679;', 'Voll (Lager)', z.voll);
+  h += kpi('#ef8a17', '&#9675;', 'Leer (Lager)', z.leer);
+  h += kpi('#5a4f45', '&#128197;', '&Oslash; Tage/Runde', f1(avg(alleTage)));
+  h += '</div>';
+  var box = function(titel, inhalt){ return '<div style="border:1px solid #e6dccf; border-radius:12px; background:#fff; padding:9px; margin-top:8px;"><b style="font-size:14px;">' + titel + '</b>' + inhalt + '</div>'; };
+  // Bestand nach Typ
+  var bt = '', typen = PZ_GS_TYPEN.filter(function(t){ return (filt === 'alle' || t.gr === filt) && (proTyp[t.k] || t.k === 'bier' || t.k === 'soda' || t.k === 'c2'); }).filter(function(t){ return filt === 'alle' || t.gr === filt; });
+  typen.forEach(function(t){
+    var c = proTyp[t.k] || 0, pz = n ? Math.round(c * 100 / n) : 0;
+    bt += '<div style="display:flex; align-items:center; gap:7px; margin-top:7px; font-size:13px;"><span style="width:20px;">' + t.ic + '</span><span style="width:118px;">' + t.t + '</span><b style="width:24px; text-align:right;">' + c + '</b><div style="flex:1; height:9px; background:#eee8df; border-radius:5px; overflow:hidden;"><div style="width:' + pz + '%; height:100%; background:' + t.f + ';"></div></div><span style="width:36px; text-align:right; color:#666;">' + pz + ' %</span></div>';
+  });
+  // Donut
+  var grad = [], w = 0, leg = '';
+  typen.forEach(function(t){ var c = proTyp[t.k] || 0; if(!c) return; var d = c / n * 360; grad.push(t.f + ' ' + w + 'deg ' + (w + d) + 'deg'); w += d; leg += '<div style="font-size:12.5px; line-height:1.7;"><span style="color:' + t.f + ';">&#9632;</span> ' + t.t + ': <b>' + c + '</b> (' + Math.round(c * 100 / n) + ' %)</div>'; });
+  var donut = '<div style="display:flex; align-items:center; gap:12px; margin-top:8px;"><div style="width:96px; height:96px; flex-shrink:0; border-radius:50%; background:' + (grad.length ? 'conic-gradient(' + grad.join(',') + ')' : '#eee') + '; display:flex; align-items:center; justify-content:center;"><div style="width:62px; height:62px; border-radius:50%; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1;"><b style="font-size:22px;">' + n + '</b><span style="font-size:9px;">Behälter</span></div></div><div>' + (leg || '<span class="meta">keine</span>') + '</div></div>';
+  h += '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:0 8px;">' + box('&#128230; Bestand nach Typ', bt) + box('&#9684; Gesamtbestand', donut) + '</div>';
+  // Fuellstatus
+  var seg = function(c, f){ var pz = n ? c * 100 / n : 0; return pz ? '<div style="width:' + pz + '%; background:' + f + '; color:#fff; font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:center;">' + Math.round(pz) + ' %</div>' : ''; };
+  var fs = '<div style="display:flex; height:24px; border-radius:7px; overflow:hidden; margin-top:8px; background:#eee;">' + seg(z.betrieb, '#2e8b3e') + seg(z.voll, '#2f6fd6') + seg(z.leer, '#ef8a17') + '</div>';
+  fs += '<div style="font-size:12.5px; margin-top:6px; line-height:1.7;"><span style="color:#2e8b3e;">&#9632;</span> Angeschlossen: <b>' + z.betrieb + '</b> &nbsp; <span style="color:#2f6fd6;">&#9632;</span> Voll (Lager): <b>' + z.voll + '</b> &nbsp; <span style="color:#ef8a17;">&#9632;</span> Leer (Lager): <b>' + z.leer + '</b></div>';
+  // Laufzeiten
+  var lk = function(bg, ic, t, a, cnt){ return '<div style="background:' + bg + '; border-radius:10px; padding:7px 4px; text-align:center;"><div style="font-size:17px;">' + ic + '</div><div style="font-size:12px;">' + t + '</div><b style="font-size:15px;">' + (a === null ? '&ndash;' : '&Oslash; ' + f1(a) + ' Tage') + '</b><div style="font-size:10px; color:#777;">' + cnt + ' Runden</div></div>'; };
+  var lzH = '<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-top:8px;">';
+  if(filt === 'alle' || filt === 'soda') lzH += lk('#e3eefc', '&#128167;', 'Sodawasser', avg(lz.soda), lz.soda.length);
+  if(filt === 'alle' || filt === 'co2') lzH += lk('#fde6e4', '&#129514;', 'CO&#8322;-Flaschen', avg(lz.co2), lz.co2.length);
+  if(filt === 'alle' || filt === 'bier') lzH += lk('#fbf0dc', '&#127866;', 'Bier-Kegs', avg(lz.bier), lz.bier.length);
+  lzH += '</div><div style="font-size:10.5px; color:#888; margin-top:4px;">Tage vom Anschließen bis leer (abgeschlossene Runden)</div>';
+  h += '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:0 8px;">' + box('&#128207; Füllstatus', fs) + box('&#9201; &Oslash; Laufzeiten', lzH) + '</div>';
+  // Linie: letzte 6 abgeschlossene Runden
+  var zu = runden.filter(function(r){ return !r.offen && r.tage !== null; }).sort(function(a, b){ return pzTag(a.zy.leer).localeCompare(pzTag(b.zy.leer)); }).slice(-6);
+  var li = '';
+  if(zu.length < 2) li = '<div class="meta" style="font-size:12px; margin-top:6px;">Noch zu wenige abgeschlossene Runden.</div>';
+  else {
+    var W = 300, H = 140, pl = 26, pr = 12, pt = 18, pb = 24, mx = Math.max.apply(null, zu.map(function(r){ return r.tage; })) || 1;
+    mx = Math.ceil(mx / 5) * 5 || 5;
+    var X = function(i){ return pl + i * (W - pl - pr) / (zu.length - 1); }, Y = function(v){ return pt + (1 - v / mx) * (H - pt - pb); };
+    var sv = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; display:block; margin-top:4px;">';
+    for(var gi = 0; gi <= 4; gi++){ var vv = mx * gi / 4, yy = Y(vv); sv += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + yy + '" y2="' + yy + '" stroke="#eee"/><text x="' + (pl - 4) + '" y="' + (yy + 3) + '" font-size="8" text-anchor="end" fill="#777">' + Math.round(vv) + '</text>'; }
+    sv += '<polygon fill="#2f6fd622" points="' + X(0) + ',' + Y(0) + ' ' + zu.map(function(r, i){ return X(i) + ',' + Y(r.tage); }).join(' ') + ' ' + X(zu.length - 1) + ',' + Y(0) + '"/>';
+    sv += '<polyline fill="none" stroke="#2f6fd6" stroke-width="2.2" points="' + zu.map(function(r, i){ return X(i) + ',' + Y(r.tage); }).join(' ') + '"/>';
+    zu.forEach(function(r, i){ sv += '<circle cx="' + X(i) + '" cy="' + Y(r.tage) + '" r="4" fill="#fff" stroke="#2f6fd6" stroke-width="2"/><text x="' + X(i) + '" y="' + (Y(r.tage) - 8) + '" font-size="9" font-weight="700" text-anchor="middle">' + r.tage + '</text><text x="' + X(i) + '" y="' + (H - 12) + '" font-size="8" text-anchor="middle" fill="#555">Nr.' + escapeHtml(String(r.g.nr || '?')) + '</text><text x="' + X(i) + '" y="' + (H - 3) + '" font-size="7" text-anchor="middle" fill="#999">' + fmtDate(r.zy.leer).substring(0, 6) + '</text>'; });
+    li = sv + '</svg><div style="font-size:10.5px; color:#888;">Tage angeschlossen pro Runde</div>';
+  }
+  h += box('&#128200; Laufzeiten (letzte 6 Runden)', li);
+  // Aktuelle Runden
+  var akt = runden.filter(function(r){ return r.offen; }).concat(runden.filter(function(r){ return !r.offen; }).sort(function(a, b){ return pzTag(b.zy.leer).localeCompare(pzTag(a.zy.leer)); }).slice(0, 4));
+  akt.sort(function(a, b){ return (a.offen === b.offen ? 0 : (a.offen ? -1 : 1)) || String(a.g.nr || '').localeCompare(String(b.g.nr || ''), 'de', { numeric: true }); });
+  var tb = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; font-size:12px; margin-top:6px;"><tr style="background:#f4efe8; text-align:left;"><th style="padding:4px;">Nr</th><th>Typ</th><th>Befüllt</th><th>Angeschl.</th><th>Leer</th><th style="text-align:right; padding-right:4px;">Tage</th></tr>';
+  if(!akt.length) tb += '<tr><td colspan="6" class="meta" style="padding:6px;">Keine Runden.</td></tr>';
+  akt.slice(0, 14).forEach(function(r){
+    var lauf = r.offen && r.zy.angeschlossen ? pzTageZwischen(r.zy.angeschlossen, heute) : r.tage;
+    tb += '<tr style="border-bottom:1px solid #f0e9df;"><td style="padding:4px; font-weight:800; color:#c23f12;">' + escapeHtml(String(r.g.nr || '?')) + '</td><td>' + escapeHtml(String(r.g.typ || '').replace(/^Perchtl Zisch\s*/i, '')) + '</td><td>' + pzAppDatum(r.zy.abgefuellt) + '</td><td>' + pzAppDatum(r.zy.angeschlossen) + '</td><td>' + (r.zy.leer ? pzAppDatum(r.zy.leer) : (r.zy.angeschlossen ? '<span style="color:#2e8b3e; font-weight:700;">läuft</span>' : '<span style="color:#2f6fd6; font-weight:700;">voll</span>')) + '</td><td style="text-align:right; padding-right:4px; font-weight:800;">' + (lauf === null || lauf === undefined ? '&ndash;' : lauf) + '</td></tr>';
+  });
+  tb += '</table></div>';
+  h += box('&#128260; Aktuelle Runden', tb);
+  h += '<button class="btn secondary" style="width:100%; margin-top:12px;" onclick="closeModal()">Schließen</button>';
+  openModal(h);
+  document.querySelectorAll('.pzGsF').forEach(function(b){ b.onclick = function(){ state.pzGsFilter = b.getAttribute('data-f'); modalPzGesamt(); }; });
+}
 function pzAppOeffnen(){ state.pzApp = true; state.pzAppVersteckt = false; if(state.tab === 'scan' || state.tab === 'geraetCheck') state.tab = 'dashboard'; render(); }
 function pzAppSchliessen(){ state.pzApp = false; state.pzAppVersteckt = false; var el = document.getElementById('pzApp'); if(el) el.parentNode.removeChild(el); var z = document.getElementById('pzAppZurueck'); if(z) z.parentNode.removeChild(z); render(); }
 function pzAppDatum(d){ return d ? fmtDate(pzTag(d)) : '&ndash;'; }
@@ -1730,7 +1841,7 @@ function pzAppHtml(){
   h += '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:800; font-size:13px;">' + ['So','Mo','Di','Mi','Do','Fr','Sa'][jetzt.getDay()] + ' ' + fmtDate(heute) + '</div><button type="button" id="pzaZu" class="pzaZu">&#10005; Brandschutz</button></div></div>';
   h += '<div class="pzaInhalt">';
   h += '<div class="pzaTabs"><button type="button" data-pzatab="kegs" class="' + (istCo2 ? '' : 'an') + '">&#127866; Fässer</button><button type="button" data-pzatab="co2" class="' + (istCo2 ? 'an' : '') + '">&#129514; CO2-Flaschen</button></div>';
-  h += '<div class="pzaAktionen"><button type="button" id="pzaScan">&#128247; Scan</button><button type="button" id="pzaStand">&#128202; Standzeiten</button><button type="button" id="pzaVerb">&#128167; Verbrauch</button><button type="button" id="pzaUms">&#128182; Umsatz</button><button type="button" id="pzaRech">&#129534; Rechnungen</button><button type="button" id="pzaRang">&#127942; Rangliste</button></div>';
+  h += '<div class="pzaAktionen"><button type="button" id="pzaScan">&#128247; Scan</button><button type="button" id="pzaStand">&#128202; Statistik</button><button type="button" id="pzaVerb">&#128167; Verbrauch</button><button type="button" id="pzaUms">&#128182; Umsatz</button><button type="button" id="pzaRech">&#129534; Rechnungen</button><button type="button" id="pzaRang">&#127942; Rangliste</button></div>';
   var chip = function(f, n, t, id){ return '<div class="pzaChip"' + (id ? ' id="' + id + '"' : '') + '><span style="background:' + f + ';"></span><b>' + n + '</b> ' + t + '</div>'; };
   if(istCo2) z.desinf = 0;
   h += '<div class="pzaChips">' + chip('#34d058', z.betrieb, 'angeschlossen') + chip('#2f8df5', z.voll, 'voll') + chip('#ff3b30', z.leer, 'leer') + (istCo2 ? chip('#9aa1a8', alle.length, 'Flaschen gesamt') : chip('#ffd600', z.desinf, 'Desinfektion fällig', 'pzaDesinfChip')) + '</div>';
@@ -2117,10 +2228,11 @@ function pzAppRender(){
   var inh = el.querySelector('.pzaInhalt'); if(inh) inh.scrollTop = scroll;
   document.getElementById('pzaZu').onclick = pzAppSchliessen;
   document.getElementById('pzaScan').onclick = function(){ state.tab = 'scan'; render(); setTimeout(function(){ try{ if(!scannerLaeuft) startScanner(); }catch(e){} }, 400); };
-  document.getElementById('pzaStand').onclick = function(){ var f = pzAppFaesser()[0]; modalPzStatistik(f ? f.kundeId : null); };
+  document.getElementById('pzaStand').onclick = function(){ state.pzGsFilter = state.pzAppTab === 'co2' ? 'co2' : 'alle'; modalPzGesamt(); };
   document.getElementById('pzaVerb').onclick = function(){ modalPzVerbrauch(); };
   document.getElementById('pzaUms').onclick = function(){ modalPzUmsatz(); };
   document.getElementById('pzaRech').onclick = function(){ modalPzRechnungen(); };
+  var pzaG = document.getElementById('pzaGesamt'); if(pzaG) pzaG.onclick = function(){ modalPzGesamt(); };
   var pzaR = document.getElementById('pzaRang'); if(pzaR) pzaR.onclick = function(){ modalPzRangliste(state.pzAppTab === 'co2' ? 'CO2-Flaschen' : 'Perchtl Zisch'); };
   el.querySelectorAll('[data-pzatab]').forEach(function(t){ t.onclick = function(){ state.pzAppTab = t.getAttribute('data-pzatab'); state.pzAppNurDesinf = false; pzAppRender(); var ih2 = el.querySelector('.pzaInhalt'); if(ih2) ih2.scrollTop = 0; }; });
   var dc = document.getElementById('pzaDesinfChip'); if(dc) dc.onclick = function(){ state.pzAppNurDesinf = !state.pzAppNurDesinf; pzAppRender(); };
@@ -12051,7 +12163,8 @@ function modalPzVerbrauch(jahr){
   document.querySelectorAll('.pzvJahr').forEach(function(b){ b.onclick = function(){ modalPzVerbrauch(b.getAttribute('data-j')); }; });
   document.getElementById('pzvDruck').onclick = function(){ bsvDruckenOderTeilen(pzVerbrauchHtml(jahr, true), 'Verbrauch ' + jahr + '.pdf'); };
 }
-function modalPzStatistik(kundeId){
+function modalPzStatistik(kundeId){ modalPzGesamt(); }
+function modalPzStatistikAltListe(kundeId){
   var html = '<div class="modal-head"><h3>Standzeiten</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div style="overflow-x:auto;">' + buildPzStatistikHtml(kundeId) + '</div>';
   html += '<button type="button" class="btn block" id="pzStatDruck" style="margin-top:12px;">Drucken / Als PDF teilen</button>';
