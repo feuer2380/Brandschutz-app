@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 15:25';
-var APP_VERSION_TEXT = '22.12. 15:25';
+var APP_VERSION = '2026-12-22 15:40';
+var APP_VERSION_TEXT = '22.12. 15:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -9120,11 +9120,12 @@ var FLUORFREI_STANDARD = [
   'SD 6 E', 'SD 9 E', 'SD 6 P', 'SD 9 P', 'SD 6 F', 'SD 9 F', 'SDB 6', 'SDB 9',
   'SKA+', 'SKE 6', 'SKE 9', 'SB 6 PRO', 'SB 9 PRO', 'SBF 6', 'SBF 9',
   'FA 3', 'FA 6', 'FDA 2', 'FDA 3', 'FDA 6',
+  'Graffit AF', 'AF 2', 'AF 3', 'AF 6',
   'PureNature', 'Pure Nature',
   'GREEN', 'FluorineFree', 'Fluorine Free', 'Blauer Engel'
 ];
 // neue Standard-Eintraege auch in eine schon gespeicherte Liste uebernehmen
-var FLUORFREI_STANDARD_VERSION = 3;
+var FLUORFREI_STANDARD_VERSION = 4;
 function fluorfreiListe(){
   var e = (state.einstellungen || []).filter(function(x){ return x && x.id === 'fluor'; })[0];
   if(e && e.fluorfreiTypen && e.fluorfreiTypen.length){
@@ -17066,6 +17067,7 @@ var LOESCHER_KATALOG = (function(){
   add('Gloria Fettbrandlöscher FB 3 EASY', 0);
   ['Colt PureNature SF 6', 'Colt PureNature SK 9', 'Magnum PureNature SK 6', 'Magnum PureNature SK 9', 'Magnum PureNature SF 6',
    'Fash PureNature S 6', 'Fash PureNature S 9', 'Graffit PureNature SK 6', 'Graffit PureNature SF 6'].forEach(function(m){ add('Bavaria Schaumlöscher ' + m + ' (fluorfrei)', 1); });
+  ['Graffit AF 2', 'Graffit AF 3', 'Graffit AF 6'].forEach(function(m){ add('Bavaria Fettbrandlöscher ' + m + ' (fluorfrei)', 1); });
   ['S6LJM34 GREEN', 'S6LJFM GREEN (frostsicher)', 'S6JX34 GREEN', 'SK6JX34 GREEN', 'S6JXF34 GREEN (frostsicher)',
    'S9LJM GREEN', 'S9JX GREEN', 'SK9JX GREEN', 'S2JFM8 GREEN'].forEach(function(m){ add('Jockel Schaumlöscher ' + m + ' (fluorfrei)', 1); });
   ['WX 6 nG', 'WX 9 nG', 'Tube/Kartusche Blauer Engel', 'Premix frostsicher'].forEach(function(m){ add('Minimax Schaumlöscher ' + m + ' (fluorfrei)', 1); });
