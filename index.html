@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 15:40';
-var APP_VERSION_TEXT = '22.12. 15:40';
+var APP_VERSION = '2026-12-22 17:20';
+var APP_VERSION_TEXT = '22.12. 17:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -11193,6 +11193,7 @@ function renderKundeDetail(kundeId){
         }
         }
       }
+      if(String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher') html += geraetVerlaufPanelHtml(g);
       html += '</div>';
     });
     html += '</div>';
@@ -14032,6 +14033,171 @@ function geraetStatusKey(g){
   var du = daysUntil(g.naechstePruefung);
   return du < 0 ? 'warn' : (du <= 30 ? 'soon' : 'ok');
 }
+// ---------- Innenrevisionen (Historie) ----------
+function irListe(g){
+  var l = (g && g.innenrevisionen ? g.innenrevisionen.slice() : []);
+  if(g && g.letzteInnenrevision) l.push(g.letzteInnenrevision);
+  var seen = {}, out = [];
+  l.forEach(function(d){ var t = pzTag(d); if(t && !seen[t]){ seen[t] = 1; out.push(t); } });
+  out.sort();
+  return out;
+}
+function irHinzu(g, datum){
+  if(!g || !datum) return;
+  if(!g.innenrevisionen) g.innenrevisionen = [];
+  var t = pzTag(datum);
+  if(g.innenrevisionen.map(pzTag).indexOf(t) < 0) g.innenrevisionen.push(t);
+  var l = irListe(g); g.letzteInnenrevision = l[l.length - 1];
+}
+function geraetPruefArt(p){
+  var e = String(p.ergebnis || 'In Ordnung');
+  if(/ausgeschieden|ausscheiden/i.test(e)) return 'aus';
+  if(/reparatur/i.test(e)) return 'rep';
+  if(/mangel|mängel/i.test(e)) return 'mangel';
+  return 'ok';
+}
+// Soll-Plan ueber 20 Jahre: Pruefung alle 2 Jahre, Innenrevision alle 6 Jahre (falls pflichtig)
+function geraetWartungsPlan(g){
+  var bj = parseInt(g.baujahr, 10); if(!bj) return null;
+  var jetztJ = new Date().getFullYear();
+  var pr = (state.pruefungen || []).filter(function(p){ return p.geraetId === g.id && p.erledigt; });
+  var prJahre = {}; pr.forEach(function(p){ var j = +String(p.erledigtAm || p.datum || '').substring(0, 4); if(j) prJahre[j] = 1; });
+  if(g.letztePruefung){ var lj = +String(g.letztePruefung).substring(0, 4); if(lj) prJahre[lj] = 1; }
+  var irJ = {}; irListe(g).forEach(function(d){ irJ[+d.substring(0, 4)] = 1; });
+  var john = typeof geraetIstJohnson === 'function' && geraetIstJohnson(g);
+  var irPflicht = !john && (typeof istInnenrevisionspflichtig !== 'function' || istInnenrevisionspflichtig(g));
+  var ende = bj + (john ? 6 : 20);
+  var slots = [];
+  for(var y = bj + 2; y <= ende; y += 2){
+    var done = prJahre[y] || prJahre[y - 1] || prJahre[y + 1];
+    slots.push({ art: 'p', jahr: y, status: y > jetztJ ? 'zukunft' : (done ? 'ok' : (y === jetztJ ? 'offen' : 'fehlt')) });
+  }
+  if(irPflicht) for(var yi = bj + 6; yi < bj + 20; yi += 6){
+    var dI = irJ[yi] || irJ[yi - 1] || irJ[yi + 1];
+    slots.push({ art: 'ir', jahr: yi, status: yi > jetztJ ? 'zukunft' : (dI ? 'ok' : (yi === jetztJ ? 'offen' : 'fehlt')) });
+  }
+  var faellig = slots.filter(function(x){ return x.status === 'ok' || x.status === 'fehlt'; });
+  var okN = faellig.filter(function(x){ return x.status === 'ok'; }).length;
+  return { bj: bj, ende: ende, slots: slots, irPflicht: irPflicht, quote: faellig.length ? Math.round(okN * 100 / faellig.length) : null, okN: okN, sollN: faellig.length };
+}
+function geraetVerlaufPanelHtml(g){
+  if(!state.gvOffen) state.gvOffen = {};
+  var offen = !!state.gvOffen[g.id];
+  var pr = (state.pruefungen || []).filter(function(p){ return p.geraetId === g.id && p.erledigt; });
+  pr.sort(function(a, b){ return String(a.erledigtAm || a.datum).localeCompare(String(b.erledigtAm || b.datum)); });
+  var irs = irListe(g);
+  var anz = { ok: 0, rep: 0, mangel: 0, aus: 0 };
+  pr.forEach(function(p){ anz[geraetPruefArt(p)]++; });
+  var plan = geraetWartungsPlan(g);
+  var h = '<div style="margin-top:9px; border:1px solid #e6dccf; border-radius:12px; background:#fff; overflow:hidden;">';
+  h += '<button type="button" class="gvKopf" data-gid="' + g.id + '" style="width:100%; display:flex; align-items:center; gap:8px; padding:9px 11px; background:#faf7f2; border:none; cursor:pointer; text-align:left;"><span style="font-size:17px;">&#128202;</span><b style="flex:1; font-size:14.5px;">Prüfverlauf &amp; Statistik</b>';
+  h += '<span style="font-size:11.5px; color:#2e7d32; font-weight:800;">' + anz.ok + ' OK</span>' + (anz.rep + anz.mangel ? '<span style="font-size:11.5px; color:#c98a1c; font-weight:800;">' + (anz.rep + anz.mangel) + ' Rep.</span>' : '') + (plan && plan.quote !== null ? '<span style="font-size:11.5px; font-weight:800; color:' + (plan.quote >= 100 ? '#2e7d32' : (plan.quote >= 70 ? '#c98a1c' : '#c62828')) + ';">Wartung ' + plan.quote + '%</span>' : '') + '<span style="font-size:15px;">' + (offen ? '&#9650;' : '&#9660;') + '</span></button>';
+  if(!offen) return h + '</div>';
+  h += '<div style="padding:9px;">';
+  // Kacheln
+  var k = function(icon, n, t, bg, f){ return '<div style="background:' + bg + '; border-radius:10px; padding:6px 3px; text-align:center;"><div style="font-size:15px;">' + icon + ' <b style="font-size:19px; color:' + f + ';">' + n + '</b></div><div style="font-size:10.5px; color:#555;">' + t + '</div></div>'; };
+  h += '<div style="display:grid; grid-template-columns:repeat(5,1fr); gap:5px;">';
+  h += k('&#9989;', anz.ok, 'Prüfungen OK', '#e9f6ec', '#2e7d32');
+  h += k('&#128295;', anz.rep, 'Reparaturen', '#fdf2e3', '#c98a1c');
+  h += k('&#9888;&#65039;', anz.mangel, 'Mängel', '#fdeaea', '#c62828');
+  h += k('&#9881;&#65039;', irs.length, 'Innenrevis.', '#f1ecfa', '#6a3fb5');
+  h += k('&#9203;', anz.aus, 'Ausgesch.', '#f0efed', '#555');
+  h += '</div>';
+  // Diagramm Pruefverlauf + IR
+  var ev = pr.map(function(p){ return { d: pzTag(p.erledigtAm || p.datum), a: geraetPruefArt(p) }; });
+  irs.forEach(function(d){ ev.push({ d: d, a: 'ir' }); });
+  ev.sort(function(a, b){ return a.d.localeCompare(b.d); });
+  h += '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:7px; margin-top:8px;">';
+  h += '<div style="border:1px solid #ece3d7; border-radius:10px; padding:7px;"><b style="font-size:13px;">&#128203; Prüfverlauf</b>';
+  if(!ev.length) h += '<div class="meta" style="font-size:12px; margin-top:6px;">Noch keine Prüfung erfasst.</div>';
+  else {
+    var W = 240, H = 104, pl = 40, prr = 10, t0 = new Date(ev[0].d).getTime(), t1 = new Date(ev[ev.length - 1].d).getTime(), sp = Math.max(1, t1 - t0);
+    var X = function(d){ return ev.length === 1 ? (pl + W - prr) / 2 : pl + (new Date(d).getTime() - t0) / sp * (W - pl - prr); };
+    var Y = { ok: 22, rep: 52, mangel: 52, aus: 52, ir: 80 };
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; display:block; margin-top:3px;">';
+    svg += '<text x="2" y="25" font-size="8.5" fill="#2e7d32" font-weight="700">OK</text><text x="2" y="55" font-size="8.5" fill="#c62828" font-weight="700">Mangel</text><text x="2" y="83" font-size="8.5" fill="#6a3fb5" font-weight="700">Innenrev.</text>';
+    svg += '<line x1="' + pl + '" x2="' + (W - prr) + '" y1="92" y2="92" stroke="#bbb"/>';
+    var pts = ev.filter(function(e){ return e.a !== 'ir'; });
+    if(pts.length > 1) svg += '<polyline fill="none" stroke="#2e9a46" stroke-width="2" points="' + pts.map(function(e){ return X(e.d) + ',' + Y[e.a]; }).join(' ') + '"/>';
+    ev.forEach(function(e){
+      var x = X(e.d), y = Y[e.a];
+      if(e.a === 'ir') svg += '<rect x="' + (x - 5) + '" y="' + (y - 5) + '" width="10" height="10" transform="rotate(45 ' + x + ' ' + y + ')" fill="#6a3fb5"/>';
+      else svg += '<circle cx="' + x + '" cy="' + y + '" r="6" fill="' + (e.a === 'ok' ? '#2e9a46' : (e.a === 'aus' ? '#666' : '#c62828')) + '"/><text x="' + x + '" y="' + (y + 3) + '" font-size="8" text-anchor="middle" fill="#fff" font-weight="900">' + (e.a === 'ok' ? '&#10003;' : '!') + '</text>';
+    });
+    var ersteJ = ev[0].d.substring(0, 4), letzteJ = ev[ev.length - 1].d.substring(0, 4);
+    svg += '<text x="' + pl + '" y="102" font-size="8" fill="#555">' + fmtDate(ev[0].d) + '</text><text x="' + (W - prr) + '" y="102" font-size="8" fill="#555" text-anchor="end">' + fmtDate(ev[ev.length - 1].d) + '</text>';
+    svg += '</svg>';
+    h += svg;
+  }
+  h += '</div>';
+  // Donut
+  var ges = anz.ok + anz.rep + anz.mangel;
+  var gOk = ges ? anz.ok / ges * 360 : 0, gRep = ges ? anz.rep / ges * 360 : 0;
+  h += '<div style="border:1px solid #ece3d7; border-radius:10px; padding:7px;"><b style="font-size:13px;">&#9684; Ergebnisübersicht</b><div style="display:flex; align-items:center; gap:10px; margin-top:6px;">';
+  h += '<div style="width:72px; height:72px; border-radius:50%; flex-shrink:0; background:' + (ges ? 'conic-gradient(#2e9a46 0 ' + gOk + 'deg, #f29b1d ' + gOk + 'deg ' + (gOk + gRep) + 'deg, #d93025 ' + (gOk + gRep) + 'deg 360deg)' : '#eee') + '; display:flex; align-items:center; justify-content:center;"><div style="width:48px; height:48px; border-radius:50%; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1;"><b style="font-size:16px;">' + ges + '</b><span style="font-size:8px;">Prüfungen</span></div></div>';
+  var pz = function(n){ return ges ? Math.round(n * 100 / ges) : 0; };
+  h += '<div style="font-size:11.5px; line-height:1.7;"><span style="color:#2e9a46;">&#9632;</span> OK: ' + anz.ok + ' (' + pz(anz.ok) + ' %)<br><span style="color:#f29b1d;">&#9632;</span> Reparaturen: ' + anz.rep + ' (' + pz(anz.rep) + ' %)<br><span style="color:#d93025;">&#9632;</span> Mängel: ' + anz.mangel + ' (' + pz(anz.mangel) + ' %)</div>';
+  h += '</div></div></div>';
+  // Wartungsnachweis 20 Jahre
+  if(plan){
+    var qf = plan.quote === null ? '#888' : (plan.quote >= 100 ? '#2e7d32' : (plan.quote >= 70 ? '#c98a1c' : '#c62828'));
+    h += '<div style="border:1px solid #ece3d7; border-radius:10px; padding:8px; margin-top:7px;">';
+    h += '<div style="display:flex; justify-content:space-between; align-items:center;"><b style="font-size:13px;">&#128737;&#65039; Wartungsnachweis ' + plan.bj + '&ndash;' + plan.ende + '</b><b style="font-size:14px; color:' + qf + ';">' + (plan.quote === null ? 'noch nichts fällig' : plan.okN + ' / ' + plan.sollN + ' erledigt (' + plan.quote + ' %)') + '</b></div>';
+    var zeile = function(art, titel){
+      var sl = plan.slots.filter(function(x){ return x.art === art; });
+      if(!sl.length) return '';
+      var o = '<div style="margin-top:6px; font-size:11.5px; font-weight:800; color:#555;">' + titel + '</div><div style="display:flex; gap:3px; flex-wrap:wrap; margin-top:3px;">';
+      sl.forEach(function(x){
+        var c = { ok: ['#2e9a46', '#fff', '&#10003;'], fehlt: ['#d93025', '#fff', '&#10007;'], offen: ['#f29b1d', '#fff', '!'], zukunft: ['#eee9e1', '#8a7d70', ''] }[x.status];
+        o += '<div title="' + x.jahr + '" style="min-width:38px; flex:1; max-width:56px; background:' + c[0] + '; color:' + c[1] + '; border-radius:6px; padding:3px 2px; text-align:center; font-size:10.5px; font-weight:800; line-height:1.2;">' + x.jahr + '<br>' + (c[2] || '&middot;') + '</div>';
+      });
+      return o + '</div>';
+    };
+    h += zeile('p', 'Prüfung alle 2 Jahre');
+    h += plan.irPflicht ? zeile('ir', 'Innenrevision alle 6 Jahre') : '<div class="meta" style="font-size:11.5px; margin-top:5px;">Keine Innenrevision für diesen Löscher nötig.</div>';
+    h += '<div style="font-size:10.5px; color:#777; margin-top:5px;"><span style="color:#2e9a46;">&#9632;</span> erledigt &nbsp; <span style="color:#d93025;">&#9632;</span> fehlt &nbsp; <span style="color:#f29b1d;">&#9632;</span> dieses Jahr fällig &nbsp; <span style="color:#cfc6b8;">&#9632;</span> kommt noch</div>';
+    if(plan.slots.some(function(x){ return x.status === 'fehlt'; })) h += '<div style="font-size:11.5px; color:#8e1b1b; margin-top:4px;">Fehlende Jahre können auch nur in der App fehlen (vor der App gemacht) &ndash; Innenrevisionen unten nachtragen.</div>';
+    h += '</div>';
+  }
+  // Letzte Pruefungen (inkl. IR)
+  var tab = pr.map(function(p){ return { d: pzTag(p.erledigtAm || p.datum), art: p.art || 'Prüfung', erg: p.ergebnis || 'In Ordnung', a: geraetPruefArt(p), pid: p.bericht ? p.id : '' }; });
+  irs.forEach(function(d){ tab.push({ d: d, art: 'Innenrevision', erg: 'Durchgeführt', a: 'ir', pid: '' }); });
+  tab.sort(function(a, b){ return b.d.localeCompare(a.d); });
+  h += '<div style="border:1px solid #ece3d7; border-radius:10px; padding:7px; margin-top:7px;"><b style="font-size:13px;">&#128203; Letzte Prüfungen</b>';
+  if(!tab.length) h += '<div class="meta" style="font-size:12px;">Noch keine.</div>';
+  tab.slice(0, 5).forEach(function(t){
+    var c = { ok: ['#e9f6ec', '#2e7d32', '&#10003;'], rep: ['#fdf2e3', '#c98a1c', '&#128295;'], mangel: ['#fdeaea', '#c62828', '!'], aus: ['#eee', '#555', '&#9203;'], ir: ['#f1ecfa', '#6a3fb5', '&#9881;'] }[t.a];
+    h += '<div style="display:flex; align-items:center; gap:7px; padding:5px 0; border-bottom:1px solid #f1ebe2; font-size:12.5px;"><span style="width:22px; height:22px; border-radius:50%; background:' + c[1] + '; color:#fff; display:flex; align-items:center; justify-content:center; font-size:11px; flex-shrink:0;">' + c[2] + '</span><b style="width:76px;">' + fmtDate(t.d) + '</b><span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(t.art) + '</span><span style="background:' + c[0] + '; color:' + c[1] + '; border-radius:8px; padding:1px 7px; font-weight:800; font-size:11.5px; white-space:nowrap;">' + escapeHtml(t.erg) + '</span>' + (t.pid ? '<button type="button" class="gvBericht" data-pid="' + t.pid + '" style="border:1px solid #ddd; background:#fff; border-radius:6px; padding:2px 6px; cursor:pointer;">&#128196;</button>' : '') + '</div>';
+  });
+  h += '</div>';
+  h += '<div style="display:flex; gap:6px; margin-top:8px;">';
+  if(!istEingeschraenkt() && (!plan || plan.irPflicht)) h += '<button type="button" class="btn small secondary gvIrNeu" data-gid="' + g.id + '" style="flex:1;">&#9881;&#65039; Innenrevision nachtragen</button>';
+  h += '<button type="button" class="btn small secondary geraetVerlaufBtn" data-gid="' + g.id + '" style="flex:1;">&#128202; Gesamten Verlauf</button>';
+  h += '</div></div></div>';
+  return h;
+}
+function modalIrNachtragen(gid){
+  var g = geraetById(gid); if(!g) return;
+  var l = irListe(g);
+  var h = '<h2>&#9881;&#65039; Innenrevisionen</h2><div class="meta" style="margin-bottom:8px;">' + escapeHtml(g.typ || '') + (g.baujahr ? ' &middot; Bj. ' + escapeHtml(String(g.baujahr)) : '') + '</div>';
+  if(l.length){ h += '<div style="margin-bottom:8px;">'; l.slice().reverse().forEach(function(d){ h += '<div style="display:flex; justify-content:space-between; align-items:center; padding:5px 0; border-bottom:1px solid #eee2d3;"><b>' + fmtDate(d) + '</b><button type="button" class="btn small secondary irWeg" data-d="' + d + '" style="color:#c23f12; padding:3px 9px;">entfernen</button></div>'; }); h += '</div>'; }
+  else h += '<div class="meta" style="margin-bottom:8px;">Noch keine Innenrevision eingetragen.</div>';
+  h += '<label>Datum der Innenrevision</label><input type="date" id="irDat">';
+  h += '<div class="meta" style="font-size:12px;">Kein genaues Datum? Einfach den 1.1. des Jahres nehmen.</div>';
+  h += '<button class="btn block" id="irOk" style="margin-top:10px;">Hinzufügen</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Fertig</button>';
+  openModal(h);
+  document.getElementById('irOk').onclick = function(){
+    var d = document.getElementById('irDat').value; if(!d){ toast('Datum wählen'); return; }
+    irHinzu(g, d);
+    dbPut('geraete', g, function(){ toast('Innenrevision ' + fmtDate(d) + ' gespeichert'); render(); modalIrNachtragen(gid); });
+  };
+  document.querySelectorAll('.irWeg').forEach(function(b){ b.onclick = function(){
+    var d = b.getAttribute('data-d');
+    g.innenrevisionen = (g.innenrevisionen || []).filter(function(x){ return pzTag(x) !== d; });
+    if(g.letzteInnenrevision && pzTag(g.letzteInnenrevision) === d){ var r = (g.innenrevisionen || []).map(pzTag).sort(); g.letzteInnenrevision = r.length ? r[r.length - 1] : null; }
+    dbPut('geraete', g, function(){ toast('Entfernt'); render(); modalIrNachtragen(gid); });
+  }; });
+}
 function geraetKarteKopfHtml(g, katNr, st, badgesExtra, katBadgeZeigen){
   var kat = (g.kategorie || 'Feuerlöscher').trim();
   var ks = kartenStatus(g, st);
@@ -14123,7 +14289,7 @@ function modalGeraetVerlauf(gid, gidsListe, titelText){
     ev.push({ d: p.erledigtAm || p.datum, art: art, titel: erg, wer: p.erledigtVon, text: p.bemerkung || p.notiz || '', p: p });
     if(art === 'rep' && p.behobenAm) ev.push({ d: p.behobenAm, art: 'beh', titel: 'Reparatur erledigt', text: p.behobenText || '' });
   });
-  if(g.letzteInnenrevision) ev.push({ d: g.letzteInnenrevision, art: 'ir', titel: 'Innenrevision durchgeführt', text: '' });
+  if(!gidsListe) irListe(g).forEach(function(d){ ev.push({ d: d, art: 'ir', titel: 'Innenrevision durchgeführt', text: '' }); });
   ev.sort(function(a, b){ return String(b.d || '').localeCompare(String(a.d || '')); });
   var anz = { ok: 0, rep: 0, aus: 0 };
   ev.forEach(function(e){ if(anz[e.art] !== undefined) anz[e.art]++; });
@@ -16511,7 +16677,7 @@ function modalGeraetBearbeiten(geraetId){
     if(btnInnenrevErledigt){
       btnInnenrevErledigt.onclick = function(){
         customConfirm('Innenrevision jetzt als heute durchgeführt markieren?', function(){
-          g.letzteInnenrevision = heuteLokalIso();
+          irHinzu(g, heuteLokalIso());
           dbPut('geraete', g, function(){
             loadAll(function(){ render(); closeModal(); toast('Innenrevision vermerkt'); });
           });
@@ -16522,7 +16688,7 @@ function modalGeraetBearbeiten(geraetId){
     if(btnInnenrevSpeichern){
       btnInnenrevSpeichern.onclick = function(){
         var val = document.getElementById('fLetzteInnenrevision').value;
-        g.letzteInnenrevision = val || null;
+        if(val) irHinzu(g, val); else g.letzteInnenrevision = null;
         dbPut('geraete', g, function(){
           loadAll(function(){ render(); closeModal(); toast(val ? 'Innenrevisions-Datum gespeichert' : 'Innenrevisions-Datum gelöscht'); });
         });
@@ -29952,7 +30118,7 @@ function bindDynamic(){
       customConfirm('Innenrevision für dieses Gerät jetzt als heute durchgeführt markieren?', function(){
         var g = geraetById(state.activeGeraetId);
         if(g){
-          g.letzteInnenrevision = heuteLokalIso();
+          irHinzu(g, heuteLokalIso());
           dbPut('geraete', g, function(){
             loadAll(function(){ render(); toast('Innenrevision vermerkt'); });
           });
@@ -30409,6 +30575,9 @@ function bindDynamic(){
   document.querySelectorAll('.modellFotoBtn').forEach(function(b){
     b.onclick = function(e){ e.stopPropagation(); if(istEingeschraenkt()) return; modalModellFoto(b.getAttribute('data-gid')); };
   });
+  document.querySelectorAll('.gvKopf').forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); var id = b.getAttribute('data-gid'); if(!state.gvOffen) state.gvOffen = {}; state.gvOffen[id] = !state.gvOffen[id]; var y = window.scrollY; render(); try{ window.scrollTo(0, y); }catch(eS){} }; });
+  document.querySelectorAll('.gvIrNeu').forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); modalIrNachtragen(b.getAttribute('data-gid')); }; });
+  document.querySelectorAll('.gvBericht').forEach(function(b){ b.onclick = function(e){ e.stopPropagation(); modalBerichtAnsicht(b.getAttribute('data-pid')); }; });
   document.querySelectorAll('.geraetVerlaufBtn').forEach(function(b){
     b.onclick = function(e){ e.stopPropagation(); modalGeraetVerlauf(b.getAttribute('data-gid')); };
   });
