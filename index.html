@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 13:05';
-var APP_VERSION_TEXT = '22.12. 13:05';
+var APP_VERSION = '2026-12-22 14:40';
+var APP_VERSION_TEXT = '22.12. 14:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1705,6 +1705,7 @@ function pzAppKachel(g, alle){
   }
   h += '<div class="pzaZeile" style="border-top:1px solid rgba(255,255,255,.15); padding-top:5px;"><span class="pzaIc">&#128197;</span><div style="font-size:13px;">seit ' + pzAppDatum(seit) + '</div></div>';
   if(i.sp === 'betrieb' && i.unten && !(co2 && /^leer\?/.test(i.unten))) h += '<div class="pzaKlein" style="margin:-2px 0 4px 28px; color:' + (i.warn ? '#ff8a80' : '#cfd8dc') + ';">' + escapeHtml(i.unten) + '</div>';
+  if(i.sp === 'betrieb' && pzIstAbgegeben(g, g.pzStatusAm || g.letzterAnschluss)) knopf = knopf.replace('&#128268; Angeschlossen', '&#128230; Beim Kunden (abgegeben)');
   h += co2 ? knopf.replace('<br>', ' ') : knopf;
   if(nd && (nd.faellig || nd.inTagen <= 14)) h += '<div class="pzaKnopf" style="margin-top:5px; background:#ffd600; color:#3a2a00; font-size:12px;">&#128167; Desinfektion ' + (nd.faellig ? 'fällig' : (nd.inTagen === 0 ? 'heute fällig' : 'in ' + nd.inTagen + ' Tagen fällig')) + '</div>';
   if(i.ort) h += '<div class="pzaKlein" style="margin-top:4px;' + (co2 ? ' white-space:normal; word-break:break-word; font-size:12px !important; color:#fff; font-weight:700;' : ' white-space:nowrap; overflow:hidden; text-overflow:ellipsis;') + '">&#128205; ' + escapeHtml(i.ort) + (i.sp === 'betrieb' && g.pzKunde ? ' &middot; ' + escapeHtml(g.pzKunde) : '') + '</div>';
@@ -1729,7 +1730,7 @@ function pzAppHtml(){
   h += '<div style="text-align:right; flex-shrink:0;"><div style="font-weight:800; font-size:13px;">' + ['So','Mo','Di','Mi','Do','Fr','Sa'][jetzt.getDay()] + ' ' + fmtDate(heute) + '</div><button type="button" id="pzaZu" class="pzaZu">&#10005; Brandschutz</button></div></div>';
   h += '<div class="pzaInhalt">';
   h += '<div class="pzaTabs"><button type="button" data-pzatab="kegs" class="' + (istCo2 ? '' : 'an') + '">&#127866; Fässer</button><button type="button" data-pzatab="co2" class="' + (istCo2 ? 'an' : '') + '">&#129514; CO2-Flaschen</button></div>';
-  h += '<div class="pzaAktionen"><button type="button" id="pzaScan">&#128247; Scan</button><button type="button" id="pzaStand">&#128202; Standzeiten</button><button type="button" id="pzaVerb">&#128167; Verbrauch</button><button type="button" id="pzaUms">&#128182; Umsatz</button><button type="button" id="pzaRech">&#129534; Rechnungen</button></div>';
+  h += '<div class="pzaAktionen"><button type="button" id="pzaScan">&#128247; Scan</button><button type="button" id="pzaStand">&#128202; Standzeiten</button><button type="button" id="pzaVerb">&#128167; Verbrauch</button><button type="button" id="pzaUms">&#128182; Umsatz</button><button type="button" id="pzaRech">&#129534; Rechnungen</button><button type="button" id="pzaRang">&#127942; Rangliste</button></div>';
   var chip = function(f, n, t, id){ return '<div class="pzaChip"' + (id ? ' id="' + id + '"' : '') + '><span style="background:' + f + ';"></span><b>' + n + '</b> ' + t + '</div>'; };
   if(istCo2) z.desinf = 0;
   h += '<div class="pzaChips">' + chip('#34d058', z.betrieb, 'angeschlossen') + chip('#2f8df5', z.voll, 'voll') + chip('#ff3b30', z.leer, 'leer') + (istCo2 ? chip('#9aa1a8', alle.length, 'Flaschen gesamt') : chip('#ffd600', z.desinf, 'Desinfektion fällig', 'pzaDesinfChip')) + '</div>';
@@ -1756,6 +1757,110 @@ function pzAppHtml(){
   h += '<div style="border-color:#ffb300;"><span>&#128197;</span><div><small>Nächste Desinfektion</small><b>' + (naechste ? fmtDate(naechste) : '&ndash;') + '</b></div></div>';
   h += '</div>';
   return h;
+}
+function pzIstAbgegeben(g, datum){ return !!(datum && g && g.anschlussArt && g.anschlussArt[pzTag(datum)] === 'abgegeben'); }
+function modalPzRundeNachtragen(gid, idx){
+  var g = geraetById(gid); if(!g) return;
+  if(!g.zyklen || !g.zyklen.length) g.zyklen = JSON.parse(JSON.stringify(pzZyklenVon(g) || []));
+  var zy = g.zyklen[idx]; if(!zy) return;
+  var orte = []; (state.geraete || []).forEach(function(x){ (x.pzStandorte || []).forEach(function(o){ if(o && orte.indexOf(o) < 0 && !istLagerStandort(o)) orte.push(o); }); });
+  var h = '<div class="modal-head"><h3>&#9998; Runde ' + (idx + 1) + ' nachtragen</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta" style="margin-bottom:8px;">Befüllt: ' + (zy.abgefuellt ? fmtDate(zy.abgefuellt) : '&ndash;') + ' &middot; Leer: ' + (zy.leer ? fmtDate(zy.leer) : '&ndash;') + '</div>';
+  h += '<label>Wann zum Kunden gebracht / angeschlossen?</label><input type="date" id="rnDat" value="' + escapeHtml(pzTag(zy.angeschlossen || zy.abgefuellt || '')) + '">';
+  h += '<label>Wo / bei welchem Kunden?</label><input type="text" id="rnOrt" list="rnOrtListe" value="' + escapeHtml(zy.ort || '') + '" placeholder="z.B. Schremsgasse 25-27/1"><datalist id="rnOrtListe">' + orte.map(function(o){ return '<option value="' + escapeHtml(o) + '">'; }).join('') + '</datalist>';
+  h += '<label>Wie?</label><select id="rnArt"><option value="abgegeben">&#128230; Nur abgegeben &ndash; Kunde hat selbst angeschlossen</option><option value="selbst">&#128268; Ich habe angeschlossen</option></select>';
+  h += '<button class="btn block" id="rnOk" style="margin-top:12px;">Speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ modalPzEinzelVerlauf(gid); };
+  document.getElementById('rnOk').onclick = function(){
+    var d = document.getElementById('rnDat').value, o = (document.getElementById('rnOrt').value || '').trim();
+    if(!d){ toast('Datum angeben'); return; }
+    if(zy.abgefuellt && d < pzTag(zy.abgefuellt)){ toast('Datum liegt vor dem Befüllen'); return; }
+    if(zy.leer && d > pzTag(zy.leer)){ toast('Datum liegt nach dem Leer-Datum'); return; }
+    zy.angeschlossen = d; if(o) zy.ort = o;
+    if(!g.anschlussArt) g.anschlussArt = {};
+    if(document.getElementById('rnArt').value === 'abgegeben') g.anschlussArt[d] = 'abgegeben'; else delete g.anschlussArt[d];
+    if(o){ if(!g.pzStandorte) g.pzStandorte = []; if(g.pzStandorte.indexOf(o) < 0) g.pzStandorte.push(o); }
+    dbPut('geraete', g, function(){ toast('Runde ' + (idx + 1) + ' nachgetragen'); modalPzEinzelVerlauf(gid); });
+  };
+}
+function pzFassKennzahlen(g){
+  var co2 = String(g.kategorie || '').trim() === 'CO2-Flaschen';
+  var heute = heuteLokalKurz();
+  var groesse = pzGroesseWert(g); if(!groesse || groesse >= 9000) groesse = co2 ? 2 : 0;
+  var Z = pzZyklenVon(g) || [];
+  var fertig = 0, sumAn = 0, nL = 0, sumL = 0, nLe = 0, sumLe = 0, anGes = 0;
+  Z.forEach(function(zy, k){
+    var t = pzZyklusTage(zy);
+    var an = (t.angeschlossen !== null && t.angeschlossen >= 0) ? t.angeschlossen : (zy.angeschlossen && !zy.leer ? pzTageZwischen(zy.angeschlossen, heute) : null);
+    if(an) anGes += an;
+    if(zy.leer && an !== null && an >= 1){ fertig++; sumAn += an; }
+    if(t.bisAnschluss !== null && t.bisAnschluss >= 0 && zy.angeschlossen){ nL++; sumL += t.bisAnschluss; }
+    var nx = Z[k + 1]; if(zy.leer && nx && nx.abgefuellt){ nLe++; sumLe += pzTageZwischen(zy.leer, nx.abgefuellt); }
+  });
+  var erst = Z.length ? (Z[0].abgefuellt || Z[0].angeschlossen) : null;
+  var gesamt = erst ? Math.max(1, pzTageZwischen(erst, heute)) : 0;
+  var pr = {}; try{ pr = pzPreise(); }catch(e){}
+  var bier = /bier/i.test(g.typ || '');
+  var vk = co2 ? ((pr.co2Fuellung || 0) / ((pr.co2Gramm || 1000) / 1000)) : (bier ? pr.bier : pr.soda) || 0;
+  var ek = co2 ? (pr.ekCo2Kg || 0) : (bier ? pr.ekBier : pr.ekSoda) || 0;
+  var geliefert = fertig * groesse;
+  var gewinnRunde = groesse * (vk - ek);
+  var kauf = parseFloat(String(g.pzKaufpreis || '').replace(',', '.')) || 0;
+  return { co2: co2, groesse: groesse, runden: Z.length, fertig: fertig, avgAn: fertig ? sumAn / fertig : null, avgLager: nL ? sumL / nL : null, avgLeer: nLe ? sumLe / nLe : null,
+    auslastung: gesamt ? Math.min(100, Math.round(anGes * 100 / gesamt)) : null, geliefert: geliefert, umsatz: geliefert * vk, gewinn: fertig * gewinnRunde, gewinnRunde: gewinnRunde, vk: vk, ek: ek, kauf: kauf,
+    rundenBisBezahlt: (kauf && gewinnRunde > 0) ? Math.ceil(kauf / gewinnRunde) : null };
+}
+function modalPzRangliste(kat, zurueckGid){
+  kat = kat || 'Perchtl Zisch';
+  var liste = (state.geraete || []).filter(function(g){ return String(g.kategorie || '').trim() === kat && !g.ausgeschieden; });
+  var daten = liste.map(function(g){ return { g: g, k: pzFassKennzahlen(g) }; });
+  var sort = state.pzRangSort || 'auslastung';
+  var wert = function(d){ var k = d.k; return sort === 'gewinn' ? k.gewinn : (sort === 'runden' ? k.runden : (sort === 'lager' ? -(k.avgLager === null ? 999 : k.avgLager) : (k.auslastung === null ? -1 : k.auslastung))); };
+  daten.sort(function(a, b){ return wert(b) - wert(a); });
+  var co2 = kat === 'CO2-Flaschen';
+  var h = '<div class="modal-head"><h3>&#127942; Rangliste ' + (co2 ? 'CO2-Flaschen' : 'Fässer') + '</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div style="display:flex; gap:6px; margin-bottom:6px;">' + [['Perchtl Zisch', '&#127866; Fässer'], ['CO2-Flaschen', '&#129514; CO2']].map(function(x){ return '<button type="button" class="btn small ' + (x[0] === kat ? '' : 'secondary') + '" data-rkat="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
+  h += '<div style="font-size:12px; color:var(--muted); margin-bottom:4px;">Sortieren nach:</div><div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px;">';
+  [['auslastung', 'Zeit beim Kunden'], ['lager', 'kürzeste Lagerzeit'], ['runden', 'Runden'], ['gewinn', 'Gewinn']].forEach(function(x){ h += '<button type="button" class="btn small ' + (sort === x[0] ? '' : 'secondary') + '" data-rsort="' + x[0] + '" style="padding:5px 9px; font-size:12.5px;">' + x[1] + '</button>'; });
+  h += '</div>';
+  if(!daten.length) h += '<div class="meta">Keine.</div>';
+  var farbe = function(p){ return p === null ? '#999' : (p >= 60 ? '#2e7d32' : (p >= 35 ? '#ef8a17' : '#c62828')); };
+  daten.forEach(function(d, i){
+    var k = d.k, g = d.g;
+    var warn = [];
+    if(k.avgLager !== null && k.avgLager > 14) warn.push('steht lange voll (' + Math.round(k.avgLager) + ' T.)');
+    if(k.avgLeer !== null && k.avgLeer > 14) warn.push('steht lange leer (' + Math.round(k.avgLeer) + ' T.)');
+    var spz = pzSpur(g); if(spz === 'leer' && g.leerSeit && pzTageZwischen(g.leerSeit, heuteLokalKurz()) > 14) warn.push('jetzt seit ' + pzTageZwischen(g.leerSeit, heuteLokalKurz()) + ' T. leer');
+    h += '<button type="button" data-rgid="' + g.id + '" style="width:100%; text-align:left; display:flex; gap:10px; align-items:center; background:#fff; border:1.5px solid ' + (i < 3 && k.auslastung !== null ? '#e3c26a' : '#ece3d7') + '; border-radius:12px; padding:8px 10px; margin-bottom:6px; cursor:pointer;' + (g.id === zurueckGid ? ' box-shadow:0 0 0 2px #1d5fa8;' : '') + '">';
+    h += '<div style="width:30px; text-align:center; font-size:' + (i < 3 && k.auslastung !== null ? '22' : '15') + 'px; font-weight:900;">' + (k.auslastung === null ? (i + 1) + '.' : (i === 0 ? '&#129351;' : (i === 1 ? '&#129352;' : (i === 2 ? '&#129353;' : (i + 1) + '.')))) + '</div>';
+    h += '<div style="flex:1; min-width:0;"><b style="font-size:15px;">Nr. ' + escapeHtml(String(g.nr || '?')) + '</b> <span style="font-size:12px; color:#6b5f55;">' + escapeHtml(pzGroesseText ? (pzGroesseText(g) || '') : '') + '</span>';
+    h += '<div style="font-size:12px; color:#444;">' + k.runden + ' Runden &middot; &Oslash; ' + (k.avgLager !== null ? Math.round(k.avgLager) : '&ndash;') + ' T. voll &middot; &Oslash; ' + (k.avgAn !== null ? Math.round(k.avgAn) : '&ndash;') + ' T. angeschl.' + (k.gewinn ? ' &middot; Gewinn ' + pzEuro(k.gewinn) : '') + '</div>';
+    if(warn.length) h += '<div style="font-size:11.5px; color:#c62828; font-weight:700;">&#9888;&#65039; ' + warn.join(' &middot; ') + '</div>';
+    h += '</div><div style="text-align:center;"><b style="font-size:17px; color:' + farbe(k.auslastung) + ';">' + (k.auslastung !== null ? k.auslastung + '%' : '&ndash;') + '</b><div style="font-size:10px; color:#777;">beim Kunden</div></div></button>';
+  });
+  h += '<div class="meta" style="font-size:11.5px; margin-top:4px;">&bdquo;Beim Kunden&ldquo; = Anteil der Tage seit der ersten Befüllung, an denen ' + (co2 ? 'die Flasche' : 'das Fass') + ' angeschlossen war. Rot = steht viel herum.</div>';
+  if(zurueckGid) h += '<button class="btn secondary" id="rZur" style="width:100%; margin-top:10px;">&larr; Zurück zum Verlauf</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  var rz = document.getElementById('rZur'); if(rz) rz.onclick = function(){ modalPzEinzelVerlauf(zurueckGid); };
+  document.querySelectorAll('[data-rsort]').forEach(function(b){ b.onclick = function(){ state.pzRangSort = b.getAttribute('data-rsort'); modalPzRangliste(kat, zurueckGid); }; });
+  document.querySelectorAll('[data-rkat]').forEach(function(b){ b.onclick = function(){ modalPzRangliste(b.getAttribute('data-rkat'), zurueckGid); }; });
+  document.querySelectorAll('[data-rgid]').forEach(function(b){ b.onclick = function(){ modalPzEinzelVerlauf(b.getAttribute('data-rgid')); }; });
+}
+function modalPzKaufpreis(gid){
+  var g = geraetById(gid); if(!g) return;
+  var h = '<div class="modal-head"><h3>&#128176; Kaufpreis Nr. ' + escapeHtml(String(g.nr || '?')) + '</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<label>Kaufpreis (netto, €)</label><input type="text" inputmode="decimal" id="kpPreis" value="' + escapeHtml(String(g.pzKaufpreis || '')) + '" placeholder="z.B. 89,00">';
+  h += '<label>Gekauft am (optional)</label><input type="date" id="kpDatum" value="' + escapeHtml(g.pzKaufdatum || '') + '">';
+  h += '<button class="btn block" id="kpOk" style="margin-top:12px;">Speichern</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = function(){ modalPzEinzelVerlauf(gid); };
+  document.getElementById('kpOk').onclick = function(){
+    g.pzKaufpreis = (document.getElementById('kpPreis').value || '').trim().replace(',', '.');
+    g.pzKaufdatum = document.getElementById('kpDatum').value || '';
+    dbPut('geraete', g, function(){ toast('Kaufpreis gespeichert'); modalPzEinzelVerlauf(gid); });
+  };
 }
 function modalPzEinzelVerlauf(gid){
   var g = geraetById(gid); if(!g) return;
@@ -1791,7 +1896,8 @@ function modalPzEinzelVerlauf(gid){
   // Kopf: aktueller Schritt
   var akt = R.length ? R[R.length - 1] : null;
   var fz = PZ_FARBE[sp] || '#888';
-  var kopfTitel = sp === 'betrieb' ? 'Angeschlossen' : (sp === 'voll' ? 'Voll im Lager' : 'Leer');
+  var abgJetzt = sp === 'betrieb' && pzIstAbgegeben(g, g.pzStatusAm || g.letzterAnschluss);
+  var kopfTitel = sp === 'betrieb' ? (abgJetzt ? 'Beim Kunden (abgegeben)' : 'Angeschlossen') : (sp === 'voll' ? 'Voll im Lager' : 'Leer');
   var kopfDat = sp === 'betrieb' ? (g.pzStatusAm || g.letzterAnschluss) : (sp === 'voll' ? g.abfuelldatum : g.leerSeit);
   var kopfUnter = '';
   if(sp === 'betrieb' && akt){ kopfUnter = (akt.ort || g.standort ? 'bei ' + escapeHtml(akt.ort || g.standort) : '') + (akt.lager !== null ? ' &middot; ' + akt.lager + ' Tage nach dem Befüllen' : ''); }
@@ -1802,7 +1908,7 @@ function modalPzEinzelVerlauf(gid){
   h += '<div style="flex:1; min-width:0;"><div style="font-size:18px; font-weight:900; color:' + fz + ';">' + kopfTitel + '</div><div style="font-size:12.5px; color:#444;">' + kopfUnter + '</div></div>';
   if(kopfDat) h += '<div style="font-size:15px; font-weight:900; white-space:nowrap;">&#128197; ' + fmtDate(kopfDat) + '</div>';
   h += '</div>';
-  if(kopfDat) h += '<div style="margin-top:8px; border:2px solid ' + fz + '; border-radius:10px; padding:6px 10px; color:' + fz + '; font-weight:900; font-size:14.5px;">&#10148; Jetzt: Seit ' + pzTageZwischen(kopfDat, heute) + ' Tagen ' + (sp === 'betrieb' ? 'angeschlossen' : (sp === 'voll' ? 'voll im Lager' : 'leer')) + '</div>';
+  if(kopfDat) h += '<div style="margin-top:8px; border:2px solid ' + fz + '; border-radius:10px; padding:6px 10px; color:' + fz + '; font-weight:900; font-size:14.5px;">&#10148; Jetzt: Seit ' + pzTageZwischen(kopfDat, heute) + ' Tagen ' + (sp === 'betrieb' ? (abgJetzt ? 'beim Kunden' : 'angeschlossen') : (sp === 'voll' ? 'voll im Lager' : 'leer')) + '</div>';
   h += '</div>';
 
   // Runden
@@ -1812,19 +1918,33 @@ function modalPzEinzelVerlauf(gid){
   h += '<div style="background:#fff; border-radius:12px; padding:8px; display:flex; align-items:center; gap:10px; justify-content:center; box-shadow:0 1px 3px rgba(0,0,0,.07);"><span style="font-size:22px;">&#128197;</span><span style="text-align:center;"><b style="font-size:20px;">' + (fertig.length ? Math.round(sumAn / fertig.length) : '&ndash;') + '</b><br><span style="font-size:11.5px;">&Oslash; Tage angeschlossen</span></span></div>';
   h += '</div>';
   if(!R.length) h += '<div class="meta">Noch keine Runden aufgezeichnet.</div>';
-  R.slice().reverse().forEach(function(r){
+  var luecken = R.filter(function(r){ return !r.zy.angeschlossen && r.zy.leer; }).length;
+  if(luecken) h += '<div style="background:#fdecea; border:1.5px solid #c62828; color:#8e1b1b; border-radius:10px; padding:7px 10px; margin-bottom:7px; font-size:13px;">&#9888;&#65039; Bei <b>' + luecken + ' Runde' + (luecken === 1 ? '' : 'n') + '</b> fehlt, wann ' + (co2 ? 'die Flasche' : 'das Fass') + ' zum Kunden kam. Mit <b>Nachtragen</b> ergänzen &ndash; dann stimmen Statistik und Rechnung.</div>';
+  var rundeKarte = function(r){ var hk = '';
     var z = r.zy, lauf = r.laufend;
-    h += '<div style="display:flex; gap:8px; align-items:stretch; background:' + (lauf ? '#f0f9f1' : '#fff') + '; border:2px solid ' + (lauf ? GR : '#ece3d7') + '; border-radius:12px; padding:6px; margin-bottom:7px;">';
-    h += '<div style="width:74px; flex-shrink:0; border-radius:9px; background:' + (lauf ? GR : '#e4e1dc') + '; color:' + (lauf ? '#fff' : '#222') + '; display:flex; align-items:center; justify-content:center; text-align:center; font-weight:900; font-size:14px; line-height:1.2;">Runde ' + r.nr + (lauf ? '<br>(aktuell)' : '') + '</div>';
-    h += '<div style="flex:1; min-width:0; font-size:12.5px; line-height:1.55;">';
-    h += '&#128167; Befüllt: <b>' + (z.abgefuellt ? fmtDate(z.abgefuellt) : '&ndash;') + '</b><br>';
-    h += '&#10003; Angeschlossen: <b>' + (z.angeschlossen ? fmtDate(z.angeschlossen) : '&ndash;') + '</b>' + (r.ort ? ' &middot; ' + escapeHtml(r.ort) : '') + (r.lager !== null && z.angeschlossen ? ' <span style="color:#6b5f55;">(' + r.lager + ' T. im ' + (co2 ? 'Lager' : 'Fass') + ' davor)</span>' : '') + '<br>';
-    h += '&#9675; Leer: <b>' + (z.leer ? fmtDate(z.leer) : (lauf && z.angeschlossen ? 'noch in Betrieb (' + r.an + ' T.)' : '&ndash;')) + '</b>';
-    h += '</div>';
+    hk += '<div style="display:flex; gap:8px; align-items:stretch; background:' + (lauf ? '#f0f9f1' : '#fff') + '; border:2px solid ' + (lauf ? GR : '#ece3d7') + '; border-radius:12px; padding:6px; margin-bottom:7px;">';
+    hk += '<div style="width:74px; flex-shrink:0; border-radius:9px; background:' + (lauf ? GR : '#e4e1dc') + '; color:' + (lauf ? '#fff' : '#222') + '; display:flex; align-items:center; justify-content:center; text-align:center; font-weight:900; font-size:14px; line-height:1.2;">Runde ' + r.nr + (lauf ? '<br>(aktuell)' : '') + '</div>';
+    hk += '<div style="flex:1; min-width:0; font-size:12.5px; line-height:1.55;">';
+    hk += '&#128167; Befüllt: <b>' + (z.abgefuellt ? fmtDate(z.abgefuellt) : '&ndash;') + '</b><br>';
+    var abg = pzIstAbgegeben(g, z.angeschlossen);
+    if(!z.angeschlossen && z.leer) hk += '<div style="color:#c62828; font-weight:800;">&#9888;&#65039; Abgabe beim Kunden fehlt <button type="button" class="btn small" data-nachr="' + (r.nr - 1) + '" style="padding:2px 9px; font-size:12px; background:#c62828; border-color:#c62828; margin-left:4px;">Nachtragen</button></div>';
+    else hk += (abg ? '&#128230; Abgegeben: ' : '&#10003; Angeschlossen: ') + '<b>' + (z.angeschlossen ? fmtDate(z.angeschlossen) : '&ndash;') + '</b>' + (r.ort ? ' &middot; ' + escapeHtml(r.ort) : '') + (r.lager !== null && z.angeschlossen ? ' <span style="color:#6b5f55;">(' + r.lager + ' T. im ' + (co2 ? 'Lager' : 'Fass') + ' davor)</span>' : '') + '<br>';
+    hk += '&#9675; Leer: <b>' + (z.leer ? fmtDate(z.leer) : (lauf && z.angeschlossen ? 'noch in Betrieb (' + r.an + ' T.)' : '&ndash;')) + '</b>';
+    hk += '</div>';
     if(!lauf && r.an !== null) h += '<div style="align-self:center; background:#f1eee9; border-radius:9px; padding:6px 8px; font-size:12px; font-weight:900; text-align:center; line-height:1.2;">' + r.an + ' Tage<br>angeschl.</div>';
-    h += '</div>';
-  });
-
+    hk += '</div>';
+  return hk; };
+  var umgekehrt = R.slice().reverse();
+  umgekehrt.slice(0, 3).forEach(function(r){ h += rundeKarte(r); });
+  if(umgekehrt.length > 3){
+    var aelter = umgekehrt.slice(3);
+    h += '<details style="margin-bottom:6px;"><summary style="cursor:pointer; background:#fff; border-radius:10px; padding:9px 12px; font-weight:800; font-size:14px; box-shadow:0 1px 3px rgba(0,0,0,.07);">&#9660; Ältere Runden anzeigen (' + aelter.length + ')</summary>';
+    var th = 'style="text-align:left; padding:5px 4px; font-size:11px; color:#fff; background:#2b2420;"', td = 'style="padding:5px 4px; border-bottom:1px solid #eee2d3; font-size:12px;"';
+    var kurz = function(d){ return d ? fmtDate(d).substring(0, 6) + fmtDate(d).substring(8, 10) : '&ndash;'; };
+    h += '<table style="width:100%; border-collapse:collapse; background:#fff; margin-top:6px;"><tr><th ' + th + '>#</th><th ' + th + '>Befüllt</th><th ' + th + '>Angeschl.</th><th ' + th + '>Leer</th><th ' + th + '>Tage</th></tr>';
+    aelter.forEach(function(r){ var z = r.zy; h += '<tr><td ' + td + '><b>' + r.nr + '</b></td><td ' + td + '>' + kurz(z.abgefuellt) + '</td><td ' + td + '>' + ((!z.angeschlossen && z.leer) ? '<button type="button" class="btn small" data-nachr="' + (r.nr - 1) + '" style="padding:2px 7px; font-size:11px; background:#c62828; border-color:#c62828;">nachtragen</button>' : kurz(z.angeschlossen) + (pzIstAbgegeben(g, z.angeschlossen) ? ' &#128230;' : '')) + (r.ort ? '<div style="font-size:10px; color:#6b5f55;">' + escapeHtml(r.ort) + '</div>' : '') + '</td><td ' + td + '>' + kurz(z.leer) + '</td><td ' + td + '><b>' + (r.an !== null ? r.an : '&ndash;') + '</b></td></tr>'; });
+    h += '</table></details>';
+  }
   // Eintraege
   var log = (g.pzLog || []).slice().reverse();
   if(log.length){
@@ -1849,7 +1969,7 @@ function modalPzEinzelVerlauf(gid){
   var maxT = 1; R.forEach(function(r){ maxT = Math.max(maxT, (r.an || 0) + (r.lager || 0)); });
   h += '<div style="background:#fff; border-radius:12px; padding:9px; box-shadow:0 1px 3px rgba(0,0,0,.08);"><div style="font-weight:900; font-size:14px;">&#128197; Tage pro Runde</div>';
   h += '<div style="font-size:11px; margin:4px 0 6px;"><i style="display:inline-block; width:10px; height:10px; background:' + GR + '; border-radius:2px;"></i> angeschlossen &nbsp; <i style="display:inline-block; width:10px; height:10px; background:' + BL + '; border-radius:2px;"></i> voll im Lager</div>';
-  R.slice(-8).forEach(function(r){
+  R.slice(-6).forEach(function(r){
     var wA = (r.an || 0) / maxT * 100, wL = (r.lager || 0) / maxT * 100;
     h += '<div style="display:flex; align-items:center; gap:5px; margin-bottom:6px;"><b style="width:24px; font-size:12px;">R' + r.nr + '</b><div style="flex:1; display:flex; height:20px; border-radius:6px; overflow:hidden; background:#eef0f3;">';
     if(r.an) h += '<div style="width:' + Math.max(wA, 14) + '%; background:' + (r.laufend ? '#55b96c' : GR) + '; color:#fff; font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; white-space:nowrap;">' + r.an + ' T.' + (r.laufend ? '*' : '') + '</div>';
@@ -1859,7 +1979,7 @@ function modalPzEinzelVerlauf(gid){
   if(R.some(function(r){ return r.laufend; })) h += '<div style="font-size:10.5px; color:#666;">* läuft noch</div>';
   h += '</div>';
   // b) Verbrauch pro Tag (Linie)
-  var pts = fertig.map(function(r){ return { nr: r.nr, v: groesse / r.an }; });
+  var pts = fertig.slice(-12).map(function(r){ return { nr: r.nr, v: groesse / r.an }; });
   h += '<div style="background:#fff; border-radius:12px; padding:9px; box-shadow:0 1px 3px rgba(0,0,0,.08);"><div style="font-weight:900; font-size:14px;">&#128200; Verbrauch pro Tag</div>';
   if(!pts.length || !groesse){ h += '<div class="meta" style="font-size:12px; margin-top:10px;">Noch keine fertige Runde &ndash; kommt nach der ersten Leer-Meldung.</div>'; }
   else {
@@ -1877,12 +1997,57 @@ function modalPzEinzelVerlauf(gid){
   }
   h += '</div></div>';
 
+  // Jahresübersicht: Runden pro Monat
+  if(R.length){
+    var jahrJ = state.pzEvJahr || new Date().getFullYear();
+    var proMon = [0,0,0,0,0,0,0,0,0,0,0,0], literMon = [0,0,0,0,0,0,0,0,0,0,0,0], jahreDa = {};
+    R.forEach(function(r){ var d = r.zy.abgefuellt || r.zy.angeschlossen; if(!d) return; var jj = +String(d).substring(0, 4); jahreDa[jj] = 1; if(jj === jahrJ){ var mm = +String(d).substring(5, 7) - 1; proMon[mm]++; if(!r.laufend && groesse) literMon[mm] += groesse; } });
+    var maxM = 1; proMon.forEach(function(x){ maxM = Math.max(maxM, x); });
+    var sumJ = 0; proMon.forEach(function(x){ sumJ += x; }); var litJ = 0; literMon.forEach(function(x){ litJ += x; });
+    var mn = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+    h += '<div style="margin-top:8px; background:#fff; border-radius:12px; padding:9px; box-shadow:0 1px 3px rgba(0,0,0,.08);">';
+    h += '<div style="display:flex; align-items:center; justify-content:space-between;"><b style="font-size:14px;">&#128198; Jahresübersicht</b><span style="display:flex; align-items:center; gap:6px;"><button type="button" id="pzEvJz" class="btn small secondary" style="padding:3px 9px;">&lsaquo;</button><b>' + jahrJ + '</b><button type="button" id="pzEvJv" class="btn small secondary" style="padding:3px 9px;">&rsaquo;</button></span></div>';
+    h += '<div style="font-size:12.5px; margin:4px 0 6px;"><b>' + sumJ + ' Runden</b> im Jahr' + (litJ ? ' &middot; <b>' + zahl(litJ, 10) + ' ' + einh + '</b> ausgeliefert' : '') + '</div>';
+    h += '<div style="display:flex; align-items:flex-end; gap:3px; height:80px;">';
+    proMon.forEach(function(x, i){ h += '<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%;"><span style="font-size:10px; font-weight:800;">' + (x || '') + '</span><div style="width:100%; height:' + Math.round(x / maxM * 58) + 'px; min-height:' + (x ? 4 : 1) + 'px; background:' + (x ? GR : '#e9e4dc') + '; border-radius:4px 4px 0 0;"></div><span style="font-size:10px; color:#666; margin-top:2px;">' + mn[i] + '</span></div>'; });
+    h += '</div></div>';
+  }
+  // Kosten & Gewinn
+  try{
+    var KF = pzFassKennzahlen(g);
+    h += '<div style="margin-top:8px; background:#fff; border-radius:12px; padding:10px; box-shadow:0 1px 3px rgba(0,0,0,.08);">';
+    h += '<div style="display:flex; justify-content:space-between; align-items:center;"><b style="font-size:14px;">&#128176; Kosten &amp; Gewinn</b><button type="button" class="btn small secondary" id="pzEvKauf" style="padding:4px 9px;">&#9998; Kaufpreis</button></div>';
+    h += '<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:7px; text-align:center;">';
+    h += '<div style="background:#f6f2ec; border-radius:9px; padding:6px 2px;"><b style="font-size:15px;">' + (KF.kauf ? pzEuro(KF.kauf) : '&ndash;') + '</b><div style="font-size:10.5px; color:#666;">Kaufpreis</div></div>';
+    h += '<div style="background:#f6f2ec; border-radius:9px; padding:6px 2px;"><b style="font-size:15px;">' + pzEuro(KF.gewinnRunde) + '</b><div style="font-size:10.5px; color:#666;">Gewinn / Runde</div></div>';
+    h += '<div style="background:#e8f5ea; border-radius:9px; padding:6px 2px;"><b style="font-size:15px; color:#1e7e34;">' + pzEuro(KF.gewinn) + '</b><div style="font-size:10.5px; color:#666;">Gewinn bisher</div></div>';
+    h += '</div>';
+    if(KF.kauf && KF.rundenBisBezahlt){
+      var proz = Math.min(100, Math.round(KF.gewinn * 100 / KF.kauf));
+      var bez = KF.fertig >= KF.rundenBisBezahlt;
+      h += '<div style="margin-top:8px; font-size:13px; font-weight:800; color:' + (bez ? '#1e7e34' : '#8a5a00') + ';">' + (bez ? '&#9989; Hat sich bezahlt gemacht (nach Runde ' + KF.rundenBisBezahlt + ') &ndash; seitdem ' + pzEuro(KF.gewinn - KF.kauf) + ' Plus' : 'Bezahlt nach ' + KF.rundenBisBezahlt + ' Runden &ndash; noch ' + (KF.rundenBisBezahlt - KF.fertig) + ' Runde' + (KF.rundenBisBezahlt - KF.fertig === 1 ? '' : 'n')) + '</div>';
+      h += '<div style="height:10px; background:#eee6db; border-radius:6px; overflow:hidden; margin-top:4px;"><div style="height:100%; width:' + proz + '%; background:' + (bez ? '#2e9a46' : '#e6a000') + ';"></div></div>';
+    } else if(!KF.kauf) h += '<div class="meta" style="font-size:12px; margin-top:6px;">Kaufpreis eintragen &rarr; dann siehst du, ab welcher Runde ' + (co2 ? 'sich die Flasche' : 'sich das Fass') + ' bezahlt gemacht hat.</div>';
+    h += '<div class="meta" style="font-size:11px; margin-top:5px;">Gewinn = ' + KF.groesse + ' ' + einh + ' &times; (VK ' + pzEuro(KF.vk) + ' &minus; EK ' + pzEuro(KF.ek) + ') pro fertiger Runde.</div>';
+    // Rangplatz
+    var gleich = (state.geraete || []).filter(function(x){ return String(x.kategorie || '').trim() === String(g.kategorie || '').trim() && !x.ausgeschieden; });
+    var ausl = gleich.map(function(x){ var a2 = pzFassKennzahlen(x).auslastung; return { id: x.id, a: a2 === null ? -1 : a2 }; }).sort(function(a3, b3){ return b3.a - a3.a; });
+    var platz = 0; ausl.forEach(function(x, i2){ if(x.id === g.id) platz = i2 + 1; });
+    h += '</div>';
+    h += '<button type="button" id="pzEvRang" style="width:100%; margin-top:8px; display:flex; align-items:center; gap:10px; background:#fff8e6; border:1.5px solid #e3c26a; border-radius:12px; padding:9px 12px; cursor:pointer; text-align:left;"><span style="font-size:24px;">&#127942;</span><span style="flex:1;"><b style="font-size:14.5px;">Platz ' + platz + ' von ' + ausl.length + '</b><br><span style="font-size:12px; color:#6b5f55;">Zeit beim Kunden: ' + (KF.auslastung !== null ? KF.auslastung + ' %' : '&ndash;') + ' &ndash; Rangliste aller ' + (co2 ? 'Flaschen' : 'Fässer') + ' ansehen</span></span><span style="color:#999;">&rsaquo;</span></button>';
+  }catch(eKG){}
   if(geliefert && preis) h += '<div style="margin-top:8px; background:#e8f5ea; border-radius:12px; padding:9px 12px; font-size:14px; display:flex; align-items:center; gap:8px;"><span style="font-size:20px;">&#128176;</span><span><b>Umsatz mit ' + (co2 ? 'dieser Flasche' : 'diesem Fass') + ' (ca.): ' + pzEuro(geliefert * preis) + '</b> <span style="color:#555;">(' + zahl(geliefert, 10) + ' ' + einh + ' &times; ' + pzEuro(preis) + ')</span></span></div>';
   if(g.desinfiziertAm) h += '<div class="meta" style="margin-top:8px;">&#128166; Letzte Desinfektion: ' + fmtDate(g.desinfiziertAm) + '</div>';
   h += '<button class="btn secondary" id="pzEvZur" style="width:100%; margin-top:12px;">&larr; Zurück</button>';
   openModal(h);
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('pzEvZur').onclick = function(){ closeModal(); if(state.pzApp) pzAppDetails(g.id); };
+  document.querySelectorAll('[data-nachr]').forEach(function(b){ b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); modalPzRundeNachtragen(gid, +b.getAttribute('data-nachr')); }; });
+  var kB = document.getElementById('pzEvKauf'); if(kB) kB.onclick = function(){ modalPzKaufpreis(gid); };
+  var rB = document.getElementById('pzEvRang'); if(rB) rB.onclick = function(){ modalPzRangliste(String(g.kategorie || '').trim(), gid); };
+  var jz = document.getElementById('pzEvJz'), jv = document.getElementById('pzEvJv');
+  if(jz) jz.onclick = function(){ state.pzEvJahr = (state.pzEvJahr || new Date().getFullYear()) - 1; modalPzEinzelVerlauf(gid); };
+  if(jv) jv.onclick = function(){ state.pzEvJahr = (state.pzEvJahr || new Date().getFullYear()) + 1; modalPzEinzelVerlauf(gid); };
 }
 function pzAppDetails(gid){
   var g = geraetById(gid); if(!g) return;
@@ -1954,6 +2119,7 @@ function pzAppRender(){
   document.getElementById('pzaVerb').onclick = function(){ modalPzVerbrauch(); };
   document.getElementById('pzaUms').onclick = function(){ modalPzUmsatz(); };
   document.getElementById('pzaRech').onclick = function(){ modalPzRechnungen(); };
+  var pzaR = document.getElementById('pzaRang'); if(pzaR) pzaR.onclick = function(){ modalPzRangliste(state.pzAppTab === 'co2' ? 'CO2-Flaschen' : 'Perchtl Zisch'); };
   el.querySelectorAll('[data-pzatab]').forEach(function(t){ t.onclick = function(){ state.pzAppTab = t.getAttribute('data-pzatab'); state.pzAppNurDesinf = false; pzAppRender(); var ih2 = el.querySelector('.pzaInhalt'); if(ih2) ih2.scrollTop = 0; }; });
   var dc = document.getElementById('pzaDesinfChip'); if(dc) dc.onclick = function(){ state.pzAppNurDesinf = !state.pzAppNurDesinf; pzAppRender(); };
   var al = document.getElementById('pzaAlle'); if(al) al.onclick = function(){ state.pzAppNurDesinf = false; pzAppRender(); };
@@ -11434,6 +11600,7 @@ function pzStandortDialog(g, weiter){
   h += '<div style="font-size:14px; color:#6b5f55; margin:4px 0 10px;">Wo wird es angeschlossen?</div>';
   if(vorschlaege.length){ h += '<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">'; vorschlaege.forEach(function(v){ h += '<button type="button" class="psdVor" data-v="' + escapeHtml(v) + '" style="border:1.5px solid #1e8449; background:#fff; color:#1e8449; border-radius:14px; padding:7px 12px; font-size:14.5px; font-weight:700; cursor:pointer;">' + escapeHtml(v) + '</button>'; }); h += '</div>'; }
   h += '<input type="text" id="psdOrt" placeholder="z.B. Bar, Küche, Schremsgasse 25" value="' + escapeHtml(vorschlaege[0] || '') + '" style="width:100%; font-size:16px; padding:10px; border:1px solid #d9cbbb; border-radius:10px; box-sizing:border-box;">';
+  h += '<div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:10px;"><button type="button" class="psdArt" data-a="selbst" style="padding:9px 4px; border-radius:10px; border:2px solid #2e7d32; background:#2e7d32; color:#fff; font-weight:800; font-size:13.5px;">&#128268; Ich schließe selbst an</button><button type="button" class="psdArt" data-a="abgegeben" style="padding:9px 4px; border-radius:10px; border:2px solid #8a5a00; background:#fff; color:#8a5a00; font-weight:800; font-size:13.5px;">&#128230; Nur abgegeben<br><span style="font-size:11px; font-weight:600;">Kunde schließt selbst an</span></button></div><input type="hidden" id="psdArtWert" value="selbst">';
   var kNamen = [];
   (state.geraete || []).forEach(function(x){ if(x.pzOrtKunden) Object.keys(x.pzOrtKunden).forEach(function(o){ var n = x.pzOrtKunden[o]; if(n && kNamen.indexOf(n) < 0) kNamen.push(n); }); });
   (state.kunden || []).forEach(function(kk){ var n = kundeAnzeigeName ? kundeAnzeigeName(kk) : kk.name; if(n && kNamen.indexOf(n) < 0) kNamen.push(n); });
@@ -11446,6 +11613,11 @@ function pzStandortDialog(g, weiter){
   ov.innerHTML = h;
   document.body.appendChild(ov);
   var inp = document.getElementById('psdOrt');
+  ov.querySelectorAll('.psdArt').forEach(function(b){ b.onclick = function(){
+    ov.querySelectorAll('.psdArt').forEach(function(x){ var f = x.getAttribute('data-a') === 'selbst' ? '#2e7d32' : '#8a5a00'; x.style.background = '#fff'; x.style.color = f; });
+    var f2 = b.getAttribute('data-a') === 'selbst' ? '#2e7d32' : '#8a5a00'; b.style.background = f2; b.style.color = '#fff';
+    document.getElementById('psdArtWert').value = b.getAttribute('data-a');
+  }; });
   ov.querySelectorAll('.psdVor').forEach(function(b){ b.onclick = function(){ inp.value = b.getAttribute('data-v'); var kn = ortKunde(inp.value); var kf = document.getElementById('psdKunde'); if(kf && kn) kf.value = kn; ov.querySelectorAll('.psdVor').forEach(function(x){ x.style.background = '#fff'; x.style.color = '#1e8449'; }); b.style.background = '#1e8449'; b.style.color = '#fff'; }; });
   document.getElementById('psdAbbr').onclick = function(){ ov.remove(); };
   document.getElementById('psdOk').onclick = function(){
@@ -11461,6 +11633,10 @@ function pzStandortDialog(g, weiter){
       }
       return;
     }
+    var artW = ((document.getElementById('psdArtWert') || {}).value || 'selbst');
+    var tagA = (pzSpur(g) === 'betrieb' && g.pzStatusAm) ? pzTag(g.pzStatusAm) : heuteLokalKurz();
+    if(!g.anschlussArt) g.anschlussArt = {};
+    if(artW === 'abgegeben') g.anschlussArt[tagA] = 'abgegeben'; else delete g.anschlussArt[tagA];
     var kName = ((document.getElementById('psdKunde') || {}).value || '').trim();
     g.pzKunde = kName;
     if(kName){
