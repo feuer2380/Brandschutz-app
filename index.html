@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 17:55';
-var APP_VERSION_TEXT = '22.12. 17:55';
+var APP_VERSION = '2026-12-22 18:15';
+var APP_VERSION_TEXT = '22.12. 18:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -14067,14 +14067,25 @@ function geraetWartungsPlan(g){
   var irPflicht = !john && (typeof istInnenrevisionspflichtig !== 'function' || istInnenrevisionspflichtig(g));
   var ende = bj + (john ? 6 : 20);
   var slots = [];
-  for(var y = bj + 2; y <= ende; y += 2){
-    var done = prJahre[y] || prJahre[y - 1] || prJahre[y + 1];
-    slots.push({ art: 'p', jahr: y, status: y > jetztJ ? 'zukunft' : (done ? 'ok' : (y === jetztJ ? 'offen' : 'fehlt')) });
-  }
-  if(irPflicht) for(var yi = bj + 6; yi < bj + 20; yi += 6){
-    var dI = irJ[yi] || irJ[yi - 1] || irJ[yi + 1] || irJ[yi + 2] || irJ[yi - 2];
-    slots.push({ art: 'ir', jahr: yi, status: yi > jetztJ ? 'zukunft' : (dI ? 'ok' : (yi === jetztJ ? 'offen' : 'fehlt')) });
-  }
+  var heuteT = new Date(heuteLokalIso()).getTime();
+  var addJ = function(t, n){ var d = new Date(t); d.setFullYear(d.getFullYear() + n); return d.getTime(); };
+  // Kette: naechste Faelligkeit = letzte echte Pruefung + Intervall (ab Baujahr). Toleranz nach Faelligkeit.
+  var kette = function(art, datumListe, jahre, toleranzMon, bisJahr, mitLetztem){
+    var ts = datumListe.map(function(d){ return new Date(pzTag(d)).getTime(); }).filter(function(t){ return !isNaN(t); }).sort(function(a, b){ return a - b; });
+    var cur = new Date(bj + '-01-01').getTime(), sicher = 0;
+    while(sicher++ < 20){
+      var due = addJ(cur, jahre), dueJ = new Date(due).getFullYear();
+      if(mitLetztem ? dueJ > bisJahr : dueJ >= bisJahr) break;
+      var grenze = due + toleranzMon * 30.4 * 864e5, treffer = null;
+      for(var i = 0; i < ts.length; i++){ if(ts[i] > cur + 60 * 864e5 && ts[i] <= grenze){ treffer = ts[i]; break; } }
+      if(treffer){ slots.push({ art: art, jahr: new Date(treffer).getFullYear(), status: 'ok' }); cur = treffer; }
+      else if(due > heuteT){ slots.push({ art: art, jahr: dueJ, status: dueJ === jetztJ ? 'offen' : 'zukunft' }); cur = due; }
+      else if(grenze > heuteT){ slots.push({ art: art, jahr: dueJ, status: 'offen' }); cur = due; }
+      else { slots.push({ art: art, jahr: dueJ, status: 'fehlt' }); cur = due; }
+    }
+  };
+  kette('p', pr.map(function(p){ return p.erledigtAm || p.datum; }), 2, 3, ende, true);
+  if(irPflicht) kette('ir', irListe(g), 6, 15, bj + 20, false);
   var faellig = slots.filter(function(x){ return x.status === 'ok' || x.status === 'fehlt'; });
   var okN = faellig.filter(function(x){ return x.status === 'ok'; }).length;
   return { bj: bj, ende: ende, slots: slots, irPflicht: irPflicht, quote: faellig.length ? Math.round(okN * 100 / faellig.length) : null, okN: okN, sollN: faellig.length };
