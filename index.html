@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 19:50';
-var APP_VERSION_TEXT = '22.12. 19:50';
+var APP_VERSION = '2026-12-22 20:05';
+var APP_VERSION_TEXT = '22.12. 20:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1739,6 +1739,40 @@ function modalPzGesamt(){
   if(filt === 'alle' || filt === 'bier') lzH += lk('#fbf0dc', '&#127866;', 'Bier-Kegs', avg(lz.bier), lz.bier.length);
   lzH += '</div><div style="font-size:10.5px; color:#888; margin-top:4px;">Tage vom Anschließen bis leer (abgeschlossene Runden)</div>';
   h += '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:0 8px;">' + box('&#128207; Füllstatus', fs) + box('&#9201; &Oslash; Laufzeiten', lzH) + '</div>';
+  // CO2-Gas Bedarf
+  if(filt === 'alle' || filt === 'co2'){
+    var co2L = liste.filter(function(g){ return String(g.kategorie || '').trim() === 'CO2-Flaschen'; });
+    var kgV = function(g){ var k = pzGroesseWert(g); return (!k || k >= 100) ? 2 : k; };
+    var jahr = heute.substring(0, 4), monate = {}, kgJahr = 0, nJahr = 0, kgLeer = 0, nLeer = 0, kgBald = 0, nBald = 0, kgMonatH = 0, kgDraussen = 0;
+    co2L.forEach(function(g){
+      var kg = kgV(g);
+      pzZyklenVon(g).forEach(function(zy){ var t = pzTag(zy.abgefuellt); if(!t) return; var mo = t.substring(0, 7); monate[mo] = (monate[mo] || 0) + kg; if(t.substring(0, 4) === jahr){ kgJahr += kg; nJahr++; } });
+      var sp = pzSpur(g);
+      if(sp === 'leer'){ kgLeer += kg; nLeer++; }
+      if(sp === 'betrieb'){
+        kgDraussen += kg;
+        var inf = pzKegInfo(g, co2L, heute);
+        if(inf && inf.proz !== null && inf.proz !== undefined && inf.proz <= 30){ kgBald += kg; nBald++; }
+        var lzt = pzLaufzeitTage(g); if(lzt && lzt.tage) kgMonatH += kg / lzt.tage * 30;
+      }
+    });
+    var kgF = function(v){ return (Math.round(v * 10) / 10).toFixed(1).replace('.', ','); };
+    var c2 = '<div style="display:grid; grid-template-columns:repeat(2,1fr); gap:6px; margin-top:8px;">';
+    var kz = function(bg, f, t, v, u){ return '<div style="background:' + bg + '; border-radius:10px; padding:7px 8px;"><div style="font-size:11.5px; color:#555;">' + t + '</div><div style="font-size:21px; font-weight:900; color:' + f + '; line-height:1.15;">' + v + ' kg</div><div style="font-size:10.5px; color:#777;">' + u + '</div></div>'; };
+    c2 += kz('#fde6e4', '#c62828', '&#9888;&#65039; Jetzt zum Füllen', kgF(kgLeer), nLeer + ' leere Flasche' + (nLeer === 1 ? '' : 'n'));
+    c2 += kz('#fdf2e3', '#c98a1c', '&#9203; Bald nötig', kgF(kgBald), nBald + ' Flasche' + (nBald === 1 ? '' : 'n') + ' unter 30 %');
+    c2 += kz('#e3eefc', '#2f6fd6', '&#128197; Verbrauch pro Monat', kgMonatH ? kgF(kgMonatH) : '&ndash;', 'geschätzt aus den Laufzeiten');
+    c2 += kz('#e9f6ec', '#2e7d32', '&#129514; Abgefüllt ' + jahr, kgF(kgJahr), nJahr + ' Füllung' + (nJahr === 1 ? '' : 'en'));
+    c2 += '</div>';
+    // Balken: abgefuellte kg der letzten 12 Monate
+    var ms = [], dM = new Date(heute + 'T12:00:00'); dM.setDate(1);
+    for(var mi = 11; mi >= 0; mi--){ var dd = new Date(dM.getFullYear(), dM.getMonth() - mi, 1); var key = dd.getFullYear() + '-' + ('0' + (dd.getMonth() + 1)).slice(-2); ms.push({ k: key, l: ['J','F','M','A','M','J','J','A','S','O','N','D'][dd.getMonth()], v: monate[key] || 0 }); }
+    var mxM = Math.max.apply(null, ms.map(function(x){ return x.v; })) || 1;
+    c2 += '<div style="font-size:12px; font-weight:800; color:#555; margin-top:9px;">Abgefülltes CO&#8322; je Monat (kg)</div><div style="display:flex; align-items:flex-end; gap:3px; height:78px; margin-top:4px;">';
+    ms.forEach(function(x){ c2 += '<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%;"><div style="font-size:8.5px; font-weight:700;">' + (x.v ? kgF(x.v).replace(',0', '') : '') + '</div><div style="width:100%; height:' + Math.max(x.v ? 4 : 1, Math.round(x.v / mxM * 54)) + 'px; background:' + (x.v ? '#d93025' : '#eee') + '; border-radius:3px 3px 0 0;"></div><div style="font-size:9px; color:#777;">' + x.l + '</div></div>'; });
+    c2 += '</div><div style="font-size:10.5px; color:#888; margin-top:4px;">Draußen beim Kunden: ' + kgF(kgDraussen) + ' kg in ' + co2L.filter(function(g){ return pzSpur(g) === 'betrieb'; }).length + ' Flaschen</div>';
+    h += box('&#129514; CO&#8322;-Gas &ndash; wie viel brauchen wir?', c2);
+  }
   // Linie: letzte 6 abgeschlossene Runden
   var zu = runden.filter(function(r){ return !r.offen && r.tage !== null; }).sort(function(a, b){ return pzTag(a.zy.leer).localeCompare(pzTag(b.zy.leer)); }).slice(-6);
   var li = '';
