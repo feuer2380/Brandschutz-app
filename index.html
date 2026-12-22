@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 17:40';
-var APP_VERSION_TEXT = '22.12. 17:40';
+var APP_VERSION = '2026-12-22 17:55';
+var APP_VERSION_TEXT = '22.12. 17:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -14086,7 +14086,18 @@ function geraetPruefListe(g){
     var da = pr.some(function(p){ return Math.abs(new Date(pzTag(p.erledigtAm || p.datum)).getTime() - ltT) < 40 * 864e5; });
     if(!da) pr.push({ id: '', geraetId: g.id, erledigt: true, erledigtAm: lt, ergebnis: 'In Ordnung', art: 'Prüfung (lt. Gerätedaten)' });
   }
-  return pr;
+  // Mehrfach-Eintraege derselben Pruefung (z.B. nochmal gescannt/korrigiert) zusammenfassen:
+  // pro Ergebnis-Art innerhalb von 180 Tagen zaehlt nur der letzte (mit Bericht bevorzugt)
+  pr.sort(function(a, b){ return String(pzTag(b.erledigtAm || b.datum)).localeCompare(String(pzTag(a.erledigtAm || a.datum))); });
+  var out = [];
+  pr.forEach(function(p){
+    var t = new Date(pzTag(p.erledigtAm || p.datum)).getTime(), art = geraetPruefArt(p);
+    var dup = null;
+    out.forEach(function(o){ if(!dup && geraetPruefArt(o) === art && Math.abs(new Date(pzTag(o.erledigtAm || o.datum)).getTime() - t) < 180 * 864e5) dup = o; });
+    if(!dup) out.push(p);
+    else if(!dup.bericht && p.bericht){ out[out.indexOf(dup)] = p; }
+  });
+  return out;
 }
 function geraetVerlaufPanelHtml(g, imModal){
   if(!state.gvOffen) state.gvOffen = {};
@@ -14292,15 +14303,14 @@ function modalGeraetVerlauf(gid, gidsListe, titelText){
   if(!g) return;
   var ev = [];
   var gids = gidsListe || [gid];
-  state.pruefungen.filter(function(p){ return gids.indexOf(p.geraetId) >= 0 && p.erledigt; }).forEach(function(p){
+  (gidsListe ? state.pruefungen.filter(function(p){ return gids.indexOf(p.geraetId) >= 0 && p.erledigt; }) : geraetPruefListe(g)).forEach(function(p){
     var erg = p.ergebnis || 'In Ordnung';
     var art = /reparatur/i.test(erg) ? 'rep' : (/ausgeschieden|ausscheiden/i.test(erg) ? 'aus' : 'ok');
-    ev.push({ d: p.erledigtAm || p.datum, art: art, titel: erg, wer: p.erledigtVon, text: p.bemerkung || p.notiz || '', p: p });
+    ev.push({ d: p.erledigtAm || p.datum, art: art, titel: erg, wer: p.erledigtVon, text: p.bemerkung || p.notiz || (p.id ? '' : 'Prüfdatum aus den Gerätedaten'), p: p });
     if(art === 'rep' && p.behobenAm) ev.push({ d: p.behobenAm, art: 'beh', titel: 'Reparatur erledigt', text: p.behobenText || '' });
   });
   if(!gidsListe){
     irListe(g).forEach(function(d){ ev.push({ d: d, art: 'ir', titel: 'Innenrevision durchgeführt', text: '' }); });
-    geraetPruefListe(g).forEach(function(p){ if(!p.id) ev.push({ d: p.erledigtAm, art: 'ok', titel: 'In Ordnung', text: 'Prüfdatum aus den Gerätedaten' }); });
   }
   ev.sort(function(a, b){ return String(b.d || '').localeCompare(String(a.d || '')); });
   var anz = { ok: 0, rep: 0, aus: 0 };
