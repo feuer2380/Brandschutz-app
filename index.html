@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-21 22:10';
-var APP_VERSION_TEXT = '21.12. 22:10';
+var APP_VERSION = '2026-12-22 06:20';
+var APP_VERSION_TEXT = '22.12. 06:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -19727,6 +19727,11 @@ function modalZeitNachtragen(name, jahr, monat){
   html += '<label>Datum (vergessener Tag)</label><input type="date" id="znDatum" value="' + heute + '">';
   html += '<div style="display:flex; gap:8px;"><div style="flex:1;"><label>Kommen</label><input type="time" id="znKommen"></div>';
   html += '<div style="flex:1;"><label>Gehen</label><input type="time" id="znGehen"></div></div>';
+  html += '<label style="font-weight:800;">Wofür sind die Stunden?</label><div id="znBereichWahl" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-bottom:6px;">';
+  [['', '&#128293; Brandschutz&shy;technik', '#e8541e'], ['Bad', '&#127946; Freibad', '#1d6fd1'], ['Eislaufplatz', '&#9976;&#65039; Eislaufplatz', '#3aa0c8']].forEach(function(x, i){
+    html += '<button type="button" class="znBer" data-v="' + x[0] + '" data-f="' + x[2] + '" style="padding:10px 4px; border-radius:10px; font-size:13.5px; font-weight:800; border:2px solid ' + x[2] + '; background:' + (i === 0 ? x[2] : '#fff') + '; color:' + (i === 0 ? '#fff' : x[2]) + '; line-height:1.2;">' + x[1] + '</button>';
+  });
+  html += '</div><input type="hidden" id="znBereich" value=""><div class="meta" id="znBerInfo" style="font-size:12px; margin-bottom:6px;">Zählt zur Arbeitszeit der Firma.</div>';
   html += '<label>Wo gearbeitet? (Kunde / Lager / Arzt)</label>';
   html += '<select id="znOrt"><option value="">– nicht angegeben –</option>' + zeitOrtOptionenHtml('') + '</select>';
   html += '<label>Notiz: wo war ich? (frei eintragen)</label><input type="text" id="znNotiz" placeholder="z.B. Brandschutzbegehung Schule Mödling">';
@@ -19737,6 +19742,12 @@ function modalZeitNachtragen(name, jahr, monat){
   html += '<button class="btn block" id="znSpeichern" style="margin-top:14px;">Speichern</button>';
   openModal(html);
   document.getElementById('mClose').onclick = function(){ modalZeitMonat(name, jahr, monat); };
+  document.querySelectorAll('.znBer').forEach(function(b){ b.onclick = function(){
+    document.querySelectorAll('.znBer').forEach(function(x){ x.style.background = '#fff'; x.style.color = x.getAttribute('data-f'); });
+    b.style.background = b.getAttribute('data-f'); b.style.color = '#fff';
+    var v = b.getAttribute('data-v'); document.getElementById('znBereich').value = v;
+    document.getElementById('znBerInfo').innerHTML = v ? 'Wird extra als <b>' + (v === 'Bad' ? 'Freibad' : 'Eislaufplatz') + '</b> gezählt &ndash; <b>nicht</b> zur Firmen-Arbeitszeit.' : 'Zählt zur Arbeitszeit der Firma.';
+  }; });
   document.getElementById('znSpeichern').onclick = function(){
     var dat = document.getElementById('znDatum').value;
     var wer = document.getElementById('znWer').value || name;
@@ -19748,6 +19759,8 @@ function modalZeitNachtragen(name, jahr, monat){
     };
     if(!dat){ toast('Datum angeben'); return; }
     var o = zeitOrtAusWert(document.getElementById('znOrt').value);
+    var znBer = document.getElementById('znBereich').value;
+    if(znBer) o = { ort: znBer };
     var pGrund = document.getElementById('znPGrund').value;
     var neueEintraege = [];
     // Zeiten vor dem Kommen (z.B. Gehen 03:19 bei Kommen 14:10) gehoeren zum naechsten Tag
