@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-22 06:20';
-var APP_VERSION_TEXT = '22.12. 06:20';
+var APP_VERSION = '2026-12-22 08:25';
+var APP_VERSION_TEXT = '22.12. 08:25';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -1792,6 +1792,44 @@ function modalPzEinzelVerlauf(gid){
     });
   }
   if(g.desinfiziertAm) h += '<div class="meta" style="margin-top:8px;">&#128166; Letzte Desinfektion: ' + fmtDate(g.desinfiziertAm) + '</div>';
+  try{
+    var groesse = pzGroesseWert(g); if(!groesse || groesse >= 9000) groesse = co2 ? 2 : 0;
+    var einh = co2 ? 'kg' : 'L';
+    var zAlle = (pzZyklenVon(g) || []);
+    var stR = zAlle.map(function(zy, k){ var t = pzZyklusTage(zy); return { nr: k + 1, an: (t.angeschlossen !== null && t.angeschlossen >= 0) ? t.angeschlossen : (zy.angeschlossen && !zy.leer ? pzTageZwischen(zy.angeschlossen, heute) : null), lager: (t.bisAnschluss !== null && t.bisAnschluss >= 0) ? t.bisAnschluss : null, laufend: !zy.leer, ort: zy.ort || '' }; });
+    var mitAn = stR.filter(function(r){ return r.an !== null; });
+    if(stR.length){
+      var fertigR = stR.filter(function(r){ return !r.laufend && r.an !== null && r.an >= 1; });
+      var sumAn = 0; fertigR.forEach(function(r){ sumAn += r.an; });
+      var mitL = stR.filter(function(r){ return r.lager !== null; }); var sumL = 0; mitL.forEach(function(r){ sumL += r.lager; });
+      var orte = {}; stR.forEach(function(r){ if(r.ort) orte[r.ort] = 1; }); (pzAnschluesse(g) || []).forEach(function(a){ if(a.ort) orte[a.ort] = 1; });
+      var geliefert = groesse ? fertigR.length * groesse : 0;
+      var proTag = (sumAn && groesse) ? (fertigR.length * groesse / sumAn) : 0;
+      var preise = {}; try{ preise = pzPreise(); }catch(eP){}
+      var preis = co2 ? ((preise.co2Fuellung || 0) / ((preise.co2Gramm || 1000) / 1000)) : ((/bier/i.test(g.typ || '') ? preise.bier : preise.soda) || 0);
+      var kach = function(w, t){ return '<div style="background:#f3efe9; border-radius:10px; padding:7px 4px; text-align:center;"><b style="font-size:18px;">' + w + '</b><div class="meta" style="font-size:10.5px; line-height:1.2;">' + t + '</div></div>'; };
+      h += '<div style="margin:14px 0 6px; font-size:12px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.05em;">&#128200; Statistik</div>';
+      h += '<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">';
+      h += kach(stR.length, 'Runden gesamt');
+      h += kach(geliefert ? String(Math.round(geliefert * 10) / 10).replace('.', ',') + ' ' + einh : '&ndash;', 'ausgeliefert');
+      h += kach(Object.keys(orte).length, 'Kunden / Orte');
+      h += kach(fertigR.length ? Math.round(sumAn / fertigR.length) + ' T.' : '&ndash;', '&Oslash; angeschlossen');
+      h += kach(mitL.length ? Math.round(sumL / mitL.length) + ' T.' : '&ndash;', '&Oslash; voll im Lager');
+      h += kach(proTag ? String(Math.round(proTag * (co2 ? 100 : 10)) / (co2 ? 100 : 10)).replace('.', ',') + ' ' + einh : '&ndash;', 'Verbrauch / Tag');
+      h += '</div>';
+      if(geliefert && preis) h += '<div style="margin-top:6px; background:#eaf6ec; border-radius:10px; padding:7px 10px; font-size:13.5px;">&#128182; Umsatz mit ' + (co2 ? 'dieser Flasche' : 'diesem Fass') + ' (ca.): <b>' + pzEuro(geliefert * preis) + '</b> <span class="meta">(' + String(geliefert).replace('.', ',') + ' ' + einh + ' &times; ' + pzEuro(preis) + ')</span></div>';
+      if(mitAn.length){
+        var maxT = 1; mitAn.forEach(function(r){ maxT = Math.max(maxT, r.an, r.lager || 0); });
+        h += '<div style="margin-top:10px; font-size:12px; color:var(--muted); font-weight:700;">Tage pro Runde <span style="display:inline-block; width:10px; height:10px; background:#2e9a46; border-radius:2px; margin-left:6px;"></span> angeschlossen <span style="display:inline-block; width:10px; height:10px; background:#7fa8d8; border-radius:2px; margin-left:6px;"></span> voll im Lager</div>';
+        stR.slice(-10).forEach(function(r){
+          h += '<div style="display:flex; align-items:center; gap:6px; margin-top:4px; font-size:12px;"><span style="width:34px; font-weight:800;">R' + r.nr + '</span><div style="flex:1;">';
+          if(r.lager !== null) h += '<div style="height:7px; width:' + Math.max(2, Math.round(r.lager / maxT * 100)) + '%; background:#7fa8d8; border-radius:4px; margin-bottom:2px;"></div>';
+          h += '<div style="height:11px; width:' + Math.max(2, Math.round((r.an || 0) / maxT * 100)) + '%; background:' + (r.laufend ? '#8fd19e' : '#2e9a46') + '; border-radius:4px;"></div></div><span style="width:58px; text-align:right; font-weight:700;">' + (r.an !== null ? r.an + ' T.' : '&ndash;') + (r.laufend ? '*' : '') + '</span></div>';
+        });
+        if(stR.some(function(r){ return r.laufend; })) h += '<div class="meta" style="font-size:11px; margin-top:3px;">* läuft noch</div>';
+      }
+    }
+  }catch(eSt){}
   h += '<button class="btn secondary" id="pzEvZur" style="width:100%; margin-top:12px;">&larr; Zurück</button>';
   openModal(h);
   document.getElementById('mClose').onclick = closeModal;
