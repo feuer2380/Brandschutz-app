@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-23 11:40';
-var APP_VERSION_TEXT = '23.12. 11:40';
+var APP_VERSION = '2026-12-23 12:15';
+var APP_VERSION_TEXT = '23.12. 12:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -18234,7 +18234,7 @@ function modalBerichteMehrere(liste){
   };
 }
 function modalBerichtKundeAendern(pid){
-  var p = state.pruefungen.filter(function(x){ return x.id === pid; })[0]; if(!p) return;
+  var p = (state.pruefungen || []).filter(function(x){ return x.id === pid; })[0] || (window.__bCache || {})[pid]; if(!p){ toast('Bericht nicht gefunden'); return; }
   var g = p.geraetId ? geraetById(p.geraetId) : null;
   var tag = pzTag(p.erledigtAm || p.datum);
   var altName = p.bKundeName || p.vonKunde || (g && g.anschlussKunden ? g.anschlussKunden[tag] : '') || '';
@@ -18252,7 +18252,13 @@ function modalBerichtKundeAendern(pid){
     var n = document.getElementById('bkaName').value.trim(), o = document.getElementById('bkaOrt').value.trim();
     if(!n){ toast('Bitte Namen eintragen'); return; }
     p.bKundeName = n; p.bKundeOrt = o;
-    var fertig = function(){ toast('Kunde geändert'); modalBerichtAnsicht(pid); };
+    if(!window.__bCache) window.__bCache = {}; window.__bCache[pid] = p;
+    var fertig = function(){
+      var pNeu = (state.pruefungen || []).filter(function(x){ return x.id === pid; })[0];
+      if(pNeu && pNeu !== p){ pNeu.bKundeName = n; pNeu.bKundeOrt = o; window.__bCache[pid] = pNeu; }
+      else if(!pNeu && state.pruefungen) state.pruefungen.push(p);
+      toast('Kunde geändert'); try{ modalBerichtAnsicht(pid); }catch(eB){ closeModal(); }
+    };
     dbPut('pruefungen', p, function(){
       if(g && berichtFuellArt(p, g) === 'anschluss'){
         if(!g.anschlussKunden) g.anschlussKunden = {}; g.anschlussKunden[tag] = n;
@@ -18265,7 +18271,10 @@ function modalBerichtKundeAendern(pid){
   };
 }
 function modalBerichtAnsicht(pruefungId){
-  var p = state.pruefungen.filter(function(x){ return x.id === pruefungId; })[0];
+  if(!window.__bCache) window.__bCache = {};
+  var p = (state.pruefungen || []).filter(function(x){ return x.id === pruefungId; })[0] || window.__bCache[pruefungId];
+  if(!p){ toast('Bericht wird gerade geladen – bitte gleich nochmal öffnen'); return; }
+  window.__bCache[pruefungId] = p;
   var k = kundeFuerPruefung(p);
   var gAns = p && p.geraetId ? geraetById(p.geraetId) : null;
   var fArtAns = berichtFuellArt(p, gAns);
