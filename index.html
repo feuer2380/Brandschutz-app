@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-26 20:50';
-var APP_VERSION_TEXT = '26.12. 20:50';
+var APP_VERSION = '2026-12-26 21:35';
+var APP_VERSION_TEXT = '26.12. 21:35';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -652,6 +652,19 @@ try {
   .statTabs{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;}
   .statTabs .filter-btn{background:rgba(70,60,52,.85); color:#fff; border:1.5px solid #7a6c60; border-radius:12px; padding:7px 11px; font-size:13.5px; font-weight:800;}
   .statTabs .filter-btn.active{background:#ffc400; color:#2b2520; border-color:#ffc400;}
+  /* Statistik: helle, gut lesbare Schrift */
+  .hgSeite, .hgSeite .card{color:#fff;}
+  .hgSeite td{color:#f7f2ec !important; border-bottom-color:#6b5f55 !important;}
+  .hgSeite th{color:#ffd54f !important;}
+  .hgSeite td span[style*="color"]{filter:brightness(1.35);}
+  .hgSeite [style*="color:#555"], .hgSeite [style*="color:#666"], .hgSeite [style*="color:#777"], .hgSeite [style*="color:#888"], .hgSeite [style*="color:#999"], .hgSeite [style*="color:#6b5f55"], .hgSeite [style*="color:#5f554b"], .hgSeite [style*="color:#4a4136"], .hgSeite [style*="color:#8a7d70"], .hgSeite [style*="color:var(--muted)"], .hgSeite [style*="color:var(--ink)"], .hgSeite [style*="color:#2a2622"], .hgSeite [style*="color:#3b322b"]{color:#efe7dd !important;}
+  .hgSeite [style*="background:#f"] *, .hgSeite [style*="background:#e"] *, .hgSeite [style*="background:#f"], .hgSeite [style*="background:#e"]{color:#2b2520 !important;}
+  .hgSeite .btn.secondary{background:rgba(255,255,255,.12) !important; color:#fff !important; border-color:#8a7c70 !important;}
+  .statTabs{display:grid !important; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:14px;}
+  .statTabs .filter-btn{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:64px; padding:7px 3px !important; text-align:center; white-space:normal !important; line-height:1.15; font-size:12.5px !important; border-radius:14px !important; background:rgba(70,60,52,.85) !important; color:#fff !important; border:1.5px solid #7a6c60 !important;}
+  .statTabs .filter-btn .stIc{font-size:22px; line-height:1;}
+  .statTabs .filter-btn.active{background:#ffc400 !important; color:#2b2520 !important; border-color:#ffc400 !important; box-shadow:0 0 0 2px rgba(255,196,0,.35);}
+  @media (min-width:700px){ .statTabs{grid-template-columns:repeat(6,1fr);} }
 </style>
 </head>
 <body class="bgFlammenDunkel">
@@ -15283,7 +15296,8 @@ function renderStatistik(){
   subTabs.push({key:'getraenke', label:'&#127866; Soda / Bier / CO2'});
   html += '<div class="statTabs">';
   subTabs.forEach(function(t){
-    html += '<button class="filter-btn' + (subTab === t.key ? ' active' : '') + '" data-statsubtab="' + t.key + '">' + t.label + '</button>';
+    var tm = String(t.label).match(/^(&#\d+;(?:&#65039;)?)\s*(.*)$/);
+    html += '<button class="filter-btn' + (subTab === t.key ? ' active' : '') + '" data-statsubtab="' + t.key + '">' + (tm ? '<span class="stIc">' + tm[1] + '</span><span>' + tm[2] + '</span>' : t.label) + '</button>';
   });
   html += '</div>';
 
