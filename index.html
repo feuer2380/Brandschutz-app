@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-23 12:15';
-var APP_VERSION_TEXT = '23.12. 12:15';
+var APP_VERSION = '2026-12-26 11:55';
+var APP_VERSION_TEXT = '26.12. 11:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -14006,7 +14006,12 @@ function geraetModellGroesse(g){
   if(m) return m[1].toUpperCase() + m[2];
   return '';
 }
+function geraetFotoEinzeln(g){
+  var kat = String(g.kategorie || '').trim();
+  return /begehung/i.test(kat) || !String(g.typ || '').trim();
+}
 function geraetModellSchluessel(g){
+  if(geraetFotoEinzeln(g)) return g.id ? 'g_' + String(g.id).replace(/[^A-Za-z0-9_]/g, '') : '';
   var fab = geraetFabrikat(g).toLowerCase();
   var t = String(g.typ || '');
   var re = /\b([A-Za-z]{1,4})\s?-?(\d{1,2})\b/g, mm, code = '';
@@ -14015,27 +14020,29 @@ function geraetModellSchluessel(g){
   return t.toLowerCase().replace(/[^a-z0-9äöüß]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
 }
 function geraetModellName(g){
+  if(geraetFotoEinzeln(g)) return 'dieses Gerät';
   var fab = geraetFabrikat(g), mg = geraetModellGroesse(g).split(' &middot; ')[0];
   return (fab && mg) ? fab + ' ' + mg : (g.typ || 'dieses Modell');
 }
 function geraetModellFoto(g){
   var k = geraetModellSchluessel(g);
   if(!k) return null;
-  var e = (state.einstellungen || []).filter(function(x){ return x.id === 'modellfoto_' + k; })[0];
+  var e = (state.einstellungen || []).filter(function(x){ return x && x.id === 'modellfoto_' + k; })[0];
   return e && e.bild ? e.bild : null;
 }
 function modalModellFoto(gid){
   var g = geraetById(gid);
   if(!g) return;
   var k = geraetModellSchluessel(g);
-  if(!k){ toast('Gerät hat keinen Namen'); return; }
+  if(!k){ toast('Gerät hat keine Kennung'); return; }
   var vorhanden = geraetModellFoto(g);
+  var fotoAuf = vorhanden ? '<img src="' + vorhanden + '" id="mfGross" style="max-width:100%; max-height:60vh; border-radius:12px; display:block; margin:0 auto 10px; cursor:zoom-in;">' : '';
   var anz = state.geraete.filter(function(x){ return geraetModellSchluessel(x) === k; }).length;
-  var h = '<h2>Produktfoto</h2>';
-  h += '<div class="meta" style="margin-bottom:10px;">Das Foto gilt für <b>alle ' + escapeHtml(geraetModellName(g)) + '</b> (' + anz + ' Gerät' + (anz === 1 ? '' : 'e') + ' bei allen Kunden).</div>';
-  h += '<div style="display:flex; justify-content:center; margin-bottom:12px;">' + geraetBildHtml(g, 150) + '</div>';
-  h += '<label class="btn" style="display:block; text-align:center; width:100%; box-sizing:border-box;">&#128247; Foto aufnehmen / auswählen<input type="file" id="mfDatei" accept="image/*" style="display:none;"></label>';
-  h += '<div class="meta" style="margin-top:6px;">Tipp: Löscher vor einer hellen Wand fotografieren, ganz im Bild.</div>';
+  var h = '<h2>' + (geraetFotoEinzeln(g) ? 'Foto' : 'Produktfoto') + '</h2>';
+  h += geraetFotoEinzeln(g) ? '<div class="meta" style="margin-bottom:10px;">Das Foto gilt <b>nur für ' + escapeHtml(g.typ || g.kategorie || 'dieses Gerät') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</b> bei diesem Kunden.</div>' : '<div class="meta" style="margin-bottom:10px;">Das Foto gilt für <b>alle ' + escapeHtml(geraetModellName(g)) + '</b> (' + anz + ' Gerät' + (anz === 1 ? '' : 'e') + ' bei allen Kunden).</div>';
+  h += vorhanden ? fotoAuf : '<div style="display:flex; justify-content:center; margin-bottom:12px;">' + geraetBildHtml(g, 150) + '</div>';
+  h += '<label class="btn" style="display:block; text-align:center; width:100%; box-sizing:border-box;">&#128247; ' + (vorhanden ? 'Neues Foto aufnehmen / auswählen' : 'Foto aufnehmen / auswählen') + '<input type="file" id="mfDatei" accept="image/*" style="display:none;"></label>';
+  if(!geraetFotoEinzeln(g)) h += '<div class="meta" style="margin-top:6px;">Tipp: Löscher vor einer hellen Wand fotografieren, ganz im Bild.</div>';
   if(vorhanden) h += '<button class="btn secondary" id="mfWeg" style="width:100%; margin-top:10px; color:#c23f12;">Foto entfernen (gezeichnetes Bild)</button>';
   h += '<button class="btn secondary" style="width:100%; margin-top:10px;" onclick="closeModal()">Schließen</button>';
   openModal(h);
@@ -14046,7 +14053,9 @@ function modalModellFoto(gid){
     rd.onload = function(){
       var img = new Image();
       img.onload = function(){
-        var W = 300, H = 350, c = document.createElement('canvas');
+        var W = geraetFotoEinzeln(g) ? 800 : 300, H = geraetFotoEinzeln(g) ? 800 : 350;
+        if(geraetFotoEinzeln(g)){ var skE = Math.min(1, 800 / Math.max(img.width, img.height)); W = Math.round(img.width * skE); H = Math.round(img.height * skE); }
+        var c = document.createElement('canvas');
         c.width = W; c.height = H;
         var x = c.getContext('2d');
         x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
@@ -14055,7 +14064,7 @@ function modalModellFoto(gid){
         x.drawImage(img, (W - w) / 2, (H - hh) / 2, w, hh);
         var bild = c.toDataURL('image/jpeg', 0.82);
         pzEinstSpeichern({ id: 'modellfoto_' + k, bild: bild, modell: geraetModellName(g), geaendert: new Date().toISOString() }, function(){
-          closeModal(); render(); toast('Foto gespeichert für alle ' + geraetModellName(g));
+          closeModal(); render(); toast(geraetFotoEinzeln(g) ? 'Foto gespeichert' : 'Foto gespeichert für alle ' + geraetModellName(g));
         });
       };
       img.onerror = function(){ toast('Foto konnte nicht gelesen werden'); };
@@ -14063,9 +14072,11 @@ function modalModellFoto(gid){
     };
     rd.readAsDataURL(f);
   };
+  var mfG = document.getElementById('mfGross');
+  if(mfG) mfG.onclick = function(){ var w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:99999;display:flex;align-items:center;justify-content:center;'; w.innerHTML = '<img src="' + vorhanden + '" style="max-width:100%;max-height:100%;">'; w.onclick = function(){ document.body.removeChild(w); }; document.body.appendChild(w); };
   var weg = document.getElementById('mfWeg');
   if(weg) weg.onclick = function(){
-    customConfirm('Foto für alle ' + geraetModellName(g) + ' entfernen?', function(){
+    customConfirm(geraetFotoEinzeln(g) ? 'Foto entfernen?' : 'Foto für alle ' + geraetModellName(g) + ' entfernen?', function(){
       state.einstellungen = (state.einstellungen || []).filter(function(x){ return x.id !== 'modellfoto_' + k; });
       dbDelete('einstellungen', 'modellfoto_' + k, function(){ closeModal(); render(); toast('Foto entfernt'); });
     });
@@ -14211,17 +14222,22 @@ function geraetWartungsPlan(g){
   var prJahre = {}; pr.forEach(function(p){ var j = +String(p.erledigtAm || p.datum || '').substring(0, 4); if(j) prJahre[j] = 1; });
   if(g.letztePruefung){ var lj = +String(g.letztePruefung).substring(0, 4); if(lj) prJahre[lj] = 1; }
   var irJ = {}; irListe(g).forEach(function(d){ irJ[+d.substring(0, 4)] = 1; });
-  var john = typeof geraetIstJohnson === 'function' && geraetIstJohnson(g);
-  var irPflicht = !john && (typeof istInnenrevisionspflichtig !== 'function' || istInnenrevisionspflichtig(g));
-  var ende = bj + (john ? 6 : 20);
+  var katW = String(g.kategorie || 'Feuerlöscher').trim(), istFLw = katW === 'Feuerlöscher';
+  var iM = parseInt(g.intervallMonate, 10) || (istFLw ? 24 : 12);
+  var john = istFLw && typeof geraetIstJohnson === 'function' && geraetIstJohnson(g);
+  var irPflicht = istFLw && !john && (typeof istInnenrevisionspflichtig !== 'function' || istInnenrevisionspflichtig(g));
+  var ende;
+  if(istFLw) ende = bj + (john ? 6 : 20);
+  else if(katW === 'Rauchmelder') ende = (typeof rauchmelderAblaufjahr === 'function' && rauchmelderAblaufjahr(g)) || bj + 10;
+  else ende = Math.max(jetztJ + 2, bj + 2);
   var slots = [];
   var heuteT = new Date(heuteLokalIso()).getTime();
-  var addJ = function(t, n){ var d = new Date(t); d.setFullYear(d.getFullYear() + n); return d.getTime(); };
+  var addJ = function(t, n){ var d = new Date(t); d.setMonth(d.getMonth() + n); return d.getTime(); };
   // Kette: naechste Faelligkeit = letzte echte Pruefung + Intervall (ab Baujahr). Toleranz nach Faelligkeit.
   var kette = function(art, datumListe, jahre, toleranzMon, bisJahr, mitLetztem){
     var ts = datumListe.map(function(d){ return new Date(pzTag(d)).getTime(); }).filter(function(t){ return !isNaN(t); }).sort(function(a, b){ return a - b; });
     var cur = new Date(bj + '-01-01').getTime(), sicher = 0;
-    while(sicher++ < 20){
+    while(sicher++ < 80){
       var due = addJ(cur, jahre), dueJ = new Date(due).getFullYear();
       if(mitLetztem ? dueJ > bisJahr : dueJ >= bisJahr) break;
       var grenze = due + toleranzMon * 30.4 * 864e5, treffer = null;
@@ -14232,11 +14248,11 @@ function geraetWartungsPlan(g){
       else { slots.push({ art: art, jahr: dueJ, status: 'fehlt' }); cur = due; }
     }
   };
-  kette('p', pr.map(function(p){ return p.erledigtAm || p.datum; }), 2, 3, ende, true);
-  if(irPflicht) kette('ir', irListe(g), 6, 15, bj + 20, false);
+  kette('p', pr.map(function(p){ return p.erledigtAm || p.datum; }), iM, Math.max(1, Math.min(3, Math.round(iM / 8))), ende, true);
+  if(irPflicht) kette('ir', irListe(g), 72, 15, bj + 20, false);
   var faellig = slots.filter(function(x){ return x.status === 'ok' || x.status === 'fehlt'; });
   var okN = faellig.filter(function(x){ return x.status === 'ok'; }).length;
-  return { bj: bj, ende: ende, slots: slots, irPflicht: irPflicht, quote: faellig.length ? Math.round(okN * 100 / faellig.length) : null, okN: okN, sollN: faellig.length };
+  return { bj: bj, ende: ende, slots: slots, irPflicht: irPflicht, istFL: istFLw, iM: iM, kat: katW, quote: faellig.length ? Math.round(okN * 100 / faellig.length) : null, okN: okN, sollN: faellig.length };
 }
 function geraetPruefListe(g){
   var pr = (state.pruefungen || []).filter(function(p){ return p.geraetId === g.id && p.erledigt; });
@@ -14248,11 +14264,11 @@ function geraetPruefListe(g){
   // Mehrfach-Eintraege derselben Pruefung (z.B. nochmal gescannt/korrigiert) zusammenfassen:
   // pro Ergebnis-Art innerhalb von 180 Tagen zaehlt nur der letzte (mit Bericht bevorzugt)
   pr.sort(function(a, b){ return String(pzTag(b.erledigtAm || b.datum)).localeCompare(String(pzTag(a.erledigtAm || a.datum))); });
-  var out = [];
+  var out = [], dupFenster = Math.min(180, Math.max(10, (parseInt(g.intervallMonate, 10) || 24) * 15));
   pr.forEach(function(p){
     var t = new Date(pzTag(p.erledigtAm || p.datum)).getTime(), art = geraetPruefArt(p);
     var dup = null;
-    out.forEach(function(o){ if(!dup && geraetPruefArt(o) === art && Math.abs(new Date(pzTag(o.erledigtAm || o.datum)).getTime() - t) < 180 * 864e5) dup = o; });
+    out.forEach(function(o){ if(!dup && geraetPruefArt(o) === art && Math.abs(new Date(pzTag(o.erledigtAm || o.datum)).getTime() - t) < dupFenster * 864e5) dup = o; });
     if(!dup) out.push(p);
     else if(!dup.bericht && p.bericht){ out[out.indexOf(dup)] = p; }
   });
@@ -14263,7 +14279,8 @@ function geraetVerlaufPanelHtml(g, imModal){
   var offen = imModal || !!state.gvOffen[g.id];
   var pr = geraetPruefListe(g);
   pr.sort(function(a, b){ return String(a.erledigtAm || a.datum).localeCompare(String(b.erledigtAm || b.datum)); });
-  var irs = irListe(g);
+  var istFLp = String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher';
+  var irs = istFLp ? irListe(g) : [];
   var anz = { ok: 0, rep: 0, mangel: 0, aus: 0 };
   pr.forEach(function(p){ anz[geraetPruefArt(p)]++; });
   var plan = geraetWartungsPlan(g);
@@ -14274,11 +14291,11 @@ function geraetVerlaufPanelHtml(g, imModal){
   h += '<div style="padding:' + (imModal ? '0' : '9px') + ';">';
   // Kacheln
   var k = function(icon, n, t, bg, f){ return '<div style="background:' + bg + '; border-radius:10px; padding:6px 3px; text-align:center;"><div style="font-size:15px;">' + icon + ' <b style="font-size:19px; color:' + f + ';">' + n + '</b></div><div style="font-size:10.5px; color:#555;">' + t + '</div></div>'; };
-  h += '<div style="display:grid; grid-template-columns:repeat(5,1fr); gap:5px;">';
+  h += '<div style="display:grid; grid-template-columns:repeat(' + (istFLp ? 5 : 4) + ',1fr); gap:5px;">';
   h += k('&#9989;', anz.ok, 'Prüfungen OK', '#e9f6ec', '#2e7d32');
   h += k('&#128295;', anz.rep, 'Reparaturen', '#fdf2e3', '#c98a1c');
   h += k('&#9888;&#65039;', anz.mangel, 'Mängel', '#fdeaea', '#c62828');
-  h += k('&#9881;&#65039;', irs.length, 'Innenrevis.', '#f1ecfa', '#6a3fb5');
+  if(istFLp) h += k('&#9881;&#65039;', irs.length, 'Innenrevis.', '#f1ecfa', '#6a3fb5');
   h += k('&#9203;', anz.aus, 'Ausgesch.', '#f0efed', '#555');
   h += '</div>';
   // Diagramm Pruefverlauf + IR
@@ -14293,7 +14310,7 @@ function geraetVerlaufPanelHtml(g, imModal){
     var X = function(d){ return ev.length === 1 ? (pl + W - prr) / 2 : pl + (new Date(d).getTime() - t0) / sp * (W - pl - prr); };
     var Y = { ok: 22, rep: 52, mangel: 52, aus: 52, ir: 80 };
     var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; display:block; margin-top:3px;">';
-    svg += '<text x="2" y="25" font-size="8.5" fill="#2e7d32" font-weight="700">OK</text><text x="2" y="55" font-size="8.5" fill="#c62828" font-weight="700">Mangel</text><text x="2" y="83" font-size="8.5" fill="#6a3fb5" font-weight="700">Revision</text>';
+    svg += '<text x="2" y="25" font-size="8.5" fill="#2e7d32" font-weight="700">OK</text><text x="2" y="55" font-size="8.5" fill="#c62828" font-weight="700">Mangel</text>' + (istFLp ? '<text x="2" y="83" font-size="8.5" fill="#6a3fb5" font-weight="700">Revision</text>' : '');
     svg += '<line x1="' + pl + '" x2="' + (W - prr) + '" y1="92" y2="92" stroke="#bbb"/>';
     var pts = ev.filter(function(e){ return e.a !== 'ir'; });
     if(pts.length > 1) svg += '<polyline fill="none" stroke="#2e9a46" stroke-width="2" points="' + pts.map(function(e){ return X(e.d) + ',' + Y[e.a]; }).join(' ') + '"/>';
@@ -14331,8 +14348,9 @@ function geraetVerlaufPanelHtml(g, imModal){
       });
       return o + '</div>';
     };
-    h += zeile('p', 'Prüfung alle 2 Jahre');
-    h += plan.irPflicht ? zeile('ir', 'Innenrevision alle 6 Jahre') : '<div class="meta" style="font-size:11.5px; margin-top:5px;">Keine Innenrevision für diesen Löscher nötig.</div>';
+    h += zeile('p', 'Prüfung ' + (plan.iM === 12 ? 'jährlich' : (plan.iM % 12 === 0 ? 'alle ' + (plan.iM / 12) + ' Jahre' : 'alle ' + plan.iM + ' Monate')));
+    if(plan.istFL) h += plan.irPflicht ? zeile('ir', 'Innenrevision alle 6 Jahre') : '<div class="meta" style="font-size:11.5px; margin-top:5px;">Keine Innenrevision für diesen Löscher nötig.</div>';
+    else if(plan.kat === 'Rauchmelder') h += '<div class="meta" style="font-size:11.5px; margin-top:5px;">Austausch spätestens ' + plan.ende + ' (10 Jahre).</div>';
     h += '<div style="font-size:10.5px; color:#777; margin-top:5px;"><span style="color:#2e9a46;">&#9632;</span> erledigt &nbsp; <span style="color:#d93025;">&#9632;</span> fehlt &nbsp; <span style="color:#f29b1d;">&#9632;</span> dieses Jahr fällig &nbsp; <span style="color:#cfc6b8;">&#9632;</span> kommt noch</div>';
     if(plan.slots.some(function(x){ return x.status === 'fehlt'; })) h += '<div style="font-size:11.5px; color:#8e1b1b; margin-top:4px;">Fehlende Jahre können auch nur in der App fehlen (vor der App gemacht) &ndash; Innenrevisionen unten nachtragen.</div>';
     h += '</div>';
@@ -14349,7 +14367,7 @@ function geraetVerlaufPanelHtml(g, imModal){
   });
   h += '</div>';
   h += '<div style="display:flex; gap:6px; margin-top:8px;">';
-  if(!istEingeschraenkt() && (!plan || plan.irPflicht)) h += '<button type="button" class="btn small secondary gvIrNeu" data-gid="' + g.id + '" style="flex:1;">&#9881;&#65039; Innenrevision nachtragen</button>';
+  if(istFLp && !istEingeschraenkt() && (!plan || plan.irPflicht)) h += '<button type="button" class="btn small secondary gvIrNeu" data-gid="' + g.id + '" style="flex:1;">&#9881;&#65039; Innenrevision nachtragen</button>';
   if(!imModal) h += '<button type="button" class="btn small secondary geraetVerlaufBtn" data-gid="' + g.id + '" style="flex:1;">&#128202; Gesamten Verlauf</button>';
   h += '</div></div></div>';
   return h;
@@ -14475,7 +14493,7 @@ function modalGeraetVerlauf(gid, gidsListe, titelText){
   var anz = { ok: 0, rep: 0, aus: 0 };
   ev.forEach(function(e){ if(anz[e.art] !== undefined) anz[e.art]++; });
   var stil = { ok: ['#2e7d32', '&#10003;'], rep: ['#ef8a17', '&#128295;'], beh: ['#1d5fa8', '&#10004;'], aus: ['#d32f2f', '&#10006;'], ir: ['#6a3fb5', '&#9881;'] };
-  var istFL = !gidsListe && String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher';
+  var istFL = !gidsListe && !istFuellKategorie(String(g.kategorie || 'Feuerlöscher').trim());
   var h = '<h2 style="margin-bottom:2px;">' + (istFL ? 'Prüfverlauf &amp; Statistik' : 'Prüfverlauf') + '</h2><div class="meta" style="margin-bottom:8px;">' + escapeHtml(g.typ || '') + (g.baujahr ? ' &middot; Bj. ' + escapeHtml(String(g.baujahr)) : '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
   if(istFL){
     h += geraetVerlaufPanelHtml(g, true);
