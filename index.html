@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-26 17:45';
-var APP_VERSION_TEXT = '26.12. 17:45';
+var APP_VERSION = '2026-12-26 20:50';
+var APP_VERSION_TEXT = '26.12. 20:50';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -631,6 +631,27 @@ try {
   .filter-bar.segmented.hgSeg .filter-btn.active{background:#ffc400; color:#2b2520; box-shadow:none;}
   .hgChip{background:rgba(70,60,52,.85) !important; color:#fff !important; border:1.5px solid #7a6c60 !important; border-radius:12px !important;}
   .hgChip.active{background:#ffc400 !important; color:#2b2520 !important; border-color:#ffc400 !important;}
+  .hgSeite .stat, .hgSeite .ergebnis-chart, .hgSeite .card{background:rgba(72,62,54,.82) !important; -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); border:1.5px solid #7a6c60 !important; border-radius:16px !important; color:#fff !important; box-shadow:0 2px 8px rgba(0,0,0,.35) !important;}
+  .hgSeite .stat .l, .hgSeite .ergebnis-label, .hgSeite .meta{color:#efe7dd !important;}
+  .hgSeite .stat .n{text-shadow:0 1px 2px rgba(0,0,0,.4);}
+  .hgSeite .ergebnis-zahl, .hgSeite .card .ergebnis-zahl{color:#fff !important;}
+  .hgSeite .ergebnis-bar-bg{background:rgba(255,255,255,.13) !important;}
+  .hgSeite .section-title{color:#fff !important;}
+  .hgSeite .card h3, .hgSeite h3{color:#fff !important;}
+  .hgSeite [style*="background:#f"], .hgSeite [style*="background: #f"], .hgSeite [style*="background:#e"]{color:#2b2520;}
+  .hgSeite [style*="background:#f"] b, .hgSeite [style*="background:#e"] b{color:inherit;}
+  .hgSeite input, .hgSeite select{background:rgba(70,60,52,.85) !important; color:#fff !important; border:1.5px solid #7a6c60 !important; border-radius:14px !important;}
+  .hgSeite select option{color:#2b2520; background:#fff;}
+  .hgSeite .empty{color:#efe7dd !important;}
+  .hgSeite .filter-bar.segmented{background:rgba(70,60,52,.78); border:1.5px solid #7a6c60; border-radius:14px;}
+  .hgSeite .filter-bar.segmented .filter-btn{color:#efe7dd;}
+  .hgSeite .filter-bar.segmented .filter-btn.active{background:#ffc400; color:#2b2520; box-shadow:none;}
+  .hgSeite table{color:#fff;}
+  .hgSeite table th{color:#ffd54f;}
+  .hgSeite table td{border-color:#6b5f55 !important;}
+  .statTabs{display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;}
+  .statTabs .filter-btn{background:rgba(70,60,52,.85); color:#fff; border:1.5px solid #7a6c60; border-radius:12px; padding:7px 11px; font-size:13.5px; font-weight:800;}
+  .statTabs .filter-btn.active{background:#ffc400; color:#2b2520; border-color:#ffc400;}
 </style>
 </head>
 <body class="bgFlammenDunkel">
@@ -15163,15 +15184,62 @@ function fmtKW2(datum){
   return kw;
 }
 
+function statPruefKopfHtml(){
+  var heute = new Date();
+  var aktivP = (state.pruefungen || []).filter(function(p){ return p && kundeIstAktiv(p.kundeId); });
+  var offen = aktivP.filter(function(p){ return !p.erledigt; });
+  var w = 0, so = 0; offen.forEach(function(p){ var c = statusForDate(p.datum).cls; if(c === 'warn') w++; else if(c === 'soon') so++; });
+  var g30 = new Date(); g30.setDate(g30.getDate() - 30);
+  var erl30 = aktivP.filter(function(p){ return zaehltAlsGeprueft(p) && new Date(p.erledigtAm || p.datum) >= g30; }).length;
+  var kach = function(ic, z, t, f, bg, ziel){ return '<div class="statKopfKachel" data-ziel="' + ziel + '" style="flex:1; min-width:0; text-align:center; padding:10px 4px; border-radius:14px; border:2px solid ' + f + '; background:' + bg + '; cursor:pointer;"><div style="font-size:18px;">' + ic + '</div><div style="font-size:26px; font-weight:900; line-height:1.1; color:#fff;">' + z + '</div><div style="font-size:12px; color:#efe7dd; font-weight:700; line-height:1.2;">' + t + '</div></div>'; };
+  var h = '<div style="display:flex; gap:6px; margin-bottom:10px;">';
+  h += kach('&#9989;', erl30, 'Erledigt<br>(30 Tage)', '#5fae66', 'rgba(46,125,50,.30)', 'erledigt');
+  h += kach('&#128339;', so, 'Bald fällig', '#ffc400', 'rgba(255,196,0,.18)', 'soon');
+  h += kach('&#9888;&#65039;', w, 'Überfällig', '#ff5252', 'rgba(211,47,47,.28)', 'warn');
+  h += kach('&#128218;', w + so, 'Offen gesamt', '#a89f94', 'rgba(72,62,54,.82)', 'alle');
+  h += '</div>';
+  // Statusuebersicht Geraete gesamt (letztes Ergebnis je Geraet)
+  var letzte = {};
+  aktivP.forEach(function(p){ if(!p.erledigt || !p.geraetId) return; var t = String(p.erledigtAm || p.datum || ''); if(!letzte[p.geraetId] || t > String(letzte[p.geraetId].erledigtAm || letzte[p.geraetId].datum || '')) letzte[p.geraetId] = p; });
+  var ok = 0, rep = 0, aus = 0;
+  (state.geraete || []).forEach(function(g){
+    if(!g || !kundeIstAktiv(g.kundeId) || istFuellKategorie(String(g.kategorie || '').trim())) return;
+    if(g.ausgeschieden){ aus++; return; }
+    var lp = letzte[g.id];
+    if(lp && /reparatur/i.test(lp.ergebnis || '')) rep++; else ok++;
+  });
+  var ges = ok + rep + aus || 1, gOk = ok / ges * 360, gRep = rep / ges * 360;
+  var pz = function(n){ return (Math.round(n * 1000 / ges) / 10).toFixed(1).replace('.', ',') + ' %'; };
+  h += '<div class="card" style="padding:12px;"><b style="font-size:17px;">&#9684; Statusübersicht</b> <span style="font-size:13px; color:#efe7dd;">(Gesamt)</span>';
+  h += '<div style="display:flex; align-items:center; gap:14px; margin-top:10px;"><div style="width:112px; height:112px; flex-shrink:0; border-radius:50%; background:conic-gradient(#5fd16a 0 ' + gOk + 'deg, #ffc400 ' + gOk + 'deg ' + (gOk + gRep) + 'deg, #ff5252 ' + (gOk + gRep) + 'deg 360deg); display:flex; align-items:center; justify-content:center;"><div style="width:74px; height:74px; border-radius:50%; background:#3a322b; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1;"><b style="font-size:22px;">' + (ok + rep + aus) + '</b><span style="font-size:11px; color:#efe7dd;">Geräte</span></div></div>';
+  h += '<div style="flex:1; min-width:0; font-size:14px;">';
+  [['#5fd16a', 'In Ordnung', ok], ['#ffc400', 'Reparatur', rep], ['#ff5252', 'Ausgeschieden', aus]].forEach(function(x, ix){
+    h += '<div style="display:flex; align-items:center; gap:7px; padding:6px 0;' + (ix ? ' border-top:1px solid #6b5f55;' : '') + '"><span style="width:13px; height:13px; border-radius:3px; background:' + x[0] + '; flex-shrink:0;"></span><span style="flex:1;">' + x[1] + '</span><b style="width:42px; text-align:right;">' + x[2] + '</b><span style="width:52px; text-align:right; color:#efe7dd;">' + pz(x[2]) + '</span></div>';
+  });
+  h += '</div></div></div>';
+  // Entwicklung: Pruefungen je Kalenderwoche (letzte 5 Wochen)
+  var kw = function(d){ var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); var dn = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - dn); var j = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - j) / 864e5 + 1) / 7); };
+  var mo = new Date(heute.getFullYear(), heute.getMonth(), heute.getDate()); mo.setDate(mo.getDate() - ((mo.getDay() + 6) % 7));
+  var wochen = [];
+  for(var wi = 4; wi >= 0; wi--){ var st = new Date(mo); st.setDate(st.getDate() - wi * 7); var en = new Date(st); en.setDate(en.getDate() + 7); wochen.push({ l: 'KW ' + kw(st), a: st.getTime(), b: en.getTime(), n: 0 }); }
+  aktivP.forEach(function(p){ if(!zaehltAlsGeprueft(p)) return; var t = new Date(p.erledigtAm || p.datum).getTime(); wochen.forEach(function(x){ if(t >= x.a && t < x.b) x.n++; }); });
+  var mx = Math.max.apply(null, wochen.map(function(x){ return x.n; })) || 1;
+  h += '<div class="card" style="padding:12px;"><div style="display:flex; align-items:center;"><b style="flex:1; font-size:17px;">&#128200; Entwicklung Prüfungen</b><span style="border:1px solid #8a7c70; border-radius:10px; padding:2px 9px; font-size:12px;">Letzte 5 Wochen</span></div>';
+  h += '<div style="display:flex; align-items:flex-end; gap:8px; height:140px; margin-top:10px; border-bottom:1px solid #8a7c70; padding:0 4px;">';
+  wochen.forEach(function(x){ h += '<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%;"><div style="font-size:13px; font-weight:900; margin-bottom:3px;">' + x.n + '</div><div style="width:100%; height:' + Math.max(x.n ? 4 : 2, Math.round(x.n / mx * 105)) + 'px; background:' + (x.n ? '#5fd16a' : 'rgba(255,255,255,.15)') + '; border-radius:5px 5px 0 0;"></div></div>'; });
+  h += '</div><div style="display:flex; gap:8px; padding:4px 4px 0;">' + wochen.map(function(x){ return '<div style="flex:1; text-align:center; font-size:12px; color:#efe7dd; font-weight:700;">' + x.l + '</div>'; }).join('') + '</div></div>';
+  return h;
+}
 function renderStatistik(){
   var html = '';
   var subTab = state.statSubTab || 'pruefungen';
   var zeitRelevant = (subTab === 'pruefungen' || subTab === 'fuellungen');
 
-  html += '<div class="row" style="align-items:center; margin-bottom:12px;">';
-  html += '<div class="section-title" style="margin:0;">Statistik</div>';
+  html += '<div class="hgSeite">';
+  html += '<div style="display:flex; align-items:center; gap:12px; margin:2px 2px 12px;"><span style="font-size:36px; line-height:1;">&#128202;</span><div style="flex:1;"><div style="font-size:26px; font-weight:900; color:#fff; line-height:1.1;">Statistik &amp; Auswertung</div><div style="color:#e8e0d6; font-size:14px;">Prüfungen, Kunden, Geräte und Lager im Überblick</div></div>';
   if(zeitRelevant){
-    html += '<button class="icon-btn no-print" id="druckBtnStat" title="Drucken / Als PDF teilen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="1"/><path d="M6 17v4h12v-4"/></svg></button>';
+    html += '<button class="no-print hgChip" id="druckBtnStat" title="Drucken / Als PDF teilen" style="padding:8px 12px; font-weight:800; font-size:13.5px; cursor:pointer;">&#128424;&#65039; Drucken</button>';
+    html += '<button class="icon-btn no-print" id="druckBtnStatAlt" style="display:none;" title="Drucken / Als PDF teilen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="8" rx="1"/><path d="M6 17v4h12v-4"/></svg></button>';
   }
   html += '</div>';
 
@@ -15200,32 +15268,37 @@ function renderStatistik(){
   }
 
   var subTabs = [
-    {key:'pruefungen', label:'Prüfungen'},
-    {key:'ausblick', label:'Ausblick'},
-    {key:'material', label:'Material'},
-    {key:'bestand', label:'Gerätebestand'},
-    {key:'neukauf', label:'Neukauf'},
-    {key:'portal', label:'Kundenportal'},
-    {key:'fuellungen', label:'Füllungen'},
-    {key:'lager', label:'Lager'}
+    {key:'pruefungen', label:'&#9989; Prüfungen'},
+    {key:'ausblick', label:'&#128302; Ausblick'},
+    {key:'material', label:'&#128295; Material'},
+    {key:'bestand', label:'&#129519; Gerätebestand'},
+    {key:'neukauf', label:'&#128722; Neukauf'},
+    {key:'portal', label:'&#127760; Kundenportal'},
+    {key:'fuellungen', label:'&#128167; Füllungen'},
+    {key:'lager', label:'&#128230; Lager'}
   ];
-  if(istVollsicht()) subTabs.splice(1, 0, {key:'kunden', label:'Beste Kunden'});
-  if(istVollsicht()) subTabs.splice(1, 0, {key:'auswertung', label:'Auswertung'});
-  if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'Lager-Verbrauch'});
-  subTabs.push({key:'getraenke', label:'Soda / Bier / CO2'});
-  html += '<div class="filter-bar segmented" style="margin-bottom:14px;">';
+  if(istVollsicht()) subTabs.splice(1, 0, {key:'kunden', label:'&#127942; Beste Kunden'});
+  if(istVollsicht()) subTabs.splice(1, 0, {key:'auswertung', label:'&#128200; Auswertung'});
+  if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'&#128201; Lager-Verbrauch'});
+  subTabs.push({key:'getraenke', label:'&#127866; Soda / Bier / CO2'});
+  html += '<div class="statTabs">';
   subTabs.forEach(function(t){
     html += '<button class="filter-btn' + (subTab === t.key ? ' active' : '') + '" data-statsubtab="' + t.key + '">' + t.label + '</button>';
   });
   html += '</div>';
 
   if(subTab === 'pruefungen'){
-    html += '<div class="section-title" style="margin-top:4px;">Tagesprotokoll</div>';
+    html += statPruefKopfHtml();
     var protokollDatum = state.tagesprotokollDatum || lokTag(new Date().toISOString());
-    html += '<input type="date" id="tagesprotokollDatum" value="' + protokollDatum + '" style="margin-bottom:10px;">';
     var protokollEintraege = state.pruefungen.filter(function(p){
       return zaehltAlsGeprueft(p) && lokTag(p.erledigtAm) === protokollDatum;
     });
+    var tpKunden = {}; protokollEintraege.forEach(function(p){ tpKunden[p.kundeId] = 1; });
+    var tpHeute = protokollDatum === lokTag(new Date().toISOString());
+    html += '<div class="card" style="padding:12px;">';
+    html += '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><b style="flex:1; font-size:17px;">&#128203; Tagesprotokoll</b><div style="display:flex; align-items:center; gap:4px;"><button type="button" class="hgChip" id="tpZurueck" style="padding:6px 10px; font-weight:900;">&#8249;</button><input type="date" id="tagesprotokollDatum" value="' + protokollDatum + '" style="margin:0; width:auto; padding:6px 8px;"><button type="button" class="hgChip" id="tpVor" style="padding:6px 10px; font-weight:900;">&#8250;</button></div></div>';
+    html += '<div style="display:flex; align-items:center; gap:10px; margin-top:10px; background:rgba(46,125,50,.28); border:1.5px solid #5fae66; border-radius:14px; padding:10px;"><span style="font-size:30px;">&#9989;</span><div style="flex:1; min-width:0;"><div style="font-weight:900; font-size:16px;">' + (tpHeute ? 'Heute' : fmtDate(protokollDatum)) + '</div><div style="font-size:13px; color:#efe7dd;">' + (protokollEintraege.length ? protokollEintraege.length + ' Prüfung' + (protokollEintraege.length === 1 ? '' : 'en') + ' durchgeführt' : 'Keine Prüfungen durchgeführt') + '</div></div><div style="text-align:center; padding:0 10px; border-left:1px solid #7a6c60;"><div style="font-size:24px; font-weight:900;">' + protokollEintraege.length + '</div><div style="font-size:12px;">geprüft</div></div><div style="text-align:center; padding:0 6px 0 10px; border-left:1px solid #7a6c60;"><div style="font-size:24px; font-weight:900;">' + Object.keys(tpKunden).length + '</div><div style="font-size:12px;">Kunden</div></div></div>';
+    html += '</div>';
     protokollEintraege.sort(function(a,b){ return new Date(a.erledigtAm) - new Date(b.erledigtAm); });
     if(protokollEintraege.length === 0){
       html += '<div class="empty">An diesem Tag wurde nichts geprüft</div>';
@@ -15708,6 +15781,7 @@ function renderStatistik(){
     }
   }
 
+  html += '</div>';
   return html;
 }
 
@@ -30690,6 +30764,10 @@ function bindDynamic(){
     bsvDruckenOderTeilen(buildStatistikDruckHtml(state.statFilter || 'tag'), 'Statistik.pdf');
   };
 
+  var tpSchritt = function(n){ var d = new Date((state.tagesprotokollDatum || lokTag(new Date().toISOString())) + 'T12:00:00'); d.setDate(d.getDate() + n); state.tagesprotokollDatum = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); render(); };
+  var tpZ = document.getElementById('tpZurueck'); if(tpZ) tpZ.onclick = function(){ tpSchritt(-1); };
+  var tpV = document.getElementById('tpVor'); if(tpV) tpV.onclick = function(){ tpSchritt(1); };
+  document.querySelectorAll('.statKopfKachel').forEach(function(k){ k.onclick = function(){ state.pruefungFilter = k.getAttribute('data-ziel'); state.tab = 'pruefungen'; render(); try{ window.scrollTo(0, 0); }catch(eS){} }; });
   var tagesprotokollDatumInput = document.getElementById('tagesprotokollDatum');
   if(tagesprotokollDatumInput) tagesprotokollDatumInput.onchange = function(){
     state.tagesprotokollDatum = tagesprotokollDatumInput.value;
