@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-26 11:55';
-var APP_VERSION_TEXT = '26.12. 11:55';
+var APP_VERSION = '2026-12-26 15:30';
+var APP_VERSION_TEXT = '26.12. 15:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10885,12 +10885,90 @@ function kundeSichtbarFuerRolle(k){
   });
 }
 
+// ---------- Kundenliste: Infos je Kunde (Status, naechster Termin, Geraete, Rechnungen, Maengel) ----------
+var KK_ICON = { 'Feuerlöscher': '&#129519;', 'Rauchmelder': '&#128680;', 'Brandschutzbegehung': '&#128203;', 'RWA-Anlage': '&#127788;&#65039;', 'Notbeleuchtung': '&#128161;', 'Brandschutztür': '&#128682;', 'Brandschutztüren': '&#128682;', 'Perchtl Zisch': '&#127866;', 'CO2-Flaschen': '&#129514;' };
+function kundenKartenInfos(){
+  var info = {}, heute = heuteLokalIso(), letzte = {};
+  (state.pruefungen || []).forEach(function(p){
+    if(!p || !p.erledigt || !p.geraetId) return;
+    var t = String(p.erledigtAm || p.datum || ''), a = letzte[p.geraetId];
+    if(!a || t > String(a.erledigtAm || a.datum || '')) letzte[p.geraetId] = p;
+  });
+  (state.geraete || []).forEach(function(g){
+    if(!g || g.ausgeschieden) return;
+    var i = info[g.kundeId] || (info[g.kundeId] = { anz: 0, kat: {}, rang: 2, naechste: null, ueber: 0, bald: 0 });
+    i.anz++;
+    if(mangelOffen(letzte[g.id])) i.maengel = (i.maengel || 0) + 1;
+    var kat = String(g.kategorie || 'Feuerlöscher').trim();
+    i.kat[kat] = (i.kat[kat] || 0) + 1;
+    var st = geraetStatusKey(g);
+    if(st === 'warn'){ i.ueber++; i.rang = 0; } else if(st === 'soon'){ i.bald++; if(i.rang > 1) i.rang = 1; }
+    if(!istFuellKategorie(kat) && g.naechstePruefung){ var d = String(g.naechstePruefung).substring(0, 10); if(!i.naechste || d < i.naechste) i.naechste = d; }
+  });
+  (state.termine || []).forEach(function(t){
+    if(!t || t.erledigt || !t.kundeId) return;
+    var d = String(t.datum || '').substring(0, 10); if(!d || d < heute) return;
+    var i = info[t.kundeId] || (info[t.kundeId] = { anz: 0, kat: {}, rang: 2, naechste: null, ueber: 0, bald: 0 });
+    if(!i.termin || d < i.termin) i.termin = d;
+  });
+  return info;
+}
+function kundeKarteHtml(k, i){
+  i = i || { anz: 0, kat: {}, rang: 3 };
+  if(!i.anz && i.rang === 2) i.rang = 3;
+  if(k.stillgelegt) i.rang = 4;
+  var farbe = ['#d32f2f', '#ef8a17', '#2e7d32', '#c9c1b6', '#9e9e9e'][i.rang];
+  var h = '<div class="card kunde-card" data-id="' + k.id + '" style="border-left:6px solid ' + farbe + ';">';
+  h += '<div class="row"><h3>' + escapeHtml(kundeAnzeigeName(k)) + '</h3>' + (k.kundennummer ? '<span class="badge blau">Nr. ' + escapeHtml(k.kundennummer) + '</span>' : '') + (k.freigabe ? '<span class="badge ok">Portal</span>' : '') + (k.stillgelegt ? '<span class="badge soon">Stillgelegt</span>' : '') + '</div>';
+  if(k.objekt) h += '<div class="meta" style="font-weight:600;">' + escapeHtml(k.objekt) + '</div>';
+  h += '<div class="meta">' + escapeHtml(k.adresse || '') + '</div>';
+  // Status / naechster Termin
+  var zeile = [];
+  if(i.ueber) zeile.push('<b style="color:#d32f2f;">&#9888;&#65039; ' + i.ueber + ' überfällig</b>');
+  else if(i.bald) zeile.push('<b style="color:#ef8a17;">' + i.bald + ' bald fällig</b>');
+  if(i.termin) zeile.push('<b style="color:#1565c0;">&#128197; Termin ' + fmtDate(i.termin) + '</b>');
+  else if(i.naechste) zeile.push('Nächste Prüfung: <b' + (i.rang === 0 ? ' style="color:#d32f2f;"' : (i.rang === 1 ? ' style="color:#ef8a17;"' : '')) + '>' + fmtDate(i.naechste) + '</b>');
+  if(zeile.length) h += '<div class="meta" style="margin-top:3px;">' + zeile.join(' &middot; ') + '</div>';
+  // Geraete-Zusammenfassung
+  var kats = Object.keys(i.kat || {}).sort(function(a, b){ return i.kat[b] - i.kat[a]; });
+  h += '<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; align-items:center;">';
+  if(!kats.length) h += '<span class="meta">Keine Geräte</span>';
+  kats.forEach(function(kt){ h += '<span title="' + escapeHtml(kt) + '" style="background:#f4efe8; border-radius:8px; padding:2px 7px; font-size:13px; font-weight:700;">' + (KK_ICON[kt] || '&#9881;&#65039;') + ' ' + i.kat[kt] + '</span>'; });
+  // Rechnungen offen / Maengel
+  if(istVollsicht()){
+    var ro = (k.rechnungen || []).filter(function(r){ return !r.bezahlt; }).length;
+    if(ro) h += '<span style="background:#fdeaea; color:#c62828; border-radius:8px; padding:2px 7px; font-size:12.5px; font-weight:800;">&#128182; ' + ro + ' offen</span>';
+  }
+  var mg = i.maengel || 0;
+  if(mg) h += '<span style="background:#fff3cd; color:#8a6100; border-radius:8px; padding:2px 7px; font-size:12.5px; font-weight:800;">&#9888;&#65039; ' + mg + (mg === 1 ? ' Mangel' : ' Mängel') + '</span>';
+  h += '</div>';
+  // Schnellknoepfe
+  var tel = String(k.telefon || '').replace(/[^0-9+]/g, ''), adr = routeAdresse(k);
+  if(tel || adr){
+    h += '<div style="display:flex; gap:6px; margin-top:8px;">';
+    if(tel) h += '<a class="kkSchnell btn small secondary" href="tel:' + escapeHtml(tel) + '" style="flex:1; text-align:center; text-decoration:none;">&#128222; Anrufen</a>';
+    if(adr) h += '<a class="kkSchnell btn small secondary" href="' + escapeHtml(routeNaviLink(adr)) + '" target="_blank" style="flex:1; text-align:center; text-decoration:none;">&#129517; Navigation</a>';
+    h += '</div>';
+  }
+  h += '</div>';
+  return h;
+}
 function renderKundenListe(query){
   var q = (query || '').trim().toLowerCase();
   var liste = state.kunden.filter(function(k){ return !k.geloescht; });
   liste = liste.filter(kundeSichtbarFuerRolle);
+  var ksf = state.kundenStatusFilter || 'alle';
+  if(ksf === 'aktiv') liste = liste.filter(function(k){ return !k.stillgelegt; });
+  else if(ksf === 'still') liste = liste.filter(function(k){ return !!k.stillgelegt; });
   var sortModus = state.kundenSort || 'nummer';
+  var kInfo = kundenKartenInfos();
   liste = liste.slice().sort(function(a, b){
+    if(sortModus === 'faellig'){
+      var ia = kInfo[a.id] || {}, ib = kInfo[b.id] || {};
+      var ra = ia.rang === undefined ? 9 : ia.rang, rb = ib.rang === undefined ? 9 : ib.rang;
+      if(ra !== rb) return ra - rb;
+      return String(ia.naechste || '9999').localeCompare(String(ib.naechste || '9999'));
+    }
     if(sortModus === 'name') return (a.name || '').localeCompare(b.name || '');
     if(sortModus === 'ort') return (a.adresse || '').localeCompare(b.adresse || '');
     if(sortModus === 'geraete'){
@@ -10942,14 +11020,26 @@ function renderKundenListe(query){
     }
     return html;
   }
+  // Gruppieren nach Auftraggeber (gleicher Name, mehrere Objekte)
+  var nameAnz = {};
+  liste.forEach(function(k){ var n = String(k.name || '').trim().toLowerCase(); if(n) nameAnz[n] = (nameAnz[n] || 0) + 1; });
+  if(!state.kundenGruppeOffen) state.kundenGruppeOffen = {};
+  var gezeigt = {};
   liste.forEach(function(k){
-    var geraeteAnz = state.geraete.filter(function(g){ return g.kundeId === k.id && !g.ausgeschieden; }).length;
-    html += '<div class="card kunde-card" data-id="' + k.id + '">';
-    html += '<div class="row"><h3>' + escapeHtml(kundeAnzeigeName(k)) + '</h3>' + (k.kundennummer ? '<span class="badge blau">Nr. ' + escapeHtml(k.kundennummer) + '</span>' : '') + (k.freigabe ? '<span class="badge ok">Portal</span>' : '') + (k.stillgelegt ? '<span class="badge soon">Stillgelegt</span>' : '') + '</div>';
-    if(k.objekt) html += '<div class="meta" style="font-weight:600;">' + escapeHtml(k.objekt) + '</div>';
-    html += '<div class="meta">' + escapeHtml(k.adresse || '') + '</div>';
-    html += '<div class="meta">' + geraeteAnz + ' Gerät(e)</div>';
-    html += '</div>';
+    var n = String(k.name || '').trim().toLowerCase();
+    if(n && nameAnz[n] > 1 && sortModus !== 'faellig'){
+      if(gezeigt[n]) return;
+      gezeigt[n] = 1;
+      var gl = liste.filter(function(x){ return String(x.name || '').trim().toLowerCase() === n; });
+      var offen = !!q || !!state.kundenGruppeOffen[n];
+      var schlecht = 9, gAnz = 0;
+      gl.forEach(function(x){ var ii = kInfo[x.id] || {}; if(ii.rang !== undefined && ii.rang < schlecht) schlecht = ii.rang; gAnz += ii.anz || 0; });
+      var gF = schlecht === 0 ? '#d32f2f' : (schlecht === 1 ? '#ef8a17' : (schlecht === 2 ? '#2e7d32' : '#bbb'));
+      html += '<div class="card kkGruppe" data-n="' + escapeHtml(n) + '" style="cursor:pointer; border-left:6px solid ' + gF + '; background:#fbf8f4;"><div class="row" style="align-items:center;"><h3 style="flex:1;">&#127970; ' + escapeHtml(k.name) + '</h3><span class="badge blau">' + gl.length + ' Objekte</span><span style="font-size:18px; margin-left:6px;">' + (offen ? '&#9650;' : '&#9660;') + '</span></div><div class="meta">' + gAnz + ' Geräte gesamt' + (schlecht === 0 ? ' &middot; <b style="color:#d32f2f;">etwas überfällig</b>' : (schlecht === 1 ? ' &middot; <b style="color:#ef8a17;">bald fällig</b>' : '')) + '</div></div>';
+      if(offen){ html += '<div style="margin:-4px 0 10px 14px;">'; gl.forEach(function(x){ html += kundeKarteHtml(x, kInfo[x.id]); }); html += '</div>'; }
+      return;
+    }
+    html += kundeKarteHtml(k, kInfo[k.id]);
   });
   return html;
 }
@@ -11049,7 +11139,7 @@ function renderKunden(){
   html += '<div style="flex:1; position:relative; min-width:0;"><input id="kundenSuchInput" type="text" placeholder="Suche nach Name oder Kundennummer..." value="' + escapeHtml(state.kundenSuche || '') + '" style="width:100%; padding-right:40px;">';
   html += '<button type="button" id="kundenSuchClear" aria-label="Suche löschen" style="display:' + (state.kundenSuche ? 'block' : 'none') + '; position:absolute; right:6px; top:6px; width:32px; height:32px; border:0; border-radius:16px; background:#ddd; color:#333; font-size:20px; line-height:30px; padding:0;">&times;</button></div>';
   html += '<select id="kundenSortSelect" style="width:auto; flex-shrink:0; margin-bottom:10px;">';
-  var kundenSortOptionen = [ {key:'nummer', label:'Nr.'}, {key:'name', label:'Name'}, {key:'ort', label:'Ort'}, {key:'geraete', label:'Geräte'} ];
+  var kundenSortOptionen = [ {key:'nummer', label:'Nr.'}, {key:'name', label:'Name'}, {key:'ort', label:'Ort'}, {key:'geraete', label:'Geräte'}, {key:'faellig', label:'Fälligkeit'} ];
   kundenSortOptionen.forEach(function(o){
     html += '<option value="' + o.key + '"' + ((state.kundenSort || 'nummer') === o.key ? ' selected' : '') + '>' + o.label + '</option>';
   });
@@ -11060,6 +11150,15 @@ function renderKunden(){
     var doppelAnz = 0; doppelGruppen.forEach(function(l){ doppelAnz += l.length - 1; });
     html += '<div class="card" style="background:#fff4e5; border:1px solid #f0c987;"><div style="font-weight:700;">' + doppelAnz + ' doppelte Kunden gefunden</div><div class="meta">z.B. ' + escapeHtml(doppelGruppen[0][0].name) + ' (' + doppelGruppen[0].length + 'x). Gleicher Name, Nr., Adresse und gleiches Objekt. Du entscheidest bei jedem selbst: zusammenführen oder getrennt lassen.</div><button class="btn small" id="kundenDoppeltBtn" style="margin-top:8px;">Ansehen</button></div>';
   }
+  var ksBasis = state.kunden.filter(function(k){ return !k.geloescht; }).filter(kundeSichtbarFuerRolle);
+  var ksStill = ksBasis.filter(function(k){ return !!k.stillgelegt; }).length;
+  var ksf = state.kundenStatusFilter || 'alle';
+  html += '<div style="display:flex; gap:6px; margin:0 0 10px;">';
+  [['alle', 'Alle', ksBasis.length, '#2b2520'], ['aktiv', '&#10003; Aktiv', ksBasis.length - ksStill, '#2e7d32'], ['still', '&#9208;&#65039; Stillgelegt', ksStill, '#b26a00']].forEach(function(x){
+    var an = ksf === x[0];
+    html += '<button type="button" class="kundenStatusChip" data-f="' + x[0] + '" style="flex:1; border-radius:12px; padding:8px 4px; font-weight:800; font-size:13.5px; line-height:1.15; border:2px solid ' + x[3] + '; background:' + (an ? x[3] : '#fff') + '; color:' + (an ? '#fff' : x[3]) + ';">' + x[1] + '<br><span style="font-size:19px;">' + x[2] + '</span></button>';
+  });
+  html += '</div>';
   html += '<div id="kundenListContainer">' + renderKundenListe(state.kundenSuche) + '</div>';
 
   var verwaist = state.geraete.filter(function(g){
@@ -28909,6 +29008,8 @@ function lsHerunterladen(blob, name){
 
 // ---------- Event Bindings ----------
 function bindKundenCards(container){
+  container.querySelectorAll('.kkSchnell').forEach(function(a){ a.onclick = function(e){ e.stopPropagation(); }; });
+  container.querySelectorAll('.kkGruppe').forEach(function(c){ c.onclick = function(){ var n = c.getAttribute('data-n'); if(!state.kundenGruppeOffen) state.kundenGruppeOffen = {}; state.kundenGruppeOffen[n] = !state.kundenGruppeOffen[n]; var y = window.scrollY; render(); try{ window.scrollTo(0, y); }catch(eS){} }; });
   container.querySelectorAll('.kunde-card').forEach(function(c){
     c.onclick = function(){
       state.activeKundeId = c.getAttribute('data-id');
@@ -30842,6 +30943,7 @@ function bindDynamic(){
   document.querySelectorAll('.herstellerLogoBtn').forEach(function(b){
     b.onclick = function(e){ e.stopPropagation(); if(istEingeschraenkt()) return; modalHerstellerLogo(b.getAttribute('data-fab')); };
   });
+  document.querySelectorAll('.kundenStatusChip').forEach(function(b){ b.onclick = function(){ state.kundenStatusFilter = b.getAttribute('data-f'); render(); }; });
   document.querySelectorAll('.modellFotoBtn').forEach(function(b){
     b.onclick = function(e){ e.stopPropagation(); if(istEingeschraenkt()) return; modalModellFoto(b.getAttribute('data-gid')); };
   });
