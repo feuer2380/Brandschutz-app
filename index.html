@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-26 21:35';
-var APP_VERSION_TEXT = '26.12. 21:35';
+var APP_VERSION = '2026-12-27 10:30';
+var APP_VERSION_TEXT = '27.12. 10:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -13176,7 +13176,7 @@ function renderPruefungen(){
   var anzWarn = 0, anzSoon = 0;
   offenAlle.forEach(function(p){ var c = statusForDate(p.datum).cls; if(c === 'warn') anzWarn++; else if(c === 'soon') anzSoon++; });
   var grenze30 = new Date(); grenze30.setDate(grenze30.getDate() - 30);
-  var anzErl30 = erledigtAlle.filter(function(p){ return new Date(p.erledigtAm || p.datum) >= grenze30; }).length;
+  var anzErl30 = einmalProGeraetTag(erledigtAlle.filter(function(p){ return zaehltAlsGeprueft(p) && new Date(p.erledigtAm) >= grenze30; })).length;
   var pkKachel = function(key, zahl, text, farbe, hell){
     var aktiv = filter === key;
     var hf = { warn: ['#ff6e6e', '&#9888;&#65039;'], soon: ['#ffc400', '&#128339;'], erledigt: ['#7ee38a', '&#9989;'], alle: ['#fff', '&#128218;'] }[key];
@@ -15203,7 +15203,7 @@ function statPruefKopfHtml(){
   var offen = aktivP.filter(function(p){ return !p.erledigt; });
   var w = 0, so = 0; offen.forEach(function(p){ var c = statusForDate(p.datum).cls; if(c === 'warn') w++; else if(c === 'soon') so++; });
   var g30 = new Date(); g30.setDate(g30.getDate() - 30);
-  var erl30 = aktivP.filter(function(p){ return zaehltAlsGeprueft(p) && new Date(p.erledigtAm || p.datum) >= g30; }).length;
+  var erl30 = einmalProGeraetTag(aktivP.filter(function(p){ return zaehltAlsGeprueft(p) && new Date(p.erledigtAm) >= g30; })).length;
   var kach = function(ic, z, t, f, bg, ziel){ return '<div class="statKopfKachel" data-ziel="' + ziel + '" style="flex:1; min-width:0; text-align:center; padding:10px 4px; border-radius:14px; border:2px solid ' + f + '; background:' + bg + '; cursor:pointer;"><div style="font-size:18px;">' + ic + '</div><div style="font-size:26px; font-weight:900; line-height:1.1; color:#fff;">' + z + '</div><div style="font-size:12px; color:#efe7dd; font-weight:700; line-height:1.2;">' + t + '</div></div>'; };
   var h = '<div style="display:flex; gap:6px; margin-bottom:10px;">';
   h += kach('&#9989;', erl30, 'Erledigt<br>(30 Tage)', '#5fae66', 'rgba(46,125,50,.30)', 'erledigt');
@@ -15216,7 +15216,7 @@ function statPruefKopfHtml(){
   aktivP.forEach(function(p){ if(!p.erledigt || !p.geraetId) return; var t = String(p.erledigtAm || p.datum || ''); if(!letzte[p.geraetId] || t > String(letzte[p.geraetId].erledigtAm || letzte[p.geraetId].datum || '')) letzte[p.geraetId] = p; });
   var ok = 0, rep = 0, aus = 0;
   (state.geraete || []).forEach(function(g){
-    if(!g || !kundeIstAktiv(g.kundeId) || istFuellKategorie(String(g.kategorie || '').trim())) return;
+    if(!g || g.geloescht || !kundeIstAktiv(g.kundeId) || istFuellKategorie(String(g.kategorie || '').trim()) || /begehung/i.test(String(g.kategorie || ''))) return;
     if(g.ausgeschieden){ aus++; return; }
     var lp = letzte[g.id];
     if(lp && /reparatur/i.test(lp.ergebnis || '')) rep++; else ok++;
@@ -15235,12 +15235,137 @@ function statPruefKopfHtml(){
   var mo = new Date(heute.getFullYear(), heute.getMonth(), heute.getDate()); mo.setDate(mo.getDate() - ((mo.getDay() + 6) % 7));
   var wochen = [];
   for(var wi = 4; wi >= 0; wi--){ var st = new Date(mo); st.setDate(st.getDate() - wi * 7); var en = new Date(st); en.setDate(en.getDate() + 7); wochen.push({ l: 'KW ' + kw(st), a: st.getTime(), b: en.getTime(), n: 0 }); }
-  aktivP.forEach(function(p){ if(!zaehltAlsGeprueft(p)) return; var t = new Date(p.erledigtAm || p.datum).getTime(); wochen.forEach(function(x){ if(t >= x.a && t < x.b) x.n++; }); });
+  einmalProGeraetTag(aktivP.filter(zaehltAlsGeprueft)).forEach(function(p){ var t = new Date(p.erledigtAm).getTime(); wochen.forEach(function(x){ if(t >= x.a && t < x.b) x.n++; }); });
   var mx = Math.max.apply(null, wochen.map(function(x){ return x.n; })) || 1;
   h += '<div class="card" style="padding:12px;"><div style="display:flex; align-items:center;"><b style="flex:1; font-size:17px;">&#128200; Entwicklung Prüfungen</b><span style="border:1px solid #8a7c70; border-radius:10px; padding:2px 9px; font-size:12px;">Letzte 5 Wochen</span></div>';
   h += '<div style="display:flex; align-items:flex-end; gap:8px; height:140px; margin-top:10px; border-bottom:1px solid #8a7c70; padding:0 4px;">';
   wochen.forEach(function(x){ h += '<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%;"><div style="font-size:13px; font-weight:900; margin-bottom:3px;">' + x.n + '</div><div style="width:100%; height:' + Math.max(x.n ? 4 : 2, Math.round(x.n / mx * 105)) + 'px; background:' + (x.n ? '#5fd16a' : 'rgba(255,255,255,.15)') + '; border-radius:5px 5px 0 0;"></div></div>'; });
   h += '</div><div style="display:flex; gap:8px; padding:4px 4px 0;">' + wochen.map(function(x){ return '<div style="flex:1; text-align:center; font-size:12px; color:#efe7dd; font-weight:700;">' + x.l + '</div>'; }).join('') + '</div></div>';
+  return h;
+}
+// ---------- Jahresvergleich: heuer gegen Vorjahr + Ausblick naechstes Jahr ----------
+var SJ_MON = ['Jän', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+function sjNeukaufDatum(g){
+  if(!g || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return '';
+  if(g.neukaufAm) return String(g.neukaufAm).substring(0, 10);
+  if(g.erstelltAm && g.baujahr && String(g.erstelltAm).substring(0, 4) === String(g.baujahr)) return String(g.erstelltAm).substring(0, 10);
+  return '';
+}
+function sjLoescherArt(g){
+  var t = String(g.typ || '').toLowerCase();
+  if(t.indexOf('fettbrand') >= 0 || /\bf\b|fb\s?\d|graffit|af\s?\d/.test(t)) return 'Fettbrand';
+  if(t.indexOf('schaum') >= 0 || /\bsd\s?\d|\bsf\s?\d/.test(t)) return 'Schaum';
+  if(t.indexOf('pulver') >= 0 || /\bp\d|pd\d|\bpg\b|p\s?\d+g/.test(t)) return 'Pulver';
+  if(t.indexOf('co2') >= 0 || t.indexOf('kohlen') >= 0 || /\bk\s?\d/.test(t)) return 'CO2';
+  if(t.indexOf('wasser') >= 0) return 'Wasser';
+  return 'Sonstige';
+}
+var SJ_ART_F = { 'Pulver': '#2f6fd6', 'Schaum': '#ffc400', 'CO2': '#a89f94', 'Fettbrand': '#ff7043', 'Wasser': '#4fc3f7', 'Sonstige': '#8e5bd0' };
+function sjDaten(jahr){
+  var d = { pruef: [], neukauf: [], umsatz: [], kunden: [], arten: {}, kundenSet: {}, neuKunden: 0 };
+  for(var m = 0; m < 12; m++){ d.pruef.push(0); d.neukauf.push(0); d.umsatz.push(0); d.kunden.push({}); }
+  var js = String(jahr);
+  einmalProGeraetTag((state.pruefungen || []).filter(function(p){ return zaehltAlsGeprueft(p) && /^\d{4}/.test(String(p.erledigtAm)); })).forEach(function(p){
+    var t = lokTag(p.erledigtAm); if(t.substring(0, 4) !== js) return;
+    var m = parseInt(t.substring(5, 7), 10) - 1;
+    if(!/aussch|ausgesch/i.test(String(p.ergebnis || ''))) d.pruef[m]++;
+    if(p.kundeId){ d.kunden[m][p.kundeId] = 1; d.kundenSet[p.kundeId] = 1; }
+  });
+  (state.geraete || []).forEach(function(g){
+    if(!g || g.geloescht) return;
+    var nd = sjNeukaufDatum(g); if(nd.substring(0, 4) !== js) return;
+    d.neukauf[parseInt(nd.substring(5, 7), 10) - 1]++;
+    var a = sjLoescherArt(g); d.arten[a] = (d.arten[a] || 0) + 1;
+  });
+  (state.kunden || []).forEach(function(k){
+    (k.rechnungen || []).forEach(function(r){ var t = String(r.datum || ''); if(t.substring(0, 4) !== js) return; d.umsatz[parseInt(t.substring(5, 7), 10) - 1] += Number(r.betrag) || 0; });
+  });
+  return d;
+}
+function sjErsteAktivitaet(){
+  var e = {};
+  (state.pruefungen || []).forEach(function(p){ if(!zaehltAlsGeprueft(p) || !p.kundeId) return; var t = lokTag(p.erledigtAm); if(!e[p.kundeId] || t < e[p.kundeId]) e[p.kundeId] = t; });
+  (state.kunden || []).forEach(function(k){ if(k.erstelltAm){ var t = String(k.erstelltAm).substring(0, 10); if(!e[k.id] || t < e[k.id]) e[k.id] = t; } });
+  return e;
+}
+function statJahresvergleichHtml(){
+  var jetztJ = new Date().getFullYear();
+  var J = state.sjJahr || jetztJ, V = J - 1;
+  var a = sjDaten(J), b = sjDaten(V);
+  var erst = sjErsteAktivitaet(), neuA = 0, neuB = 0;
+  Object.keys(erst).forEach(function(kid){ var y = erst[kid].substring(0, 4); if(y === String(J)) neuA++; else if(y === String(V)) neuB++; });
+  var sum = function(x){ return x.reduce(function(s, v){ return s + v; }, 0); };
+  var euro = function(v){ return v.toLocaleString('de-AT', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' €'; };
+  var metr = state.sjMetrik || 'pruef';
+  var h = '<div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;"><button type="button" class="hgChip" id="sjZur" style="padding:8px 12px; font-weight:900;">&#8249;</button><div style="flex:1; text-align:center; font-size:19px; font-weight:900; color:#fff;">' + J + ' <span style="color:#cfc6bb; font-size:15px;">gegen</span> ' + V + '</div><button type="button" class="hgChip" id="sjVor" style="padding:8px 12px; font-weight:900;"' + (J >= jetztJ + 1 ? ' disabled' : '') + '>&#8250;</button></div>';
+  // KPI-Vergleich
+  var kpi = function(ic, titel, va, vb, fmt){
+    var diff = vb ? Math.round((va - vb) * 100 / vb) : (va ? 100 : 0);
+    var up = va >= vb;
+    return '<div class="card" style="padding:10px; margin:0;"><div style="font-size:13px; color:#efe7dd; font-weight:700;">' + ic + ' ' + titel + '</div><div style="font-size:25px; font-weight:900; line-height:1.15;">' + fmt(va) + '</div><div style="font-size:12.5px; color:#efe7dd;">' + V + ': <b>' + fmt(vb) + '</b> <span style="color:' + (va === vb ? '#cfc6bb' : (up ? '#7ee38a' : '#ff8a80')) + '; font-weight:900;">' + (va === vb ? '=' : (up ? '&#9650; +' : '&#9660; ') + diff + ' %') + '</span></div></div>';
+  };
+  var id = function(v){ return String(v); };
+  h += '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">';
+  h += kpi('&#9989;', 'Prüfungen', sum(a.pruef), sum(b.pruef), id);
+  h += kpi('&#129519;', 'Verkaufte Löscher', sum(a.neukauf), sum(b.neukauf), id);
+  h += kpi('&#128101;', 'Betreute Kunden', Object.keys(a.kundenSet).length, Object.keys(b.kundenSet).length, id);
+  h += kpi('&#11088;', 'Neue Kunden', neuA, neuB, id);
+  if(istVollsicht()) h += '<div style="grid-column:1/-1;">' + kpi('&#128182;', 'Umsatz (Rechnungen)', sum(a.umsatz), sum(b.umsatz), euro) + '</div>';
+  h += '</div>';
+  // Monatsbalken
+  var opts = [['pruef', '&#9989; Prüfungen'], ['neukauf', '&#129519; Verkauf'], ['kunden', '&#128101; Kunden']];
+  if(istVollsicht()) opts.push(['umsatz', '&#128182; Umsatz']);
+  h += '<div class="card" style="padding:12px;"><b style="font-size:17px;">&#128202; Monat für Monat</b><div style="display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 10px;">';
+  opts.forEach(function(o){ h += '<button type="button" class="hgChip sjMet' + (metr === o[0] ? ' active' : '') + '" data-m="' + o[0] + '" style="padding:6px 10px; font-size:13px; font-weight:800;">' + o[1] + '</button>'; });
+  h += '</div>';
+  var reihe = function(d){ return metr === 'kunden' ? d.kunden.map(function(o){ return Object.keys(o).length; }) : d[metr]; };
+  var ra = reihe(a), rb = reihe(b), mx = Math.max.apply(null, ra.concat(rb)) || 1;
+  var monatJetzt = J === jetztJ ? new Date().getMonth() : 11;
+  h += '<div style="display:flex; align-items:flex-end; gap:3px; height:150px; border-bottom:1px solid #8a7c70;">';
+  for(var m = 0; m < 12; m++){
+    var fa = J > jetztJ || (J === jetztJ && m > monatJetzt);
+    h += '<div style="flex:1; display:flex; align-items:flex-end; justify-content:center; gap:1px; height:100%;" title="' + SJ_MON[m] + ': ' + V + ' ' + rb[m] + ' / ' + J + ' ' + ra[m] + '">';
+    h += '<div style="width:44%; height:' + Math.max(rb[m] ? 3 : 0, Math.round(rb[m] / mx * 128)) + 'px; background:#a89f94; border-radius:3px 3px 0 0;"></div>';
+    h += '<div style="width:44%; height:' + Math.max(ra[m] ? 3 : 0, Math.round(ra[m] / mx * 128)) + 'px; background:' + (fa ? 'rgba(255,196,0,.35)' : '#ffc400') + '; border-radius:3px 3px 0 0;"></div></div>';
+  }
+  h += '</div><div style="display:flex; gap:3px;">' + SJ_MON.map(function(x){ return '<div style="flex:1; text-align:center; font-size:10.5px; color:#efe7dd; font-weight:700;">' + x + '</div>'; }).join('') + '</div>';
+  var fmtM = metr === 'umsatz' ? euro : id;
+  h += '<div style="display:flex; gap:14px; justify-content:center; font-size:13px; margin-top:8px;"><span><span style="color:#a89f94;">&#9632;</span> ' + V + ': <b>' + fmtM(sum(rb)) + '</b></span><span><span style="color:#ffc400;">&#9632;</span> ' + J + ': <b>' + fmtM(sum(ra)) + '</b></span></div>';
+  // Monat mit den meisten
+  var besterM = 0; ra.forEach(function(v, i){ if(v > ra[besterM]) besterM = i; });
+  if(sum(ra)) h += '<div style="font-size:12.5px; color:#efe7dd; text-align:center; margin-top:4px;">Stärkster Monat ' + J + ': <b>' + SJ_MON[besterM] + '</b> (' + fmtM(ra[besterM]) + ')</div>';
+  h += '</div>';
+  // Runde Skala: verkaufte Loescher nach Art
+  var ring = function(d, jahr){
+    var arten = Object.keys(d.arten).sort(function(x, y){ return d.arten[y] - d.arten[x]; }), ges = sum(Object.keys(d.arten).map(function(k){ return d.arten[k]; }));
+    var grad = [], w = 0;
+    arten.forEach(function(k){ var g = d.arten[k] / (ges || 1) * 360; grad.push(SJ_ART_F[k] + ' ' + w + 'deg ' + (w + g) + 'deg'); w += g; });
+    var o = '<div style="flex:1; min-width:140px; text-align:center;"><div style="font-weight:900; margin-bottom:6px;">' + jahr + '</div><div style="width:110px; height:110px; margin:0 auto; border-radius:50%; background:' + (ges ? 'conic-gradient(' + grad.join(',') + ')' : 'rgba(255,255,255,.12)') + '; display:flex; align-items:center; justify-content:center;"><div style="width:70px; height:70px; border-radius:50%; background:#3a322b; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1;"><b style="font-size:22px;">' + ges + '</b><span style="font-size:10px; color:#efe7dd;">verkauft</span></div></div><div style="font-size:12px; margin-top:6px; line-height:1.6;">';
+    arten.forEach(function(k){ o += '<span style="color:' + SJ_ART_F[k] + ';">&#9632;</span> ' + k + ': <b>' + d.arten[k] + '</b><br>'; });
+    if(!ges) o += '<span style="color:#cfc6bb;">noch keine</span>';
+    return o + '</div></div>';
+  };
+  h += '<div class="card" style="padding:12px;"><b style="font-size:17px;">&#129519; Verkaufte Löscher nach Art</b><div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">' + ring(b, V) + ring(a, J) + '</div><div style="font-size:11.5px; color:#cfc6bb; margin-top:6px;">Gezählt: als Neukauf eingetragene Löscher (oder Baujahr = Anlagejahr).</div></div>';
+  // Ausblick naechstes Jahr
+  var N = jetztJ + 1, faellig = [0,0,0,0,0,0,0,0,0,0,0,0], ir = 0, ausN = 0, kundenN = {};
+  (state.geraete || []).forEach(function(g){
+    if(!g || g.geloescht || g.ausgeschieden || !kundeIstAktiv(g.kundeId) || istFuellKategorie(String(g.kategorie || '').trim())) return;
+    var np = String(g.naechstePruefung || '');
+    if(np.substring(0, 4) === String(N)){ faellig[parseInt(np.substring(5, 7), 10) - 1]++; kundenN[g.kundeId] = 1; }
+    if(String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher' && g.baujahr){
+      try{ var bjN = parseInt(g.baujahr, 10); if(bjN + 20 === N) ausN++; if(istInnenrevisionspflichtig(g)){ var bs = baujahrStatus(bjN, g.letzteInnenrevision, g); if(bs && bs.faelligJahr === N) ir++; } }catch(eB){}
+    }
+  });
+  var mxN = Math.max.apply(null, faellig) || 1;
+  h += '<div class="card" style="padding:12px;"><b style="font-size:17px;">&#128302; Ausblick ' + N + '</b>';
+  h += '<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:10px 0;">';
+  [['&#128197;', sum(faellig), 'Prüfungen fällig'], ['&#128101;', Object.keys(kundenN).length, 'Kunden'], ['&#9881;&#65039;', ir, 'Innenrevisionen']].forEach(function(x){ h += '<div style="text-align:center; background:rgba(255,255,255,.07); border-radius:12px; padding:8px 2px;"><div>' + x[0] + '</div><div style="font-size:22px; font-weight:900;">' + x[1] + '</div><div style="font-size:11.5px; color:#efe7dd;">' + x[2] + '</div></div>'; });
+  h += '</div>';
+  if(ausN) h += '<div style="font-size:13px; color:#ffab91; margin-bottom:8px;">&#9203; ' + ausN + ' Löscher sind ' + N + ' auszuscheiden (20 Jahre) &ndash; Verkaufschance!</div>';
+  h += '<div style="display:flex; align-items:flex-end; gap:3px; height:110px; border-bottom:1px solid #8a7c70;">';
+  faellig.forEach(function(v){ h += '<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%;"><div style="font-size:10.5px; font-weight:800;">' + (v || '') + '</div><div style="width:80%; height:' + Math.max(v ? 3 : 0, Math.round(v / mxN * 88)) + 'px; background:#4fc3f7; border-radius:3px 3px 0 0;"></div></div>'; });
+  h += '</div><div style="display:flex; gap:3px;">' + SJ_MON.map(function(x){ return '<div style="flex:1; text-align:center; font-size:10.5px; color:#efe7dd; font-weight:700;">' + x + '</div>'; }).join('') + '</div>';
+  h += '<div style="font-size:11.5px; color:#cfc6bb; margin-top:6px;">Aus dem Datum „Nächste Prüfung“ aller Geräte aktiver Kunden.</div></div>';
   return h;
 }
 function renderStatistik(){
@@ -15292,6 +15417,7 @@ function renderStatistik(){
   ];
   if(istVollsicht()) subTabs.splice(1, 0, {key:'kunden', label:'&#127942; Beste Kunden'});
   if(istVollsicht()) subTabs.splice(1, 0, {key:'auswertung', label:'&#128200; Auswertung'});
+  subTabs.splice(1, 0, {key:'jahre', label:'&#128197; Jahresvergleich'});
   if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'&#128201; Lager-Verbrauch'});
   subTabs.push({key:'getraenke', label:'&#127866; Soda / Bier / CO2'});
   html += '<div class="statTabs">';
@@ -15640,6 +15766,7 @@ function renderStatistik(){
     html += materialHtml();
   }
 
+  if(subTab === 'jahre'){ html += statJahresvergleichHtml(); }
   if(subTab === 'neukauf'){
     var nkJetzt = new Date().getFullYear();
     var nkStart = 2026;
@@ -16518,7 +16645,8 @@ function modalNeuerKunde(opts){
       ort: ort,
       adresse: adresse,
       telefon: document.getElementById('fTelefon').value.trim(),
-      email: document.getElementById('fEmail').value.trim()
+      email: document.getElementById('fEmail').value.trim(),
+      erstelltAm: new Date().toISOString()
     };
     if(window.__kundeSpeichertGerade){ return; }
     window.__kundeSpeichertGerade = true;
@@ -30778,6 +30906,9 @@ function bindDynamic(){
     bsvDruckenOderTeilen(buildStatistikDruckHtml(state.statFilter || 'tag'), 'Statistik.pdf');
   };
 
+  var sjZ = document.getElementById('sjZur'); if(sjZ) sjZ.onclick = function(){ state.sjJahr = (state.sjJahr || new Date().getFullYear()) - 1; render(); };
+  var sjV = document.getElementById('sjVor'); if(sjV) sjV.onclick = function(){ state.sjJahr = (state.sjJahr || new Date().getFullYear()) + 1; render(); };
+  document.querySelectorAll('.sjMet').forEach(function(b){ b.onclick = function(){ state.sjMetrik = b.getAttribute('data-m'); render(); }; });
   var tpSchritt = function(n){ var d = new Date((state.tagesprotokollDatum || lokTag(new Date().toISOString())) + 'T12:00:00'); d.setDate(d.getDate() + n); state.tagesprotokollDatum = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); render(); };
   var tpZ = document.getElementById('tpZurueck'); if(tpZ) tpZ.onclick = function(){ tpSchritt(-1); };
   var tpV = document.getElementById('tpVor'); if(tpV) tpV.onclick = function(){ tpSchritt(1); };
