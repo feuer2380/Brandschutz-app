@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-27 12:40';
-var APP_VERSION_TEXT = '27.12. 12:40';
+var APP_VERSION = '2026-12-27 18:45';
+var APP_VERSION_TEXT = '27.12. 18:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -15391,14 +15391,17 @@ function zlBesuche(tage){
   // 2) geschaetzt aus den Pruef-Uhrzeiten (je Kunde, Tag und Mitarbeiter)
   var tg = {};
   (state.pruefungen || []).forEach(function(p){
-    if(!zaehltAlsGeprueft(p) || !p.kundeId) return;
+    if(!zaehltAlsGeprueft(p) || !p.kundeId || !p.geraetId) return;
     var t = new Date(p.erledigtAm).getTime(); if(isNaN(t) || t < seit) return;
     var g = geraetById(p.geraetId);
-    if(g && /begehung/i.test(String(g.kategorie || ''))) return;
+    if(!g || g.kundeId !== p.kundeId || /begehung/i.test(String(g.kategorie || ''))) return;
     var wer = String(p.erledigtVon || 'unbekannt'), key = p.kundeId + '|' + zeitTagKey(p.erledigtAm) + '|' + wer;
     if(belegt[key]) return;
-    (tg[key] || (tg[key] = { kundeId: p.kundeId, tag: zeitTagKey(p.erledigtAm), wer: wer, ts: [] })).ts.push(t);
+    var e0 = tg[key] || (tg[key] = { kundeId: p.kundeId, tag: zeitTagKey(p.erledigtAm), wer: wer, proG: {} });
+    // jedes Geraet nur einmal pro Tag (fruehester Zeitpunkt)
+    if(!e0.proG[p.geraetId] || t < e0.proG[p.geraetId]) e0.proG[p.geraetId] = t;
   });
+  Object.keys(tg).forEach(function(key){ var e1 = tg[key]; e1.ts = Object.keys(e1.proG).map(function(gid){ return e1.proG[gid]; }); });
   Object.keys(tg).forEach(function(key){
     var e = tg[key]; if(e.ts.length < 2) return;
     e.ts.sort(function(x, y){ return x - y; });
