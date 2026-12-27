@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-27 10:30';
-var APP_VERSION_TEXT = '27.12. 10:30';
+var APP_VERSION = '2026-12-27 11:15';
+var APP_VERSION_TEXT = '27.12. 11:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -15368,6 +15368,146 @@ function statJahresvergleichHtml(){
   h += '<div style="font-size:11.5px; color:#cfc6bb; margin-top:6px;">Aus dem Datum „Nächste Prüfung“ aller Geräte aktiver Kunden.</div></div>';
   return h;
 }
+// ---------- Zeit & Stundenlohn pro Kunde und Mitarbeiter ----------
+function zlTechnikerLohn(){ var a = treueArtikel('6050'); return a && a.netto ? Number(a.netto) : 87; }
+function zlPruefPreis(){ var a = treueArtikel('pr_2_12'); return a && a.netto ? Number(a.netto) : 16; }
+function zlZielLohn(){ var e = (state.einstellungen || []).filter(function(x){ return x && x.id === 'zielStundenlohn'; })[0]; return e && e.wert ? Number(e.wert) : zlTechnikerLohn(); }
+function zlBesuche(tage){
+  var seit = Date.now() - (tage || 365) * 864e5, besuche = [], belegt = {};
+  // 1) gestempelte Besuche (Ankommen/Gehen per QR)
+  (state.objektbesuche || []).forEach(function(b){
+    if(!b || !b.ende || b.autoBeendet || !b.kundeId) return;
+    var t0 = new Date(b.start).getTime(); if(isNaN(t0) || t0 < seit) return;
+    var min = besuchDauerMin(b); if(min < 2 || min > 600) return;
+    var inh = besuchInhalt(b);
+    var tag = zeitTagKey(b.start), wer = String(b.person || 'unbekannt');
+    besuche.push({ kundeId: b.kundeId, tag: tag, wer: wer, von: b.start, bis: b.ende, min: min, ger: inh.ger, beg: inh.beg, quelle: 'gestempelt' });
+    belegt[b.kundeId + '|' + tag + '|' + wer] = 1;
+  });
+  // 2) geschaetzt aus den Pruef-Uhrzeiten (je Kunde, Tag und Mitarbeiter)
+  var tg = {};
+  (state.pruefungen || []).forEach(function(p){
+    if(!zaehltAlsGeprueft(p) || !p.kundeId) return;
+    var t = new Date(p.erledigtAm).getTime(); if(isNaN(t) || t < seit) return;
+    var g = geraetById(p.geraetId);
+    if(g && /begehung/i.test(String(g.kategorie || ''))) return;
+    var wer = String(p.erledigtVon || 'unbekannt'), key = p.kundeId + '|' + zeitTagKey(p.erledigtAm) + '|' + wer;
+    if(belegt[key]) return;
+    (tg[key] || (tg[key] = { kundeId: p.kundeId, tag: zeitTagKey(p.erledigtAm), wer: wer, ts: [] })).ts.push(t);
+  });
+  Object.keys(tg).forEach(function(key){
+    var e = tg[key]; if(e.ts.length < 2) return;
+    e.ts.sort(function(x, y){ return x - y; });
+    var min = 0;
+    for(var i = 1; i < e.ts.length; i++){ var d = (e.ts[i] - e.ts[i - 1]) / 60000; if(d <= 45) min += d; }
+    if(min < e.ts.length * 0.5) return; // nachgetragen, nicht vor Ort
+    min = Math.round(min * e.ts.length / (e.ts.length - 1));
+    besuche.push({ kundeId: e.kundeId, tag: e.tag, wer: e.wer, von: new Date(e.ts[0]).toISOString(), bis: new Date(e.ts[e.ts.length - 1]).toISOString(), min: min, ger: e.ts.length, beg: false, quelle: 'geschätzt' });
+  });
+  // Umsatz: Rechnungen des Kunden am Besuchstag (bis 3 Tage danach), je Rechnung nur einmal
+  var benutzt = {};
+  besuche.sort(function(a, b){ return String(a.von).localeCompare(String(b.von)); });
+  besuche.forEach(function(v){
+    v.euro = 0;
+    var k = kundeById(v.kundeId); if(!k) return;
+    var t0 = new Date(v.tag + 'T00:00:00').getTime();
+    (k.rechnungen || []).forEach(function(r, ri){
+      var key = k.id + '|' + (r.id || ri); if(benutzt[key]) return;
+      var tr = new Date(String(r.datum || '').substring(0, 10) + 'T00:00:00').getTime();
+      if(isNaN(tr) || tr < t0 || tr > t0 + 3 * 864e5) return;
+      benutzt[key] = 1; v.euro += Number(r.betrag) || 0;
+    });
+    v.netto = v.euro / 1.2; v.geschaetzt = false;
+    if(!v.netto && v.ger){ v.netto = v.ger * zlPruefPreis(); v.geschaetzt = true; }
+  });
+  return besuche;
+}
+function statZeitLohnHtml(){
+  var euro2 = function(v){ return (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') + ' €'; };
+  var tage = state.zlTage || 365, ziel = zlZielLohn();
+  var bs = zlBesuche(tage);
+  var h = '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">';
+  [[30, '30 Tage'], [90, '90 Tage'], [365, '12 Monate'], [730, '2 Jahre']].forEach(function(x){ h += '<button type="button" class="hgChip zlTage' + (tage === x[0] ? ' active' : '') + '" data-t="' + x[0] + '" style="padding:6px 10px; font-size:13px; font-weight:800;">' + x[1] + '</button>'; });
+  h += '<button type="button" class="hgChip" id="zlZiel" style="padding:6px 10px; font-size:13px; font-weight:800; margin-left:auto;">&#127919; Ziel ' + ziel + ' €/Std. netto</button></div>';
+  var std = function(min){ var hh = Math.floor(min / 60), mm = Math.round(min % 60); return hh ? hh + ':' + ('0' + mm).slice(-2) + ' h' : mm + ' Min.'; };
+  var euro = function(v){ return v.toLocaleString('de-AT', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' €'; };
+  var lohnF = function(l){ return l === null ? '#cfc6bb' : (l >= ziel ? '#7ee38a' : (l >= ziel * 0.7 ? '#ffc400' : '#ff6e6e')); };
+  // Gesamt
+  var gMin = 0, gEur = 0, gMinMitEur = 0, gGer = 0;
+  bs.forEach(function(v){ gMin += v.min; gGer += v.ger; if(v.netto){ gEur += v.netto; gMinMitEur += v.min; } });
+  var gLohn = gMinMitEur ? gEur / (gMinMitEur / 60) : null;
+  h += '<div style="display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-bottom:10px;">';
+  var kz = function(ic, t, v, u, f){ return '<div class="card" style="margin:0; padding:10px;"><div style="font-size:13px; color:#efe7dd; font-weight:700;">' + ic + ' ' + t + '</div><div style="font-size:24px; font-weight:900; color:' + (f || '#fff') + ';">' + v + '</div><div style="font-size:12px; color:#efe7dd;">' + u + '</div></div>'; };
+  h += kz('&#9201;&#65039;', 'Zeit bei Kunden', std(gMin), bs.length + ' Besuche');
+  h += kz('&#128182;', 'Stundenlohn Ø netto', gLohn === null ? '&ndash;' : euro(gLohn), 'Umsatz netto ' + euro(gEur), lohnF(gLohn));
+  h += kz('&#129519;', 'Geräte geprüft', gGer, gGer ? 'Ø ' + Math.round(gMin / gGer * 10) / 10 + ' Min. pro Gerät' : '');
+  var nSt = bs.filter(function(v){ return v.quelle === 'gestempelt'; }).length;
+  h += kz('&#128205;', 'Gestempelt', nSt + ' / ' + bs.length, 'Rest geschätzt aus Prüf-Uhrzeiten');
+  h += '</div>';
+  // Umgerechnet auf den Feuerloescher
+  var tl = zlTechnikerLohn(), pp = zlPruefPreis(), breakMin = pp / tl * 60;
+  var proG = gGer ? gMin / gGer : null;
+  h += '<div class="card" style="padding:12px;"><b style="font-size:17px;">&#129519; Umgerechnet auf den Feuerlöscher</b>';
+  h += '<div style="font-size:13px; color:#efe7dd; margin:4px 0 10px;">Arbeitszeit Servicetechniker (Pos. 6050): <b>' + euro2(tl) + ' / Std. netto</b> = ' + euro2(tl / 60) + ' pro Minute</div>';
+  h += '<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; text-align:center;">';
+  var bx = function(v, t, f){ return '<div style="background:rgba(255,255,255,.07); border-radius:12px; padding:8px 3px;"><div style="font-size:20px; font-weight:900; color:' + (f || '#fff') + ';">' + v + '</div><div style="font-size:11.5px; color:#efe7dd; line-height:1.25;">' + t + '</div></div>'; };
+  h += bx(proG === null ? '&ndash;' : (Math.round(proG * 10) / 10).toString().replace('.', ',') + ' Min.', 'Ø Zeit pro Löscher');
+  h += bx(proG === null ? '&ndash;' : euro2(proG * tl / 60), 'Arbeitswert pro Löscher', proG !== null && proG > breakMin ? '#ff6e6e' : '#7ee38a');
+  h += bx(euro2(pp), 'Preis Überprüfung 2&ndash;12 kg');
+  h += '</div>';
+  h += '<div style="font-size:13px; margin-top:10px; line-height:1.45;">Bis <b style="color:#ffc400;">' + (Math.round(breakMin * 10) / 10).toString().replace('.', ',') + ' Minuten pro Löscher</b> ist die Überprüfung mit dem Technikerlohn gedeckt (Material und Fahrt extra).' + (proG !== null ? (proG <= breakMin ? ' <b style="color:#7ee38a;">Ihr liegt darunter &ndash; passt.</b>' : ' <b style="color:#ff6e6e;">Ihr liegt darüber &ndash; die Überprüfung deckt die Zeit nicht.</b>') : '') + '</div>';
+  h += '</div>';
+  // Pro Mitarbeiter
+  var ma = {};
+  bs.forEach(function(v){ var m = ma[v.wer] || (ma[v.wer] = { min: 0, ger: 0, n: 0, eur: 0, minE: 0 }); m.min += v.min; m.ger += v.ger; m.n++; if(v.netto){ m.eur += v.netto; m.minE += v.min; } });
+  h += '<div class="card" style="padding:12px;"><b style="font-size:17px;">&#128119; Pro Mitarbeiter</b>';
+  var mn = Object.keys(ma).sort(function(a, b){ return ma[b].min - ma[a].min; });
+  if(!mn.length) h += '<div class="meta" style="margin-top:6px;">Noch keine Daten.</div>';
+  mn.forEach(function(n, i){
+    var m = ma[n], l = m.minE ? m.eur / (m.minE / 60) : null;
+    h += '<div style="padding:8px 0;' + (i ? ' border-top:1px solid #6b5f55;' : '') + '"><div style="display:flex; justify-content:space-between; gap:8px;"><b>' + escapeHtml(typeof zustaendigKurz === 'function' ? zustaendigKurz(n) : n) + '</b><b style="color:' + lohnF(l) + ';">' + (l === null ? '' : euro(l) + '/Std.') + '</b></div><div style="font-size:13px; color:#efe7dd;">' + std(m.min) + ' bei ' + m.n + ' Besuch' + (m.n === 1 ? '' : 'en') + ' &middot; ' + m.ger + ' Geräte' + (m.ger ? ' &middot; Ø ' + Math.round(m.min / m.ger * 10) / 10 + ' Min./Gerät = ' + euro2(m.min / m.ger * zlTechnikerLohn() / 60) : '') + '</div></div>';
+  });
+  h += '</div>';
+  // Pro Kunde
+  var ku = {};
+  bs.forEach(function(v){ var z = ku[v.kundeId] || (ku[v.kundeId] = { min: 0, ger: 0, n: 0, eur: 0, minE: 0, wer: {}, gesch: false }); z.min += v.min; z.ger += v.ger; z.n++; z.wer[v.wer] = 1; if(v.netto){ z.eur += v.netto; z.minE += v.min; if(v.geschaetzt) z.gesch = true; } });
+  var kl = Object.keys(ku).map(function(id){ var z = ku[id]; z.k = kundeById(id); z.lohn = z.minE ? z.eur / (z.minE / 60) : null; return z; }).filter(function(z){ return z.k; });
+  var sort = state.zlSort || 'lohn';
+  kl.sort(function(a, b){
+    if(sort === 'zeit') return b.min - a.min;
+    if(sort === 'umsatz') return b.eur - a.eur;
+    var la = a.lohn === null ? 1e9 : a.lohn, lb = b.lohn === null ? 1e9 : b.lohn; return la - lb;
+  });
+  h += '<div class="card" style="padding:12px;"><div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;"><b style="flex:1; font-size:17px;">&#127970; Pro Kunde</b>';
+  [['lohn', 'Schlechtester Lohn'], ['zeit', 'Meiste Zeit'], ['umsatz', 'Umsatz']].forEach(function(x){ h += '<button type="button" class="hgChip zlSort' + (sort === x[0] ? ' active' : '') + '" data-s="' + x[0] + '" style="padding:4px 8px; font-size:12px; font-weight:800;">' + x[1] + '</button>'; });
+  h += '</div>';
+  if(!kl.length) h += '<div class="meta" style="margin-top:8px;">Noch keine Besuche. Beim Kunden den <b>QR-Code scannen &rarr; Ankommen</b> und beim Gehen wieder scannen. Ohne Stempeln rechnet die App aus den Uhrzeiten der Prüfungen (ab 2 Geräten).</div>';
+  var maxMin = kl.reduce(function(m0, z){ return Math.max(m0, z.min); }, 1);
+  kl.slice(0, state.zlAlle ? 999 : 25).forEach(function(z, i){
+    h += '<div class="zlKunde" data-kid="' + z.k.id + '" style="cursor:pointer; padding:8px 0;' + (i ? ' border-top:1px solid #6b5f55;' : '') + '"><div style="display:flex; justify-content:space-between; gap:8px;"><b style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(kundeAnzeigeName(z.k)) + '</b><b style="white-space:nowrap; color:' + lohnF(z.lohn) + ';">' + (z.lohn === null ? 'keine Rechnung' : (z.gesch ? '~' : '') + euro(z.lohn) + '/Std.') + '</b></div>';
+    h += '<div style="font-size:13px; color:#efe7dd;">' + std(z.min) + ' &middot; ' + z.n + ' Besuch' + (z.n === 1 ? '' : 'e') + ' &middot; ' + z.ger + ' Geräte' + (z.ger ? ' (' + Math.round(z.min / z.ger * 10) / 10 + ' Min./Gerät)' : '') + (z.eur ? ' &middot; ' + (z.gesch ? 'ca. ' : '') + euro(z.eur) + ' netto' : '') + '</div>';
+    h += '<div style="height:6px; background:rgba(255,255,255,.12); border-radius:3px; margin-top:4px;"><div style="width:' + Math.round(z.min * 100 / maxMin) + '%; height:100%; background:' + lohnF(z.lohn) + '; border-radius:3px;"></div></div></div>';
+  });
+  if(kl.length > 25 && !state.zlAlle) h += '<button type="button" class="btn small secondary" id="zlAlle" style="margin-top:8px;">Alle ' + kl.length + ' zeigen</button>';
+  h += '<div style="font-size:11.5px; color:#cfc6bb; margin-top:8px;">Stundenlohn = Rechnungen (netto) am Besuchstag bis 3 Tage danach, geteilt durch die Zeit vor Ort. Ohne Rechnung (~): Geräte &times; Überprüfungspreis ' + euro2(zlPruefPreis()) + '. Grün = Ziel erreicht, gelb = knapp, rot = unter 70 %. Fahrzeit ist nicht dabei.</div></div>';
+  return h;
+}
+function modalZlKunde(kid){
+  var k = kundeById(kid); if(!k) return;
+  var bs = zlBesuche(state.zlTage || 365).filter(function(v){ return v.kundeId === kid; }).sort(function(a, b){ return String(b.von).localeCompare(String(a.von)); });
+  var h = '<h2>&#9201;&#65039; ' + escapeHtml(kundeAnzeigeName(k)) + '</h2><div class="meta" style="margin-bottom:8px;">Besuche mit Dauer, Mitarbeiter und Umsatz</div>';
+  if(!bs.length) h += '<div class="meta">Keine Besuche im Zeitraum.</div>';
+  bs.forEach(function(v){
+    h += '<div style="border-bottom:1px solid #eee2d3; padding:8px 0;"><div style="display:flex; justify-content:space-between; gap:8px;"><b>' + fmtDate(v.tag) + ' &middot; ' + fmtZeit(v.von) + '&ndash;' + fmtZeit(v.bis) + '</b><b>' + besuchDauerText(v.min) + '</b></div><div class="meta">' + escapeHtml(typeof zustaendigKurz === 'function' ? zustaendigKurz(v.wer) : v.wer) + ' &middot; ' + (v.beg ? 'Begehung' : v.ger + ' Geräte') + ' &middot; ' + (v.quelle === 'gestempelt' ? '&#128205; gestempelt' : '&#9201; geschätzt') + (v.netto ? ' &middot; ' + (v.geschaetzt ? 'ca. ' : '') + v.netto.toFixed(2).replace('.', ',') + ' € netto &rarr; <b>' + Math.round(v.netto / (v.min / 60)) + ' €/Std.</b>' : '') + '</div></div>';
+  });
+  h += '<button class="btn secondary block" style="margin-top:12px;" onclick="closeModal()">Schließen</button>';
+  openModal(h);
+}
+function modalZlZiel(){
+  var h = '<h2>&#127919; Ziel-Stundenlohn</h2><div class="meta" style="margin-bottom:8px;">Ab diesem Wert (netto) wird ein Kunde grün angezeigt. Standard: Arbeitszeit Servicetechniker Pos. 6050 aus deiner Preisliste.</div><label>€ pro Stunde</label><input type="number" id="zlZielWert" inputmode="decimal" value="' + zlZielLohn() + '"><button class="btn block" id="zlZielOk" style="margin-top:12px;">Speichern</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Abbrechen</button>';
+  openModal(h);
+  document.getElementById('zlZielOk').onclick = function(){ var v = parseFloat(String(document.getElementById('zlZielWert').value).replace(',', '.')); if(!v || v <= 0){ toast('Bitte Betrag eingeben'); return; } pzEinstSpeichern({ id: 'zielStundenlohn', wert: v }, function(){ closeModal(); render(); toast('Ziel gespeichert'); }); };
+}
 function renderStatistik(){
   var html = '';
   var subTab = state.statSubTab || 'pruefungen';
@@ -15418,6 +15558,7 @@ function renderStatistik(){
   if(istVollsicht()) subTabs.splice(1, 0, {key:'kunden', label:'&#127942; Beste Kunden'});
   if(istVollsicht()) subTabs.splice(1, 0, {key:'auswertung', label:'&#128200; Auswertung'});
   subTabs.splice(1, 0, {key:'jahre', label:'&#128197; Jahresvergleich'});
+  if(istVollsicht()) subTabs.splice(2, 0, {key:'lohn', label:'&#9201;&#65039; Zeit &amp; Stundenlohn'});
   if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'&#128201; Lager-Verbrauch'});
   subTabs.push({key:'getraenke', label:'&#127866; Soda / Bier / CO2'});
   html += '<div class="statTabs">';
@@ -15767,6 +15908,7 @@ function renderStatistik(){
   }
 
   if(subTab === 'jahre'){ html += statJahresvergleichHtml(); }
+  if(subTab === 'lohn' && istVollsicht()){ html += statZeitLohnHtml(); }
   if(subTab === 'neukauf'){
     var nkJetzt = new Date().getFullYear();
     var nkStart = 2026;
@@ -30906,6 +31048,11 @@ function bindDynamic(){
     bsvDruckenOderTeilen(buildStatistikDruckHtml(state.statFilter || 'tag'), 'Statistik.pdf');
   };
 
+  document.querySelectorAll('.zlTage').forEach(function(b){ b.onclick = function(){ state.zlTage = parseInt(b.getAttribute('data-t'), 10); render(); }; });
+  document.querySelectorAll('.zlSort').forEach(function(b){ b.onclick = function(){ state.zlSort = b.getAttribute('data-s'); render(); }; });
+  document.querySelectorAll('.zlKunde').forEach(function(b){ b.onclick = function(){ modalZlKunde(b.getAttribute('data-kid')); }; });
+  var zlA = document.getElementById('zlAlle'); if(zlA) zlA.onclick = function(){ state.zlAlle = true; render(); };
+  var zlZ = document.getElementById('zlZiel'); if(zlZ) zlZ.onclick = modalZlZiel;
   var sjZ = document.getElementById('sjZur'); if(sjZ) sjZ.onclick = function(){ state.sjJahr = (state.sjJahr || new Date().getFullYear()) - 1; render(); };
   var sjV = document.getElementById('sjVor'); if(sjV) sjV.onclick = function(){ state.sjJahr = (state.sjJahr || new Date().getFullYear()) + 1; render(); };
   document.querySelectorAll('.sjMet').forEach(function(b){ b.onclick = function(){ state.sjMetrik = b.getAttribute('data-m'); render(); }; });
