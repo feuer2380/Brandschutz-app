@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-27 11:15';
-var APP_VERSION_TEXT = '27.12. 11:15';
+var APP_VERSION = '2026-12-27 12:40';
+var APP_VERSION_TEXT = '27.12. 12:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -6933,6 +6933,7 @@ var TREUE_PREISLISTE = [
   { gruppe: 'Häufig', artikel: [
     { id: 'co2_425', name: 'CO2-Füllung 425 g', netto: 5.75, co2: 425 },
     { id: 'pr_2_12', name: 'Überprüfung Feuerlöscher 2-12 kg', netto: 16.00 },
+    { id: 'pr_gemeinde', name: 'Überprüfung Feuerlöscher Gemeinde (Sonderpreis)', netto: 8.50 },
     { id: 'pr_12_50', name: 'Überprüfung Feuerlöscher 12-50 kg', netto: 61.60 },
     { id: 'pr_protex', name: 'Überprüfung Feuerlöscher Protex neu', netto: 16.50 }
   ]},
@@ -15371,6 +15372,9 @@ function statJahresvergleichHtml(){
 // ---------- Zeit & Stundenlohn pro Kunde und Mitarbeiter ----------
 function zlTechnikerLohn(){ var a = treueArtikel('6050'); return a && a.netto ? Number(a.netto) : 87; }
 function zlPruefPreis(){ var a = treueArtikel('pr_2_12'); return a && a.netto ? Number(a.netto) : 16; }
+function zlGemeindePreis(){ var a = treueArtikel('pr_gemeinde'); return a && a.netto ? Number(a.netto) : 8.5; }
+function zlIstGemeinde(k){ return !!(k && /gemeinde/i.test(String(k.name || '') + ' ' + String(k.objekt || ''))); }
+function zlPruefPreisKunde(k){ return zlIstGemeinde(k) ? zlGemeindePreis() : zlPruefPreis(); }
 function zlZielLohn(){ var e = (state.einstellungen || []).filter(function(x){ return x && x.id === 'zielStundenlohn'; })[0]; return e && e.wert ? Number(e.wert) : zlTechnikerLohn(); }
 function zlBesuche(tage){
   var seit = Date.now() - (tage || 365) * 864e5, besuche = [], belegt = {};
@@ -15418,7 +15422,7 @@ function zlBesuche(tage){
       benutzt[key] = 1; v.euro += Number(r.betrag) || 0;
     });
     v.netto = v.euro / 1.2; v.geschaetzt = false;
-    if(!v.netto && v.ger){ v.netto = v.ger * zlPruefPreis(); v.geschaetzt = true; }
+    if(!v.netto && v.ger){ v.netto = v.ger * zlPruefPreisKunde(k); v.geschaetzt = true; }
   });
   return besuche;
 }
@@ -15455,7 +15459,9 @@ function statZeitLohnHtml(){
   h += bx(proG === null ? '&ndash;' : euro2(proG * tl / 60), 'Arbeitswert pro Löscher', proG !== null && proG > breakMin ? '#ff6e6e' : '#7ee38a');
   h += bx(euro2(pp), 'Preis Überprüfung 2&ndash;12 kg');
   h += '</div>';
-  h += '<div style="font-size:13px; margin-top:10px; line-height:1.45;">Bis <b style="color:#ffc400;">' + (Math.round(breakMin * 10) / 10).toString().replace('.', ',') + ' Minuten pro Löscher</b> ist die Überprüfung mit dem Technikerlohn gedeckt (Material und Fahrt extra).' + (proG !== null ? (proG <= breakMin ? ' <b style="color:#7ee38a;">Ihr liegt darunter &ndash; passt.</b>' : ' <b style="color:#ff6e6e;">Ihr liegt darüber &ndash; die Überprüfung deckt die Zeit nicht.</b>') : '') + '</div>';
+  var gp = zlGemeindePreis(), breakG = gp / tl * 60;
+  h += '<div style="font-size:13px; margin-top:8px; line-height:1.45;">&#127963;&#65039; Gemeinden (Sonderpreis <b>' + euro2(gp) + '</b>): gedeckt bis <b style="color:#ffc400;">' + (Math.round(breakG * 10) / 10).toString().replace('.', ',') + ' Minuten pro Löscher</b>.</div>';
+  h += '<div style="font-size:13px; margin-top:6px; line-height:1.45;">Normalpreis: bis <b style="color:#ffc400;">' + (Math.round(breakMin * 10) / 10).toString().replace('.', ',') + ' Minuten pro Löscher</b> ist die Überprüfung mit dem Technikerlohn gedeckt (Material und Fahrt extra).' + (proG !== null ? (proG <= breakMin ? ' <b style="color:#7ee38a;">Ihr liegt darunter &ndash; passt.</b>' : ' <b style="color:#ff6e6e;">Ihr liegt darüber &ndash; die Überprüfung deckt die Zeit nicht.</b>') : '') + '</div>';
   h += '</div>';
   // Pro Mitarbeiter
   var ma = {};
@@ -15478,18 +15484,51 @@ function statZeitLohnHtml(){
     if(sort === 'umsatz') return b.eur - a.eur;
     var la = a.lohn === null ? 1e9 : a.lohn, lb = b.lohn === null ? 1e9 : b.lohn; return la - lb;
   });
-  h += '<div class="card" style="padding:12px;"><div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;"><b style="flex:1; font-size:17px;">&#127970; Pro Kunde</b>';
-  [['lohn', 'Schlechtester Lohn'], ['zeit', 'Meiste Zeit'], ['umsatz', 'Umsatz']].forEach(function(x){ h += '<button type="button" class="hgChip zlSort' + (sort === x[0] ? ' active' : '') + '" data-s="' + x[0] + '" style="padding:4px 8px; font-size:12px; font-weight:800;">' + x[1] + '</button>'; });
-  h += '</div>';
-  if(!kl.length) h += '<div class="meta" style="margin-top:8px;">Noch keine Besuche. Beim Kunden den <b>QR-Code scannen &rarr; Ankommen</b> und beim Gehen wieder scannen. Ohne Stempeln rechnet die App aus den Uhrzeiten der Prüfungen (ab 2 Geräten).</div>';
-  var maxMin = kl.reduce(function(m0, z){ return Math.max(m0, z.min); }, 1);
-  kl.slice(0, state.zlAlle ? 999 : 25).forEach(function(z, i){
-    h += '<div class="zlKunde" data-kid="' + z.k.id + '" style="cursor:pointer; padding:8px 0;' + (i ? ' border-top:1px solid #6b5f55;' : '') + '"><div style="display:flex; justify-content:space-between; gap:8px;"><b style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(kundeAnzeigeName(z.k)) + '</b><b style="white-space:nowrap; color:' + lohnF(z.lohn) + ';">' + (z.lohn === null ? 'keine Rechnung' : (z.gesch ? '~' : '') + euro(z.lohn) + '/Std.') + '</b></div>';
-    h += '<div style="font-size:13px; color:#efe7dd;">' + std(z.min) + ' &middot; ' + z.n + ' Besuch' + (z.n === 1 ? '' : 'e') + ' &middot; ' + z.ger + ' Geräte' + (z.ger ? ' (' + Math.round(z.min / z.ger * 10) / 10 + ' Min./Gerät)' : '') + (z.eur ? ' &middot; ' + (z.gesch ? 'ca. ' : '') + euro(z.eur) + ' netto' : '') + '</div>';
-    h += '<div style="height:6px; background:rgba(255,255,255,.12); border-radius:3px; margin-top:4px;"><div style="width:' + Math.round(z.min * 100 / maxMin) + '%; height:100%; background:' + lohnF(z.lohn) + '; border-radius:3px;"></div></div></div>';
+  // Urteil je Kunde: passt / knapp / zu billig + Preisvorschlag
+  var pp0 = zlPruefPreis();
+  var vz = function(v){ var r = Math.round(v * 100) / 100; return (r > 0 ? '+' : (r < 0 ? '&minus;' : '&plusmn;')) + Math.abs(r).toFixed(2).replace('.', ',') + ' €'; };
+  var urteil = function(z){
+    var pp0 = zlPruefPreisKunde(z.k), gem = zlIstGemeinde(z.k);
+    if(z.lohn === null) return { k: 'leer', f: '#a89f94', ic: '&#10067;', t: 'Keine Daten', satz: 'Noch kein Umsatz bekannt.', diff: null, preis: '' };
+    var diff = z.eur - z.minE / 60 * ziel; // Ergebnis gegenueber Technikerlohn
+    var vorschlag = z.ger ? Math.ceil((pp0 - diff / z.ger) * 2) / 2 : null;
+    var jetztT = euro2(pp0) + (gem ? ' (Gemeinde)' : '');
+    if(z.lohn >= ziel) return { k: 'gut', f: '#5fd16a', ic: '&#128077;', t: 'Passt', satz: 'Preis passt &ndash; hier verdient ihr gut.', diff: diff, preis: 'Preis pro Löscher: <b>' + jetztT + '</b> &ndash; so lassen.' };
+    var plus = vorschlag !== null ? vorschlag - pp0 : null;
+    var preisZ = vorschlag !== null ? 'Preis pro Löscher: ' + jetztT + ' &rarr; <b>' + euro2(vorschlag) + '</b> <b style="color:#ff8a65;">(' + vz(plus) + ')</b>' : '';
+    if(z.lohn >= ziel * 0.85) return { k: 'knapp', f: '#ffc400', ic: '&#9995;', t: 'Knapp', satz: 'Gerade noch in Ordnung &ndash; nicht billiger machen.', diff: diff, preis: preisZ };
+    return { k: 'schlecht', f: '#ff5252', ic: '&#128078;', t: 'Zu billig', satz: 'Zu wenig verdient &ndash; Preis erhöhen.', diff: diff, preis: preisZ };
+  };
+  var nGut = 0, nKn = 0, nSch = 0;
+  kl.forEach(function(z){ z.u = urteil(z); if(z.u.k === 'gut') nGut++; else if(z.u.k === 'knapp') nKn++; else if(z.u.k === 'schlecht') nSch++; });
+  var uf = state.zlUrteil || '';
+  h += '<div style="display:flex; align-items:center; margin:16px 2px 8px;"><b style="flex:1; font-size:18px; color:#fff;">&#127970; Wie passt der Preis?</b></div>';
+  h += '<div style="display:flex; gap:6px; margin-bottom:10px;">';
+  [['gut', '&#128077;', 'Passt', nGut, '#5fd16a'], ['knapp', '&#9995;', 'Knapp', nKn, '#ffc400'], ['schlecht', '&#128078;', 'Zu billig', nSch, '#ff5252']].forEach(function(x){
+    var an = uf === x[0];
+    h += '<button type="button" class="zlUrteil" data-u="' + x[0] + '" style="flex:1; border-radius:12px; padding:6px 4px; text-align:center; cursor:pointer; border:2px solid ' + x[4] + '; background:' + (an ? x[4] : 'rgba(70,60,52,.85)') + '; color:' + (an ? '#2b2520' : '#fff') + '; font-weight:800; font-size:13px;">' + x[1] + ' <b style="font-size:17px;">' + x[3] + '</b> ' + x[2] + '</button>';
   });
-  if(kl.length > 25 && !state.zlAlle) h += '<button type="button" class="btn small secondary" id="zlAlle" style="margin-top:8px;">Alle ' + kl.length + ' zeigen</button>';
-  h += '<div style="font-size:11.5px; color:#cfc6bb; margin-top:8px;">Stundenlohn = Rechnungen (netto) am Besuchstag bis 3 Tage danach, geteilt durch die Zeit vor Ort. Ohne Rechnung (~): Geräte &times; Überprüfungspreis ' + euro2(zlPruefPreis()) + '. Grün = Ziel erreicht, gelb = knapp, rot = unter 70 %. Fahrzeit ist nicht dabei.</div></div>';
+  h += '</div>';
+  if(uf) h += '<div style="font-size:12.5px; color:#efe7dd; margin:-4px 2px 8px;">Nur „' + ({ gut: 'Passt', knapp: 'Knapp', schlecht: 'Zu billig' })[uf] + '“ &ndash; nochmal antippen zeigt alle.</div>';
+  var klF = uf ? kl.filter(function(z){ return z.u.k === uf; }) : kl;
+  // Reihenfolge: zuerst zu billig, dann knapp, dann passt
+  var rang = { schlecht: 0, knapp: 1, gut: 2, leer: 3 };
+  klF.sort(function(a1, b1){ return (rang[a1.u.k] - rang[b1.u.k]) || ((a1.lohn || 0) - (b1.lohn || 0)); });
+  if(!kl.length) h += '<div class="card"><div class="meta">Noch keine Besuche. Beim Kunden den <b>QR-Code scannen &rarr; Ankommen</b> und beim Gehen wieder scannen. Ohne Stempeln rechnet die App aus den Uhrzeiten der Prüfungen (ab 2 Geräten).</div></div>';
+  var komma = function(v){ return (Math.round(v * 10) / 10).toFixed(1).replace('.', ','); };
+  klF.slice(0, state.zlAlle ? 999 : 25).forEach(function(z){
+    var u = z.u;
+    var obj = String(z.k.objekt || '').replace(/^Objekt:\s*/i, '').trim();
+    var dE = u.diff === null ? '' : (u.diff >= 0 ? '+' : '&minus;') + Math.abs(Math.round(u.diff)) + ' €';
+    h += '<div class="card zlKunde" data-kid="' + z.k.id + '" style="cursor:pointer; padding:8px 10px; margin-bottom:7px; border-left:5px solid ' + u.f + ' !important;">';
+    h += '<div style="display:flex; align-items:center; gap:8px;"><div style="flex:1; min-width:0; font-weight:800; font-size:14px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + escapeHtml(z.k.name || kundeAnzeigeName(z.k)) + (obj ? ' <span style="font-weight:600; color:#efe7dd;">&middot; ' + escapeHtml(obj) + '</span>' : '') + '</div>';
+    h += '<span style="flex-shrink:0; background:' + u.f + '; color:#2b2520; border-radius:10px; padding:2px 8px; font-weight:900; font-size:12.5px; white-space:nowrap;">' + u.ic + ' ' + (dE || u.t) + '</span></div>';
+    var pz = u.preis ? u.preis.replace(/^Preis pro Löscher: /, '') : '';
+    h += '<div style="font-size:12.5px; margin-top:3px; color:#efe7dd; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (pz ? '&#129519; ' + pz + ' &middot; ' : '') + std(z.min) + ' &middot; ' + z.ger + ' Stk.' + (z.gesch ? ' &middot; ~' : '') + '</div>';
+    h += '</div>';
+  });
+  if(klF.length > 25 && !state.zlAlle) h += '<button type="button" class="btn small secondary block" id="zlAlle" style="margin:4px 0 8px;">Alle ' + klF.length + ' zeigen</button>';
+  h += '<div style="font-size:11.5px; color:#cfc6bb; margin:4px 2px 0;">Die Zahl rechts: <b>+</b> = so viel mehr als der Technikerlohn (' + euro(ziel) + '/Std.) verdient, <b>&minus;</b> = so viel fehlt. &#128077; Passt = mindestens ' + euro(ziel) + ' pro Stunde. &#9995; Knapp = etwas darunter. &#128078; Zu billig = deutlich darunter. ~ = ohne Rechnung in der App, gerechnet mit ' + euro2(zlPruefPreis()) + ' pro Löscher, bei Gemeinden mit ' + euro2(zlGemeindePreis()) + '. Fahrzeit ist nicht dabei.</div>';
   return h;
 }
 function modalZlKunde(kid){
@@ -31049,6 +31088,7 @@ function bindDynamic(){
   };
 
   document.querySelectorAll('.zlTage').forEach(function(b){ b.onclick = function(){ state.zlTage = parseInt(b.getAttribute('data-t'), 10); render(); }; });
+  document.querySelectorAll('.zlUrteil').forEach(function(b){ b.onclick = function(){ var u = b.getAttribute('data-u'); state.zlUrteil = state.zlUrteil === u ? '' : u; render(); }; });
   document.querySelectorAll('.zlSort').forEach(function(b){ b.onclick = function(){ state.zlSort = b.getAttribute('data-s'); render(); }; });
   document.querySelectorAll('.zlKunde').forEach(function(b){ b.onclick = function(){ modalZlKunde(b.getAttribute('data-kid')); }; });
   var zlA = document.getElementById('zlAlle'); if(zlA) zlA.onclick = function(){ state.zlAlle = true; render(); };
