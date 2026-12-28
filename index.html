@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-27 22:30';
-var APP_VERSION_TEXT = '27.12. 22:30';
+var APP_VERSION = '2026-12-27 23:20';
+var APP_VERSION_TEXT = '27.12. 23:20';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -15551,6 +15551,88 @@ function modalZlZiel(){
   openModal(h);
   document.getElementById('zlZielOk').onclick = function(){ var v = parseFloat(String(document.getElementById('zlZielWert').value).replace(',', '.')); if(!v || v <= 0){ toast('Bitte Betrag eingeben'); return; } pzEinstSpeichern({ id: 'zielStundenlohn', wert: v }, function(){ closeModal(); render(); toast('Ziel gespeichert'); }); };
 }
+// ---------- Verkaufschancen: auszuscheidende und fluorhaltige Loescher ----------
+function vkNeukaufPreis(){ var e = (state.einstellungen || []).filter(function(x){ return x && x.id === 'vkNeukaufPreis'; })[0]; return e && e.wert ? Number(e.wert) : 132; }
+function vkDaten(){
+  var J = new Date().getFullYear(), pro = {};
+  (state.geraete || []).forEach(function(g){
+    if(!g || g.geloescht || g.ausgeschieden) return;
+    if(String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return;
+    var k = kundeById(g.kundeId); if(!k || k.geloescht || k.papierkorb || k.stillgelegt) return;
+    var bj = parseInt(g.baujahr, 10), ausJ = null;
+    if(bj) ausJ = bj + (geraetIstJohnson(g) ? 6 : 20);
+    var art = null, jahr = null;
+    if(ausJ && ausJ <= J + 1) { art = 'jetzt'; jahr = ausJ; }
+    else if(ausJ && ausJ <= J + 3) { art = 'bald'; jahr = ausJ; }
+    var fluor = false, fluorJ = null;
+    try{ if(bioStufe(g)){ fluor = true; fluorJ = bioJetzt(g) ? J : (bioNaechstesJahr(g) || BIO_FRIST_JAHR); } }catch(eF){}
+    if(!art && !fluor) return;
+    var e = pro[k.id] || (pro[k.id] = { k: k, jetzt: [], bald: [], fluor: [], n: 0 });
+    if(art === 'jetzt') e.jetzt.push({ g: g, jahr: jahr });
+    else if(art === 'bald') e.bald.push({ g: g, jahr: jahr });
+    else if(fluor) e.fluor.push({ g: g, jahr: fluorJ });
+    e.n++;
+  });
+  return Object.keys(pro).map(function(id){ return pro[id]; });
+}
+function vkTypKurz(liste){
+  var t = {}; liste.forEach(function(x){ var n = String(x.g.typ || '').replace(/^.*?-\s*/, '').split(/\s+/).slice(0, 2).join(' ') || 'Löscher'; t[n] = (t[n] || 0) + 1; });
+  return Object.keys(t).slice(0, 2).join(', ');
+}
+function statChancenHtml(){
+  var J = new Date().getFullYear(), preis = vkNeukaufPreis();
+  var daten = vkDaten();
+  var nJ = 0, nB = 0, nF = 0;
+  daten.forEach(function(e){ nJ += e.jetzt.length; nB += e.bald.length; nF += e.fluor.length; });
+  var euro = function(v){ return 'ca. ' + Math.round(v).toLocaleString('de-AT') + ' €'; };
+  var f = state.vkFilter || 'alle';
+  var kach = function(ic, z, t, farbe, bg, key){ var an = f === key; return '<div class="vkKachel" data-f="' + key + '" style="flex:1; min-width:0; cursor:pointer; text-align:center; border-radius:14px; padding:9px 3px; border:2px solid ' + farbe + '; background:' + bg + ';' + (an ? ' box-shadow:0 0 0 3px ' + farbe + '55;' : '') + '"><div style="font-size:18px;">' + ic + '</div><div style="font-size:24px; font-weight:900; line-height:1.1; color:' + farbe + ';">' + z + '</div><div style="font-size:11.5px; color:#efe7dd; line-height:1.2;">' + t + '</div></div>'; };
+  var h = '<div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;"><span style="font-size:32px;">&#129309;</span><div><div style="font-size:21px; font-weight:900; color:#fff;">Verkaufschancen</div><div style="font-size:13px; color:#efe7dd;">Löscher, die getauscht werden müssen &ndash; deine Anrufliste</div></div></div>';
+  h += '<div style="display:flex; gap:6px; margin-bottom:6px;">';
+  h += kach('&#129519;', nJ, 'Auszuscheiden<br>bis ' + (J + 1), '#ff6e6e', 'rgba(229,57,53,.18)', 'jetzt');
+  h += kach('&#128197;', nB, 'Austausch<br>' + (J + 2) + '&ndash;' + (J + 3), '#ffc400', 'rgba(255,196,0,.14)', 'bald');
+  h += kach('&#129514;', nF, 'Fluorhaltig<br>bis 2030', '#4fc3f7', 'rgba(79,195,247,.14)', 'fluor');
+  h += '</div>';
+  h += '<div class="card" style="padding:10px; text-align:center; margin-bottom:10px; border-color:#5fae66 !important;"><span style="font-size:14px;">&#128176; Chance gesamt: </span><b style="font-size:20px; color:#7ee38a;">' + euro((nJ + nB + nF) * preis) + '</b><div style="font-size:12px; color:#efe7dd;">' + (nJ + nB + nF) + ' Löscher &times; Neukaufpreis ' + preis + ' € <button type="button" class="hgChip" id="vkPreis" style="padding:2px 8px; font-size:11.5px; margin-left:4px;">ändern</button></div></div>';
+  // Filter
+  h += '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">';
+  [['alle', '&#128101; Alle (' + daten.length + ' Kunden)'], ['jetzt', '&#129519; Bis ' + (J + 1)], ['bald', '&#128197; ' + (J + 2) + '&ndash;' + (J + 3)], ['fluor', '&#129514; Fluorhaltig']].forEach(function(x){ h += '<button type="button" class="hgChip vkF' + (f === x[0] ? ' active' : '') + '" data-f="' + x[0] + '" style="padding:6px 11px; font-size:13px; font-weight:800;">' + x[1] + '</button>'; });
+  h += '</div>';
+  var liste = daten.filter(function(e){ return f === 'alle' || e[f].length; });
+  var wert = function(e){ return f === 'alle' ? e.n : e[f].length; };
+  liste.sort(function(a, b){ return wert(b) - wert(a) || b.jetzt.length - a.jetzt.length || String(a.k.name || '').localeCompare(String(b.k.name || '')); });
+  if(!liste.length) h += '<div class="card"><div class="meta">Keine Löscher in dieser Auswahl. &#128077;</div></div>';
+  liste.slice(0, state.vkAlle ? 999 : 20).forEach(function(e){
+    var k = e.k, obj = String(k.objekt || '').replace(/^Objekt:\s*/i, '').trim();
+    var rand = e.jetzt.length ? '#e53935' : (e.bald.length ? '#ffc400' : '#4fc3f7');
+    var schild = function(ic, txt, bg, fg){ return '<span style="display:inline-block; background:' + bg + '; color:' + fg + '; border-radius:999px; padding:2px 9px; font-size:12.5px; font-weight:800; margin:4px 5px 0 0;">' + ic + ' ' + txt + '</span>'; };
+    var sch = '';
+    if(e.jetzt.length && (f === 'alle' || f === 'jetzt')) sch += schild('&#8987;', e.jetzt.length + ' &times; 20 Jahre (' + (e.jetzt.some(function(x){ return x.jahr < J; }) ? 'überfällig' : e.jetzt.map(function(x){ return x.jahr; }).sort().pop()) + ')', '#5a2a20', '#ffab91');
+    if(e.bald.length && (f === 'alle' || f === 'bald')) sch += schild('&#128197;', e.bald.length + ' &times; ' + e.bald.map(function(x){ return x.jahr; }).sort()[0] + (e.bald.some(function(x){ return x.jahr !== e.bald[0].jahr; }) ? '+' : ''), '#4a3a12', '#ffd54f');
+    if(e.fluor.length && (f === 'alle' || f === 'fluor')){ var fj = e.fluor.map(function(x){ return x.jahr; }).sort()[0]; sch += schild('&#129514;', e.fluor.length + ' &times; fluorhaltig ' + vkTypKurz(e.fluor) + (fj > J ? ' &ndash; Innenrevision ' + fj : ''), '#16384a', '#81d4fa'); }
+    var tel = String(k.telefon || '').replace(/[^0-9+]/g, '');
+    h += '<div class="card" style="padding:10px; margin-bottom:8px; border-left:5px solid ' + rand + ' !important;">';
+    h += '<div class="vkKunde" data-kid="' + k.id + '" style="cursor:pointer; display:flex; gap:10px; align-items:flex-start;"><span style="font-size:24px; flex-shrink:0;">' + (typeof pruefKundeSymbol === 'function' ? pruefKundeSymbol(k) : '&#127970;') + '</span><div style="flex:1; min-width:0;"><div style="display:flex; gap:8px; align-items:flex-start;"><b style="flex:1; font-size:15px; line-height:1.2;">' + escapeHtml(k.name || kundeAnzeigeName(k)) + '</b><b style="color:#7ee38a; white-space:nowrap;">' + euro(wert(e) * preis) + '</b></div>' + (obj ? '<div style="font-size:12.5px; color:#efe7dd;">&#128205; ' + escapeHtml(obj) + '</div>' : '') + '<div>' + sch + '</div></div><span style="font-size:20px; color:#cfc6bb;">&#8250;</span></div>';
+    var sb = 'flex:1; text-align:center; text-decoration:none; background:rgba(255,255,255,.1); color:#fff; border:1px solid #8a7c70; border-radius:10px; padding:6px 3px; font-size:13px; font-weight:800; cursor:pointer;';
+    h += '<div style="display:flex; gap:6px; margin-top:8px;">' + (tel ? '<a href="tel:' + escapeHtml(tel) + '" style="' + sb + '">&#128222; Anrufen</a>' : '<span style="' + sb + ' opacity:.45;">&#128222; keine Nr.</span>') + '<button type="button" class="vkAngebot" data-kid="' + k.id + '" style="' + sb + '">&#128196; Angebot</button><button type="button" class="vkTermin" data-kid="' + k.id + '" style="' + sb + '">&#128197; Termin</button></div>';
+    h += '</div>';
+  });
+  if(liste.length > 20 && !state.vkAlle) h += '<button type="button" class="btn small secondary block" id="vkAlle" style="margin-bottom:10px;">&#8964; ' + (liste.length - 20) + ' weitere Kunden anzeigen</button>';
+  h += '<div class="card" style="padding:10px;"><div style="font-size:12.5px; color:#efe7dd; line-height:1.45;">&#9432;&#65039; Antippen: alle betroffenen Löscher mit Standort und Seriennummer. Ausgeschiedene Löscher und stillgelegte Kunden fallen automatisch weg. Jeder Löscher zählt nur einmal. Sortiert nach größter Chance.</div></div>';
+  return h;
+}
+function modalVkKunde(kid){
+  var e = vkDaten().filter(function(x){ return x.k.id === kid; })[0]; if(!e) return;
+  var J = new Date().getFullYear();
+  var h = '<h2>' + escapeHtml(kundeAnzeigeName(e.k)) + '</h2><div class="meta" style="margin-bottom:8px;">Löscher zum Tauschen</div>';
+  var zeile = function(x, grund){ var g = x.g; return '<div style="border-bottom:1px solid #eee2d3; padding:7px 0;"><b>' + escapeHtml(g.typ || 'Löscher') + '</b><div class="meta">' + grund + (g.standort ? ' &middot; &#128205; ' + escapeHtml(g.standort) : '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + (g.baujahr ? ' &middot; Bj. ' + escapeHtml(String(g.baujahr)) : '') + '</div></div>'; };
+  e.jetzt.forEach(function(x){ h += zeile(x, '&#8987; 20 Jahre ' + (x.jahr < J ? '(überfällig seit ' + x.jahr + ')' : x.jahr)); });
+  e.bald.forEach(function(x){ h += zeile(x, '&#128197; auszuscheiden ' + x.jahr); });
+  e.fluor.forEach(function(x){ h += zeile(x, '&#129514; fluorhaltig &ndash; umstellen ' + (x.jahr <= J ? 'jetzt' : x.jahr)); });
+  h += '<button class="btn block" id="vkZumKunden" style="margin-top:12px;">Zum Kunden</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Schließen</button>';
+  openModal(h);
+  document.getElementById('vkZumKunden').onclick = function(){ closeModal(); state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); try{ window.scrollTo(0, 0); }catch(eS){} };
+}
 function renderStatistik(){
   var html = '';
   var subTab = state.statSubTab || 'pruefungen';
@@ -15602,6 +15684,7 @@ function renderStatistik(){
   if(istVollsicht()) subTabs.splice(1, 0, {key:'auswertung', label:'&#128200; Auswertung'});
   subTabs.splice(1, 0, {key:'jahre', label:'&#128197; Jahresvergleich'});
   if(istVollsicht()) subTabs.splice(2, 0, {key:'lohn', label:'&#128200; Preisanalyse'});
+  if(istVollsicht()) subTabs.splice(3, 0, {key:'chancen', label:'&#129309; Verkaufschancen'});
   if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'&#128201; Lager-Verbrauch'});
   subTabs.push({key:'getraenke', label:'&#127866; Soda / Bier / CO2'});
   html += '<div class="statTabs">';
@@ -15952,6 +16035,7 @@ function renderStatistik(){
 
   if(subTab === 'jahre'){ html += statJahresvergleichHtml(); }
   if(subTab === 'lohn' && istVollsicht()){ html += statZeitLohnHtml(); }
+  if(subTab === 'chancen' && istVollsicht()){ html += statChancenHtml(); }
   if(subTab === 'neukauf'){
     var nkJetzt = new Date().getFullYear();
     var nkStart = 2026;
@@ -31100,6 +31184,15 @@ function bindDynamic(){
   var zlR = document.getElementById('zlRuest'); if(zlR) zlR.onclick = function(){
     openModal('<h2>&#128295; Zeit pro Besuch dazu</h2><div class="meta" style="margin-bottom:8px;">Wenn nicht gestempelt wurde, kennt die App nur die Uhrzeiten der Prüfungen. Für Herrichten, Mängel aufschreiben, Bericht und Unterschrift kommt pro Besuch diese Zeit dazu.</div><label>Minuten pro Besuch</label><input type="number" id="zlRuestWert" inputmode="numeric" value="' + zlRuestMin() + '"><button class="btn block" id="zlRuestOk" style="margin-top:12px;">Speichern</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Abbrechen</button>');
     document.getElementById('zlRuestOk').onclick = function(){ var v = parseInt(document.getElementById('zlRuestWert').value, 10); if(isNaN(v) || v < 0){ toast('Bitte Minuten eingeben'); return; } pzEinstSpeichern({ id: 'zlRuestzeit', wert: v }, function(){ closeModal(); render(); toast('Gespeichert'); }); };
+  };
+  document.querySelectorAll('.vkF, .vkKachel').forEach(function(b){ b.onclick = function(){ var v = b.getAttribute('data-f'); state.vkFilter = (b.classList.contains('vkKachel') && state.vkFilter === v) ? 'alle' : v; render(); }; });
+  document.querySelectorAll('.vkKunde').forEach(function(b){ b.onclick = function(){ modalVkKunde(b.getAttribute('data-kid')); }; });
+  document.querySelectorAll('.vkAngebot').forEach(function(b){ b.onclick = function(){ modalVkKunde(b.getAttribute('data-kid')); }; });
+  document.querySelectorAll('.vkTermin').forEach(function(b){ b.onclick = function(){ var kid = b.getAttribute('data-kid'), k = kundeById(kid); modalKalenderTermin(null, heuteLokalIso()); setTimeout(function(){ var hi = document.getElementById('ktKundeId'), ki = document.getElementById('ktKunde'); if(hi) hi.value = kid; if(ki && k) ki.value = k.name || ''; var no = document.getElementById('ktNotiz'); if(no && !no.value) no.value = 'Löscher tauschen (Verkaufschance)'; }, 50); }; });
+  var vkA = document.getElementById('vkAlle'); if(vkA) vkA.onclick = function(){ state.vkAlle = true; render(); };
+  var vkP = document.getElementById('vkPreis'); if(vkP) vkP.onclick = function(){
+    openModal('<h2>Neukaufpreis</h2><div class="meta" style="margin-bottom:8px;">Durchschnittlicher Preis für einen neuen Löscher (für die Chance-Rechnung).</div><label>€ pro Löscher</label><input type="number" id="vkPreisWert" inputmode="decimal" value="' + vkNeukaufPreis() + '"><button class="btn block" id="vkPreisOk" style="margin-top:12px;">Speichern</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Abbrechen</button>');
+    document.getElementById('vkPreisOk').onclick = function(){ var v = parseFloat(String(document.getElementById('vkPreisWert').value).replace(',', '.')); if(!v || v <= 0){ toast('Bitte Betrag eingeben'); return; } pzEinstSpeichern({ id: 'vkNeukaufPreis', wert: v }, function(){ closeModal(); render(); }); };
   };
   var sjZ = document.getElementById('sjZur'); if(sjZ) sjZ.onclick = function(){ state.sjJahr = (state.sjJahr || new Date().getFullYear()) - 1; render(); };
   var sjV = document.getElementById('sjVor'); if(sjV) sjV.onclick = function(){ state.sjJahr = (state.sjJahr || new Date().getFullYear()) + 1; render(); };
