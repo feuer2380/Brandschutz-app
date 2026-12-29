@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 16:55';
-var APP_VERSION_TEXT = '29.12. 16:55';
+var APP_VERSION = '2026-12-29 17:40';
+var APP_VERSION_TEXT = '29.12. 17:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10047,10 +10047,35 @@ function akkuKarteHtml(g){
   var l = akkuLetzter(g), n = l ? akkuNaechster(g, l) : '';
   var faellig = n && n <= heuteLokalIso();
   return '<div style="margin-top:6px; padding:8px 10px; background:' + (faellig ? '#fdecea' : '#eef7ee') + '; border:1px solid ' + (faellig ? '#f1a9a0' : '#bfe0c2') + '; border-radius:8px;">' +
-    '<div style="font-weight:700;">&#128267; Akkutausch</div>' +
-    '<div style="font-size:13px; margin-top:2px;">' + (l ? 'Zuletzt: <b>' + fmtDate(l) + '</b> &middot; Nächster: <b>' + fmtDate(n) + '</b>' + (faellig ? ' &ndash; <b style="color:#b71c1c;">fällig!</b>' : '') : 'Noch kein Akkutausch eingetragen') + '</div>' +
-    '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"><button type="button" class="btn small secondary" onclick="akkuScanOeffnen(\'BSV-AKKU:' + g.id + '\')">&#10003; Akku getauscht</button>' +
+    '<div style="font-weight:700;">&#128267; Akku</div>' + (g.akkuMessung ? '<div style="font-size:13px; margin-top:2px;">' + akkuMessungText(g.akkuMessung) + '</div>' : '') +
+    '<div style="font-size:13px; margin-top:2px;">' + (l ? 'Zuletzt getauscht: <b>' + fmtDate(l) + '</b> &middot; Richtwert (nur intern): ' + fmtDate(n) + (faellig ? ' &ndash; <b style="color:#b71c1c;">Akku besonders genau messen</b>' : '') : 'Noch kein Akkutausch eingetragen') + '<div class="meta">Jährlich bei der Wartung messen &ndash; Tausch nur, wenn der Messwert nicht passt.</div>' + '</div>' +
+    '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"><button type="button" class="btn small secondary" onclick="akkuScanOeffnen(\'BSV-AKKU:' + g.id + '\')">&#128267; Akku messen / tauschen</button>' +
     '<button type="button" class="btn small secondary" onclick="akkuEtikettDrucken(geraetById(\'' + g.id + '\'), akkuLetzter(geraetById(\'' + g.id + '\')) || heuteLokalIso())">&#9638; Akku-QR drucken</button></div></div>';
+}
+// ---------- Akku-Messung (Kapazitaetstester): ab 80 % i.O., 65-79 % Tausch empfohlen, unter 65 % sofort tauschen ----------
+function akkuNennAh(g){
+  if(g.akkuNennAh) return g.akkuNennAh;
+  var m = String((g.typ || '') + ' ' + (g.akkuTyp || '')).match(/(\d+[.,]?\d*)\s*ah/i);
+  return m ? parseFloat(m[1].replace(',', '.')) : 2.3;
+}
+function akkuBewerten(nenn, ist, volt){
+  var r = { prozent: null, stufe: '', text: '', farbe: '#888', spannungHinweis: '' };
+  if(nenn > 0 && ist >= 0 && ist !== null && !isNaN(ist)){
+    r.prozent = Math.round(ist / nenn * 100);
+    if(r.prozent >= 80){ r.stufe = 'ok'; r.text = 'Akku in Ordnung'; r.farbe = '#2e7d32'; }
+    else if(r.prozent >= 65){ r.stufe = 'empfohlen'; r.text = 'Akkutausch empfohlen'; r.farbe = '#ef6c00'; }
+    else { r.stufe = 'sofort'; r.text = 'Akku muss getauscht werden'; r.farbe = '#c62828'; }
+  }
+  if(volt && !isNaN(volt)){
+    if(volt > 13.5) r.spannungHinweis = 'Spannung über 13,5 V = Ladespannung (Akku hing noch an der Zentrale) – für die Bewertung abgeklemmt nachmessen.';
+    else if(volt < 12.4){ r.spannungHinweis = 'Ruhespannung unter 12,4 V – Akku schwach.'; if(r.stufe === 'ok'){ r.stufe = 'empfohlen'; r.text = 'Akkutausch empfohlen (Spannung zu niedrig)'; r.farbe = '#ef6c00'; } }
+  }
+  return r;
+}
+function akkuMessungText(m){
+  if(!m) return '';
+  var z = function(x){ return String(x).replace('.', ','); };
+  return 'Messung ' + fmtDate(m.datum) + ': ' + z(m.istAh) + ' Ah von ' + z(m.nennAh) + ' Ah (' + m.prozent + ' %)' + (m.volt ? ', ' + z(m.volt) + ' V' : '') + ' &ndash; ' + (m.stufe === 'ok' ? 'in Ordnung' : (m.stufe === 'empfohlen' ? 'Tausch empfohlen' : 'Tausch erforderlich'));
 }
 function akkuQrText(g){ return 'BSV-AKKU:' + g.id; }
 // Etikett 40 x 30 mm zum Aufkleben auf die Akkus: QR-Code + "Akku getauscht" + Datum + naechster Tausch
@@ -10063,7 +10088,7 @@ function akkuEtikettDrucken(g, datum){
     '<div style="font-family:Arial, sans-serif; color:#000; line-height:1.15; text-align:left; min-width:0;">' +
     '<div style="font-size:10px; font-weight:800;">AKKU</div><div style="font-size:7px;">getauscht am</div>' +
     '<div style="font-size:9px; font-weight:800;">' + fmtDate(datum) + '</div>' +
-    '<div style="font-size:6.5px; margin-top:0.8mm;">nächster Tausch</div><div style="font-size:8px; font-weight:700;">' + (naechst ? naechst.substring(5, 7) + '/' + naechst.substring(0, 4) : '') + '</div>' +
+    '<div style="font-size:6.5px; margin-top:0.8mm;">Prüfung: jährlich</div><div style="font-size:6.5px; font-weight:700;">Messung bei Wartung</div>' +
     (key && key !== 'RWA-Anlage' ? '<div style="font-size:6px; margin-top:0.8mm;">' + escapeHtml(key) + '</div>' : '') +
     '<div style="font-size:5.5px; margin-top:0.6mm;">Janiba Brandschutz</div></div></div>';
   try{ new QRCode(document.getElementById('qrEtikettZiel'), { text: akkuQrText(g), width: 280, height: 280, correctLevel: QRCode.CorrectLevel.M }); }catch(e){}
@@ -10079,7 +10104,17 @@ function akkuScanOeffnen(code){
   h += '<div class="meta">' + escapeHtml(k ? kundeAnzeigeName(k) + (k.objekt ? ' · ' + objektKurz(k) : '') : '') + '</div>';
   h += '<div class="card" style="margin-top:8px;"><div style="font-weight:700;">' + escapeHtml(g.typ || 'RWA') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
   h += '<div style="margin-top:6px;">Letzter Akkutausch: <b>' + (l ? fmtDate(l) : 'nicht eingetragen') + '</b></div>';
-  if(l) h += '<div>Nächster Tausch: <b>' + fmtDate(akkuNaechster(g, l)) + '</b></div>';
+  if(l) h += '<div class="meta">Richtwert (nur intern): ' + fmtDate(akkuNaechster(g, l)) + ' &ndash; jährlich messen, Tausch nur bei Bedarf.</div>';
+  h += '</div>';
+  h += '<div class="card" style="margin-top:10px; border:2px solid #9ccc65;"><div style="font-weight:800;">&#128267; Akku messen (Kapazitätstester)</div>';
+  h += '<div style="display:flex; gap:8px;"><div style="flex:1;"><label>Nennkapazität (Ah)</label><input type="text" inputmode="decimal" id="amNenn" value="' + String(akkuNennAh(g)).replace('.', ',') + '"></div>';
+  h += '<div style="flex:1;"><label>Gemessen (Ah)</label><input type="text" inputmode="decimal" id="amIst" placeholder="z.B. 1,71"></div>';
+  h += '<div style="flex:1;"><label>Spannung (V)</label><input type="text" inputmode="decimal" id="amVolt" placeholder="z.B. 12,8"></div></div>';
+  h += '<div id="amErg" style="margin-top:8px; padding:10px; border-radius:10px; background:#f3f3f3; font-weight:800;">Werte eintippen – die App sagt sofort, ob der Akku passt.</div>';
+  h += '<div class="meta" style="margin-top:4px;">Ab 80 % in Ordnung &middot; 65–79 % Tausch empfohlen &middot; unter 65 % sofort tauschen. Spannung abgeklemmt (Ruhespannung) messen.</div>';
+  h += '<label style="margin-top:8px;">&#128247; Foto vom Messgerät (Nachweis, optional)</label><input type="file" id="amFoto" accept="image/*" capture="environment"><div id="amFotoInfo" class="meta"></div>';
+  h += '<button class="btn block" id="amOk" style="margin-top:10px; background:#558b2f; border-color:#558b2f;">Messung speichern</button>';
+  if(g.akkuMessung) h += '<div class="meta" style="margin-top:6px;">Letzte: ' + akkuMessungText(g.akkuMessung) + '</div>';
   h += '</div>';
   h += '<label>Akkutausch am</label><input type="date" id="akDat" value="' + heuteLokalIso() + '">';
   h += '<label>Anzahl Akkus</label><input type="number" min="1" id="akAnz" value="' + (g.akkuAnzahl || 1) + '">';
@@ -10095,6 +10130,31 @@ function akkuScanOeffnen(code){
     dbPut('geraete', g, function(){ toast('Akkutausch ' + fmtDate(d) + ' eingetragen'); akkuScanOeffnen(code); });
   };
   document.getElementById('akEt').onclick = function(){ akkuEtikettDrucken(g, document.getElementById('akDat').value || l || heuteLokalIso()); };
+  var amZahl = function(id){ var v = String(document.getElementById(id).value || '').replace(',', '.').trim(); return v === '' ? null : parseFloat(v); };
+  var amFotoDaten = null;
+  var amZeigen = function(){
+    var b = akkuBewerten(amZahl('amNenn'), amZahl('amIst'), amZahl('amVolt')), el = document.getElementById('amErg');
+    if(b.prozent === null && !b.spannungHinweis){ el.style.background = '#f3f3f3'; el.style.color = ''; el.innerHTML = 'Werte eintippen – die App sagt sofort, ob der Akku passt.'; return b; }
+    el.style.background = b.prozent === null ? '#fff8e1' : b.farbe; el.style.color = b.prozent === null ? '#6d4c00' : '#fff';
+    el.innerHTML = (b.prozent !== null ? (b.stufe === 'ok' ? '&#10003; ' : '&#9888; ') + b.text + ' (' + b.prozent + ' %)' : '') + (b.spannungHinweis ? '<div style="font-weight:600; font-size:13px; margin-top:4px;">' + b.spannungHinweis + '</div>' : '');
+    return b;
+  };
+  ['amNenn', 'amIst', 'amVolt'].forEach(function(id){ document.getElementById(id).oninput = amZeigen; });
+  document.getElementById('amFoto').onchange = function(e){ var f = e.target.files && e.target.files[0]; if(!f) return; document.getElementById('amFotoInfo').textContent = 'Foto wird verkleinert …'; fotoKomprimieren(f, function(url){ amFotoDaten = url; document.getElementById('amFotoInfo').textContent = url ? '\u2713 Foto dabei' : 'Foto ging nicht'; }); };
+  document.getElementById('amOk').onclick = function(){
+    var nenn = amZahl('amNenn'), ist = amZahl('amIst'), volt = amZahl('amVolt');
+    if(!nenn || ist === null){ toast('Bitte Nennkapazität und gemessene Ah eintragen'); return; }
+    var b = akkuBewerten(nenn, ist, volt);
+    var m = { datum: heuteLokalIso(), nennAh: nenn, istAh: ist, volt: volt, prozent: b.prozent, stufe: b.stufe, von: lagerAktuellerBenutzer() };
+    g.akkuNennAh = nenn;
+    g.akkuMessungen = (g.akkuMessungen || []).concat([m]).slice(-20);
+    g.akkuMessung = m; if(amFotoDaten) g.akkuMessungFoto = amFotoDaten;
+    dbPut('geraete', g, function(){
+      toast(b.text + ' (' + b.prozent + ' %)');
+      if(b.stufe !== 'ok') customConfirm(b.text + ' (' + b.prozent + ' %). Wurde der Akku jetzt getauscht?', function(){ var d = heuteLokalIso(); g.akkuTauschDatum = d; g.letzterAkkutausch = d; dbPut('geraete', g, function(){ toast('Akkutausch eingetragen'); akkuScanOeffnen(code); }); });
+      else akkuScanOeffnen(code);
+    });
+  };
   if(key) document.getElementById('akRwa').onclick = function(){ closeModal(); rwaScanOeffnen(rwaQrText(g.kundeId, key)); };
 }
 function akkutauschStatus(g){
@@ -14849,7 +14909,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
       var istRauchmelder = (kat === 'Rauchmelder');
       var istRWA = (kat === 'RWA-Anlage');
       html += '<h3 style="margin:18px 0 6px 0; font-size:15px;">' + escapeHtml(kat) + '</h3>';
-      var standardSpalten = zeigtInnenrevision ? '<th>Baujahr</th><th>Letzte Innenrevision</th><th>Prüfdatum</th><th>nä. Prüfung</th><th>Innenrevision-Status</th>' : (istRauchmelder ? '<th>Baujahr</th><th>Ablauf (10 Jahre)</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : (istRWA ? '<th>Baujahr</th><th>Letzter Akkutausch</th><th>Nächster Akkutausch</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : '<th>Baujahr</th><th>Prüfdatum</th><th>nä. Prüfung</th>'));
+      var standardSpalten = zeigtInnenrevision ? '<th>Baujahr</th><th>Letzte Innenrevision</th><th>Prüfdatum</th><th>nä. Prüfung</th><th>Innenrevision-Status</th>' : (istRauchmelder ? '<th>Baujahr</th><th>Ablauf (10 Jahre)</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : (istRWA ? '<th>Baujahr</th><th>Letzter Akkutausch</th><th>Akku</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : '<th>Baujahr</th><th>Prüfdatum</th><th>nä. Prüfung</th>'));
       html += '<table class="pb-tabelle"><thead><tr><th style="width:78px;">QR</th><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Durchgeführt</th><th>Nachweise</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
       gruppen[kat].sort(function(a, b){ return geraeteSortierVergleich(a, b); });
       gruppen[kat].forEach(function(g, i){
@@ -14876,7 +14936,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
           mittelspalten = '<td>' + ausstZelle(g.baujahr) + '</td><td>' + (ablaufjahrDruck || '-') + '</td><td>' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</td><td>' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</td>';
         } else if(istRWA){
           var akkuStatusDruck = akkutauschStatus(g);
-          mittelspalten = '<td>' + ausstZelle(g.baujahr) + '</td><td>' + (g.letzterAkkutausch ? fmtDate(g.letzterAkkutausch) : '-') + '</td><td>' + (akkuStatusDruck ? fmtDate(akkuStatusDruck.naechstesDatum) : '-') + '</td><td>' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</td><td>' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</td>';
+          mittelspalten = '<td>' + ausstZelle(g.baujahr) + '</td><td>' + (g.letzterAkkutausch ? fmtDate(g.letzterAkkutausch) : '-') + '</td><td>' + (g.letzterAkkutausch || /notstrom|akku|batter|zentrale/i.test(String(g.typ || '')) ? 'jährlich gemessen' : '-') + '</td><td>' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</td><td>' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</td>';
         } else {
           mittelspalten = '<td>' + ausstZelle(g.baujahr) + '</td><td>' + (g.letztePruefung ? fmtDate(g.letztePruefung) : '-') + '</td><td>' + (g.naechstePruefung ? fmtDate(g.naechstePruefung) : '-') + '</td>';
         }
@@ -26116,6 +26176,7 @@ function modalSammelbericht(kundeId, nurIds){
             letzteInnenrevision: g.letzteInnenrevision || null,
             akkuTausch: akkuVal || null,
             akkuLetzter: (istRWA ? (akkuVal || akkuLetzter(g) || null) : null),
+            akkuMessung: (istRWA && g.akkuMessung ? g.akkuMessung : null),
             akkuAnzahl: akkuVal ? (parseInt((document.getElementById('sbAkkuAnz_' + g.id) || {}).value, 10) || 1) : null,
             maengel: g.maengel || null,
             taetigkeiten: g.taetigkeiten || null,
@@ -26176,6 +26237,7 @@ function modalSammelbericht(kundeId, nurIds){
             letzteInnenrevision: g.letzteInnenrevision || null,
             akkuTausch: akkuVal || null,
             akkuLetzter: (istRWA ? (akkuVal || akkuLetzter(g) || null) : null),
+            akkuMessung: (istRWA && g.akkuMessung ? g.akkuMessung : null),
             akkuAnzahl: akkuVal ? (parseInt((document.getElementById('sbAkkuAnz_' + g.id) || {}).value, 10) || 1) : null,
             maengel: g.maengel || null,
             taetigkeiten: g.taetigkeiten || null,
@@ -26286,10 +26348,13 @@ function buildRwaBerichtHtml(sb, k){
     });
     var akL = g.akkuLetzter || g.akkuTausch || '';
     if(!akL && g.geraetId){ var gAk = geraetById(g.geraetId); if(gAk && istAkkuTeil(gAk)) akL = akkuLetzter(gAk); }
-    if(akL || istAkkuTeilTyp(g.typ)){
-      var gAk2 = g.geraetId ? geraetById(g.geraetId) : null;
-      var akN = akL ? akkuNaechster(gAk2 || {}, akL) : '';
-      h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#e8f5e9; width:110px;">Akkutausch:</td><td>' + (akL ? 'zuletzt am <b>' + fmtDate(akL) + '</b> &nbsp;&middot;&nbsp; nächster Tausch: <b>' + fmtDate(akN) + '</b>' : 'noch kein Akkutausch eingetragen') + '</td></tr></table></td></tr>';
+    // Akku: nur Datum des letzten Tauschs - KEIN zugesagtes Tauschdatum (Haltbarkeit kann nicht garantiert werden),
+    // Zustand wird bei jeder Wartung gemessen, Tausch nur bei Bedarf
+    if(akL || /notstrom|akku|batter/i.test(String(g.typ || ''))){
+      var akM = g.akkuMessung || null;
+      if(!akM && g.geraetId){ var gM = geraetById(g.geraetId); if(gM && gM.akkuMessung && Math.abs(new Date(gM.akkuMessung.datum) - new Date(String(sb.datum || '').substring(0, 10))) < 15 * 86400000) akM = gM.akkuMessung; }
+      if(akM) h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#e8f5e9; width:110px;">Akku-Messung:</td><td>' + akkuMessungText(akM) + '</td></tr></table></td></tr>';
+      h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#e8f5e9; width:110px;">Akku:</td><td>' + (akL ? 'zuletzt getauscht am <b>' + fmtDate(akL) + '</b>. ' : '') + 'Der Akkuzustand wird bei jeder Wartung (jährlich) gemessen; bei unzureichendem Messwert wird der Akku getauscht.</td></tr></table></td></tr>';
     }
     if(g.akkuTausch){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d6eef8; width:110px;">Ersatzteil:</td><td>' + (g.akkuAnzahl || 1) + ' &nbsp; Akku' + ((g.akkuAnzahl || 1) > 1 ? 's' : '') + ' getauscht am ' + fmtDate(g.akkuTausch) + '</td></tr></table></td></tr>';
