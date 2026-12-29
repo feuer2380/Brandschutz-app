@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 12:10';
-var APP_VERSION_TEXT = '29.12. 12:10';
+var APP_VERSION = '2026-12-29 15:10';
+var APP_VERSION_TEXT = '29.12. 15:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3357,8 +3357,8 @@ function fmtKW(iso){
 function dienstleistungenFuer(kategorie){
   var karte = {
     'Feuerlöscher': ['Überprüfung tragbarer Feuerlöscher', 'Überprüfungsplakette ÖNORM F1053'],
-    'Brandschutztüren': ['Jährliche Wartung Brandschutztür', 'Überprüfungsplakette Allgemein'],
-    'Brandschutzklappen': ['Jährliche Wartung Brandschutzklappe', 'Überprüfungsplakette Allgemein'],
+    'Brandschutztüren': ['Jährliche Wartung Brandschutztür', 'Wartungsplakette'],
+    'Brandschutzklappen': ['Jährliche Wartung Brandschutzklappe', 'Wartungsplakette'],
     'RWA-Anlage': ['Jährliche Wartung RWA-Anlage', 'Funktionsprüfung'],
     'Notbeleuchtung': ['Jährliche Wartung Notbeleuchtung', 'Funktionsprüfung'],
     'Rauchmelder': ['Jährliche Wartung Rauchmelder', 'Funktionsprüfung'],
@@ -3388,7 +3388,7 @@ var RWA_PRUEFPUNKTE = {
   oeffnung: ['Prüfung Zustand', 'Prüfung Befestigungspunkte', 'Schmieren, Fetten, Reinigen der beweglichen Teile'],
   melder: ['Zustand Allgemein (Beschädigungen?)', 'Funktionstest (Prüfgas)', 'Reinigen'],
   wetter: ['Zustand Allgemein', 'Funktionstest'],
-  anlage: ['Jährliche Wartung Rauchabzug für Stiegenhäuser gemäß ÖNORM F 3075 unter Berücksichtigung der TRVB 111 S', 'Überprüfungsplakette Allgemein']
+  anlage: ['Jährliche Wartung Rauchabzug für Stiegenhäuser gemäß ÖNORM F 3075 unter Berücksichtigung der TRVB 111 S', 'Wartungsplakette']
 };
 function dienstleistungenFuerGeraet(kategorie, typ){
   if(kategorie !== 'RWA-Anlage') return dienstleistungenFuer(kategorie);
@@ -6969,6 +6969,7 @@ var TREUE_PREISLISTE = [
     { id: '1703', name: 'CO2-Dichtung', netto: 2.20 },
     { id: '1700', name: 'Ventilkappe', netto: 2.40 },
     { id: '1706', name: 'Prüfplakette', netto: 2.10 },
+    { id: 'wartplak', name: 'Wartungsplakette (Türen, Klappen, Notlicht, RWA)', netto: 2.10 }, // Artikelnummer folgt (kommt aus dem Rechnungsprogramm)
     { id: '1701', name: 'Kleinmaterial', netto: 2.50 },
     { id: '1709', name: 'Kleinmaterial klein', netto: 1.40 },
     { id: 'dicht', name: 'Dichtsatz', netto: 2.50 },
@@ -14214,8 +14215,14 @@ document.addEventListener('click', function(ev){
   ev.preventDefault(); ev.stopPropagation();
   qrGrossZeigen(t.getAttribute('data-qrgross'));
 }, true);
+// In Listen (Inventarliste) nur der kurze Geraete-Code statt der langen Kundenportal-Adresse:
+// viel weniger Punkte = groessere Punkte = laesst sich mit der App sofort scannen
+function geraetQrKurzText(g){
+  if(g.externeId && String(g.externeId).trim()) return String(g.externeId).trim();
+  return g.id;
+}
 function geraetQrListeHtml(g, mm){
-  var txt = geraetQrText(g);
+  var txt = geraetQrKurzText(g);
   var url = window.__qrListeCache[txt];
   if(url === undefined){ url = window.QRCode ? qrScharfDataUrl(txt) : ''; if(url) window.__qrListeCache[txt] = url; }
   var gr = mm || 40;
@@ -14833,7 +14840,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
       var istRWA = (kat === 'RWA-Anlage');
       html += '<h3 style="margin:18px 0 6px 0; font-size:15px;">' + escapeHtml(kat) + '</h3>';
       var standardSpalten = zeigtInnenrevision ? '<th>Baujahr</th><th>Letzte Innenrevision</th><th>Prüfdatum</th><th>nä. Prüfung</th><th>Innenrevision-Status</th>' : (istRauchmelder ? '<th>Baujahr</th><th>Ablauf (10 Jahre)</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : (istRWA ? '<th>Baujahr</th><th>Letzter Akkutausch</th><th>Nächster Akkutausch</th><th>Prüfdatum</th><th>nä. Prüfung</th>' : '<th>Baujahr</th><th>Prüfdatum</th><th>nä. Prüfung</th>'));
-      html += '<table class="pb-tabelle"><thead><tr><th style="width:60px;">QR</th><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Durchgeführt</th><th>Nachweise</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
+      html += '<table class="pb-tabelle"><thead><tr><th style="width:78px;">QR</th><th>Nr.</th><th>' + (istBegehung ? 'Begehung' : 'Typ') + '</th><th>Standort</th>' + (istBegehung ? '' : '<th>Serien-Nr.</th>') + (istPZ ? '<th>Abfülldatum</th><th>Angeschlossen</th><th>Zeitspanne</th><th>Leer</th>' + (kat === 'CO2-Flaschen' ? '' : '<th>Desinfiziert</th>') + '<th>Zusatzdaten / Bemerkung</th>' : (istBegehung ? '<th>Rhythmus</th><th>Letzte Begehung</th><th>Nächste Begehung</th><th>Durchgeführt</th><th>Nachweise</th><th>Mängel</th>' : standardSpalten)) + '<th style="text-align:center;">' + (istPZ || istBegehung ? '&#10003;' : 'Status') + '</th></tr></thead><tbody>';
       gruppen[kat].sort(function(a, b){ return geraeteSortierVergleich(a, b); });
       gruppen[kat].forEach(function(g, i){
         var bjStatus = (!istPZ && !istBegehung && g.baujahr && zeigtInnenrevision && istInnenrevisionspflichtig(g)) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null;
@@ -14868,7 +14875,7 @@ function buildGeraeteuebersichtHtml(kundeId, nurKategorie){
         if(bjStatus && bjStatus.cls === 'warn') zeilenStil = ' style="background:#fbdcd2; color:#8a2a10;"';
         else if(pfPill && !istNeukauf) zeilenStil = ' style="box-shadow:inset 5px 0 0 #3c5fb8; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
         else if(istNeukauf) zeilenStil = ' class="nk-zeile" style="background:#e3f5e7; box-shadow:inset 5px 0 0 #2f8a4a; -webkit-print-color-adjust:exact; print-color-adjust:exact;"';
-        html += '<tr' + zeilenStil + '><td style="padding:3px;">' + geraetQrListeHtml(g, 54) + '</td><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : (istNeukauf ? '<span class="nk-neu" style="display:inline-flex; background:#2f8a4a; color:#fff; font-weight:800; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">NEU</span><b>' + escapeHtml(g.typ || '-') + '</b>' : escapeHtml(g.typ || '-'))) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
+        html += '<tr' + zeilenStil + '><td style="padding:3px;">' + geraetQrListeHtml(g, 72) + '</td><td class="pb-pos">' + geraeteNummerWert(g) + '</td><td>' + (istBegehung ? escapeHtml(g.typ || 'Brandschutzbegehung') : (istNeukauf ? '<span class="nk-neu" style="display:inline-flex; background:#2f8a4a; color:#fff; font-weight:800; font-size:10px; padding:1px 6px; border-radius:4px; margin-right:5px; vertical-align:1px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">NEU</span><b>' + escapeHtml(g.typ || '-') + '</b>' : escapeHtml(g.typ || '-'))) + bioHinweisHtml(g) + (istBegehung || istPZ ? '' : ersetztHinweisHtml(g)) + (!zeigtInnenrevision && nkPill ? '<div>' + nkPill + '</div>' : '') + '</td><td>' + (istBegehung ? escapeHtml(g.standort || (k && k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '') || 'ganzes Objekt') : (istPZ ? escapeHtml(g.standort||'-') : ausstZelle(g.standort))) + '</td>' + (istBegehung ? '' : ('<td>' + (istPZ ? escapeHtml(g.seriennummer||'-') : ausstZelle(g.seriennummer)) + '</td>')) + mittelspalten + (istPZ || istBegehung ? '<td style="text-align:center;"><span style="display:inline-block; width:16px; height:16px; border:1.5px solid #333;"></span></td>' : ausstStatusZelle(g)) + '</tr>';
       });
       html += '</tbody></table>';
       if(!istPZ && !istBegehung) html += ausstStatusSummeHtml(gruppen[kat]);
@@ -19480,7 +19487,7 @@ function buildFlaschenUebersichtHtml(eintraege, katFilter){
         var verlauf = flaschenVerlaufText(z).map(function(t){ return escapeHtml(t); }).join('<br>') || '-';
         var tint = z.key === 'leer' ? ' background:#fdecea;' : '';
         var fsD = z.key === 'angeschlossen' ? pzFuellstand(g) : null;
-        html += '<tr style="page-break-inside:avoid; break-inside:avoid;' + tint + '"><td style="padding:3px;">' + geraetQrListeHtml(g, 54) + '</td><td style="word-wrap:break-word;"><b style="font-size:13px;">Nr. ' + z.nr + '</b><br>' + escapeHtml(g.typ || '-') + (sn ? '<br>' + sn : '') + '</td>';
+        html += '<tr style="page-break-inside:avoid; break-inside:avoid;' + tint + '"><td style="padding:3px;">' + geraetQrListeHtml(g, 72) + '</td><td style="word-wrap:break-word;"><b style="font-size:13px;">Nr. ' + z.nr + '</b><br>' + escapeHtml(g.typ || '-') + (sn ? '<br>' + sn : '') + '</td>';
         html += '<td style="word-wrap:break-word;">' + wo + '</td>';
         html += '<td style="font-weight:700; color:' + z.farbe + ';">' + z.zustand + (fsD && fsD.proz !== null ? '<br><span style="font-weight:500; font-size:10.5px; color:#555;">' + (fsD.rest !== undefined && fsD.rest <= 0 ? 'müsste leer sein' : 'ca. ' + fsD.proz + ' % voll') + '</span>' : '') + '</td>';
         html += '<td style="font-size:11px; line-height:1.45;">' + verlauf + '</td></tr>';
@@ -26596,7 +26603,7 @@ function tagesberichtVorgabe(kundeId){
 
 // Tagesbericht mit mehreren Objekten: je Objekt eine Zeile (besucht / was gemacht / Befund), vorbefuellt aus den Pruefungen des Tages
 // Material aus dem gespeicherten Lieferschein (Pruefbericht) dieses Objekts an diesem Tag
-var TB_ANLAGEN_PLAKETTE_KAT = ['Brandschutztüren', 'Notbeleuchtung', 'RWA-Anlage'];
+var TB_ANLAGEN_PLAKETTE_KAT = ['Brandschutztüren', 'Brandschutztür', 'Brandschutzklappen', 'Notbeleuchtung', 'RWA-Anlage'];
 function tbAnlagenSchluessel(g){
   if(String(g.kategorie || '').trim() === 'RWA-Anlage'){
     // nur echte Gebaeudeteile (Stiege/Haus/Block/Trakt) trennen Anlagen; "Bauteil 1..7" sind Teile EINER Anlage
@@ -26684,7 +26691,7 @@ function tbLieferscheinMaterial(kundeId, datum){
     anlGes[tbAnlagenSchluessel(g)] = 1;
   });
   var anlN = Object.keys(anlGes).length;
-  if(anlN) m.push(anlN + '\u00d7 Prüfplakette Anlagen');
+  if(anlN) m.push(anlN + '\u00d7 Wartungsplakette');
   return reihe.map(function(b){ return summe[b] === null ? b : (summe[b] % 1 ? String(summe[b]).replace('.', ',') : summe[b]) + '\u00d7 ' + b; });
 }
 // Neukauf / ausgeschieden an diesem Tag
@@ -26997,7 +27004,7 @@ function tbMaterialVorschlag(ids, datumStd, datumJe){
   });
   var rang = function(b){
     if(/^Neukauf /.test(b)) return 0;
-    var r = ['Prüfplakette', 'Prüfplakette Anlagen', 'Ventilkappe', 'Ventilkappen', 'CO2-Dichtung', 'Manometer-Dichtung'].indexOf(b);
+    var r = ['Prüfplakette', 'Wartungsplakette', 'Prüfplakette Anlagen', 'Ventilkappe', 'Ventilkappen', 'CO2-Dichtung', 'Manometer-Dichtung'].indexOf(b);
     return r < 0 ? 9 : 1 + r;
   };
   reihe.sort(function(x, y){ return (rang(x) - rang(y)) || x.localeCompare(y); });
@@ -28641,7 +28648,7 @@ function lsSnapIstNeukauf(g, sb){
 function lieferscheinDaten(berichte, k){
   var gruppen = [];
   var index = {};
-  var plaketten = 0, geraeteAnz = 0, neuAnz = 0, fehlend = [], fehlendInfo = [];
+  var plaketten = 0, geraeteAnz = 0, neuAnz = 0, fehlend = [], fehlendInfo = [], wartAnl = {};
   var feuerloescher = false;
   var nummern = [];
   var datum = null;
@@ -28682,6 +28689,8 @@ function lieferscheinDaten(berichte, k){
       var istNeu = lsSnapIstNeukauf(g, sb);
       // Pruefplakette: nur Feuerloescher mit "In Ordnung" (Neukauf bekommt keine Pruefplakette); Kleinmaterial: jedes gepruefte Geraet
       if(kat === 'Feuerlöscher' && g.ergebnis === 'In Ordnung' && !istNeu) plaketten++;
+      // Wartungsplakette: Tueren, Klappen, Notlicht je Geraet, RWA je Anlage (nicht je Bauteil) - nur bei "In Ordnung"
+      if(TB_ANLAGEN_PLAKETTE_KAT.indexOf(kat) > -1 && /^(In Ordnung|OK)$/i.test(String(g.ergebnis || 'In Ordnung'))){ var gW = g.geraetId ? geraetById(g.geraetId) : null; var kW = (gW && kat === 'RWA-Anlage') ? tbAnlagenSchluessel(gW) : (kat === 'RWA-Anlage' ? 'rwa|' + (sb.kundeId || '') : (g.geraetId || kat + '|' + g.nr + '|' + g.typ)); wartAnl[kW] = 1; }
       if(kat !== 'Brandschutzbegehung' && g.ergebnis !== 'Ausgeschieden'){
         geraeteAnz++;
         // Auslieferungspaket nur bei neu gekauften Geraeten
@@ -28756,6 +28765,7 @@ function lieferscheinDaten(berichte, k){
     feuerloescher: feuerloescher,
     gruppen: gruppen,
     plaketten: plaketten,
+    wartungsplaketten: Object.keys(wartAnl).length,
     geraeteAnz: geraeteAnz,
     neuAnz: neuAnz,
     fehlend: fehlend,
@@ -29450,7 +29460,7 @@ function modalLieferschein(berichte, k){
   if(lsAlt && lsAlt.positionen && lsAlt.positionen.length){
     // automatisch gezaehltes Material neu rechnen (z.B. Geraet nachgetragen, neue Ventilkappen-Regel)
     var vsN = daten.verschleiss || {};
-    var autoAnz = { 'ventilkappen': vsN.ventilkappen || 0, 'kleinmaterial': daten.geraeteAnz || 0, 'co2-dichtung': vsN.co2dichtung || 0, 'manometer-dichtung': vsN.manometer || 0, 'auslieferungsplakette': daten.neuAnz || 0 };
+    var autoAnz = { 'ventilkappen': vsN.ventilkappen || 0, 'kleinmaterial': daten.geraeteAnz || 0, 'co2-dichtung': vsN.co2dichtung || 0, 'manometer-dichtung': vsN.manometer || 0, 'auslieferungsplakette': daten.neuAnz || 0, 'wartungsplakette': daten.wartungsplaketten || 0 };
     (daten.entsorgung || []).forEach(function(e){ autoAnz[e.bez.toLowerCase()] = e.anz; });
     var schonDa = {};
     lsAlt.positionen.forEach(function(pz){
@@ -29467,7 +29477,7 @@ function modalLieferschein(berichte, k){
       z.querySelector('.lsPosAnz').value = anz;
       z.querySelector('.lsPosPreis').value = pz.preis || '';
     });
-    [['ventilkappen', 'Ventilkappen'], ['co2-dichtung', 'CO2-Dichtung'], ['manometer-dichtung', 'Manometer-Dichtung'], ['auslieferungsplakette', 'Auslieferungsplakette']].forEach(function(a){
+    [['ventilkappen', 'Ventilkappen'], ['co2-dichtung', 'CO2-Dichtung'], ['manometer-dichtung', 'Manometer-Dichtung'], ['auslieferungsplakette', 'Auslieferungsplakette'], ['wartungsplakette', 'Wartungsplakette']].forEach(function(a){
       if(!schonDa[a[0]] && autoAnz[a[0]]){ posZeileHinzu(a[1]); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = autoAnz[a[0]]; lsNeuGezaehlt.push(a[1] + ': neu ' + autoAnz[a[0]]); }
     });
     (daten.entsorgung || []).forEach(function(e){
@@ -29482,6 +29492,7 @@ function modalLieferschein(berichte, k){
     posZeileHinzu('Kleinmaterial');
     if(daten.geraeteAnz) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = daten.geraeteAnz;
     if(daten.neuAnz){ posZeileHinzu('Auslieferungsplakette'); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = daten.neuAnz; }
+    if(daten.wartungsplaketten){ posZeileHinzu('Wartungsplakette'); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = daten.wartungsplaketten; }
     posZeileHinzu('CO2-Dichtung');
     if(vsl.co2dichtung) document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.co2dichtung;
     if(vsl.manometer){ posZeileHinzu('Manometer-Dichtung'); document.getElementById('lsPosListe').lastChild.querySelector('.lsPosAnz').value = vsl.manometer; }
