@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 11:05';
-var APP_VERSION_TEXT = '29.12. 11:05';
+var APP_VERSION = '2026-12-29 11:30';
+var APP_VERSION_TEXT = '29.12. 11:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10039,6 +10039,18 @@ function akkuInfoSbHtml(g){
   return '<div class="meta" style="margin-top:4px;">' + (l ? 'Letzter Akkutausch: <b>' + fmtDate(l) + '</b> &middot; nächster: ' + fmtDate(akkuNaechster(g, l)) : 'Noch kein Akkutausch eingetragen') + '</div>' +
     '<button type="button" class="btn small secondary sbAkkuEtikett" data-gid="' + g.id + '" style="margin-top:6px;">&#128267; Akku-Etikett mit QR drucken</button>';
 }
+// Bauteile mit Akku: Notstromversorgung, Zentrale, Akku/Batterie
+function istAkkuTeilTyp(t){ return /notstrom|akku|batter|zentrale|\brwz\b/i.test(String(t || '')); }
+function istAkkuTeil(g){ return (g.kategorie || '').trim() === 'RWA-Anlage' && istAkkuTeilTyp(g.typ); }
+function akkuKarteHtml(g){
+  var l = akkuLetzter(g), n = l ? akkuNaechster(g, l) : '';
+  var faellig = n && n <= heuteLokalIso();
+  return '<div style="margin-top:6px; padding:8px 10px; background:' + (faellig ? '#fdecea' : '#eef7ee') + '; border:1px solid ' + (faellig ? '#f1a9a0' : '#bfe0c2') + '; border-radius:8px;">' +
+    '<div style="font-weight:700;">&#128267; Akkutausch</div>' +
+    '<div style="font-size:13px; margin-top:2px;">' + (l ? 'Zuletzt: <b>' + fmtDate(l) + '</b> &middot; Nächster: <b>' + fmtDate(n) + '</b>' + (faellig ? ' &ndash; <b style="color:#b71c1c;">fällig!</b>' : '') : 'Noch kein Akkutausch eingetragen') + '</div>' +
+    '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"><button type="button" class="btn small secondary" onclick="akkuScanOeffnen(\'BSV-AKKU:' + g.id + '\')">&#10003; Akku getauscht</button>' +
+    '<button type="button" class="btn small secondary" onclick="akkuEtikettDrucken(geraetById(\'' + g.id + '\'), akkuLetzter(geraetById(\'' + g.id + '\')) || heuteLokalIso())">&#9638; Akku-QR drucken</button></div></div>';
+}
 function akkuQrText(g){ return 'BSV-AKKU:' + g.id; }
 // Etikett 40 x 30 mm zum Aufkleben auf die Akkus: QR-Code + "Akku getauscht" + Datum + naechster Tausch
 function akkuEtikettDrucken(g, datum){
@@ -11512,6 +11524,7 @@ function renderKundeDetail(kundeId){
         if(mangelAbgelegt(aktLetzte)){
           html += '<div style="margin-top:6px; padding:6px 10px; background:#f1eee9; border-radius:8px; font-size:13px; color:#5a5249;">&#128193; Mangel abgelegt ' + fmtDate(aktLetzte.abgelegtAm) + (aktLetzte.abgelegtGrund ? ' &ndash; ' + escapeHtml(aktLetzte.abgelegtGrund) : '') + (aktLetzte.bemerkung ? '<br>' + escapeHtml(aktLetzte.bemerkung) : '') + ' <span class="mangelWiederBtn" data-gid="' + g.id + '" style="color:#1d5fa8; text-decoration:underline; cursor:pointer;">wieder offen</span></div>';
         }
+        if(istAkkuTeil(g)) html += akkuKarteHtml(g);
         if(mangelOffen(aktLetzte)){
           html += '<div style="margin-top:6px; padding:8px 10px; background:#fff4e5; border:1px solid #f0c987; border-radius:8px;">';
           html += '<div style="font-weight:700; color:#8a5a00;">&#9888; Mangel' + (aktLetzte.erledigtAm ? ' <span class="meta" style="font-weight:400;">(' + fmtDate(aktLetzte.erledigtAm) + ')</span>' : '') + '</div>';
@@ -26038,6 +26051,7 @@ function modalSammelbericht(kundeId, nurIds){
             innenrevision: bjSnapAbf ? bjSnapAbf.label : null,
             letzteInnenrevision: g.letzteInnenrevision || null,
             akkuTausch: akkuVal || null,
+            akkuLetzter: (istRWA ? (akkuVal || akkuLetzter(g) || null) : null),
             akkuAnzahl: akkuVal ? (parseInt((document.getElementById('sbAkkuAnz_' + g.id) || {}).value, 10) || 1) : null,
             maengel: g.maengel || null,
             taetigkeiten: g.taetigkeiten || null,
@@ -26097,6 +26111,7 @@ function modalSammelbericht(kundeId, nurIds){
             innenrevision: bjSnap ? bjSnap.label : null,
             letzteInnenrevision: g.letzteInnenrevision || null,
             akkuTausch: akkuVal || null,
+            akkuLetzter: (istRWA ? (akkuVal || akkuLetzter(g) || null) : null),
             akkuAnzahl: akkuVal ? (parseInt((document.getElementById('sbAkkuAnz_' + g.id) || {}).value, 10) || 1) : null,
             maengel: g.maengel || null,
             taetigkeiten: g.taetigkeiten || null,
@@ -26205,6 +26220,13 @@ function buildRwaBerichtHtml(sb, k){
       var me = String(et).match(/^(\d+)\s*(?:x|Stk\.?|St\.?)?\s+(.*)$/i);
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d6eef8; width:110px;">Ersatzteil:</td><td style="width:30px;">' + escapeHtml(me ? me[1] : '1') + '</td><td>' + escapeHtml(me ? me[2] : et) + '</td></tr></table></td></tr>';
     });
+    var akL = g.akkuLetzter || g.akkuTausch || '';
+    if(!akL && g.geraetId){ var gAk = geraetById(g.geraetId); if(gAk && istAkkuTeil(gAk)) akL = akkuLetzter(gAk); }
+    if(akL || istAkkuTeilTyp(g.typ)){
+      var gAk2 = g.geraetId ? geraetById(g.geraetId) : null;
+      var akN = akL ? akkuNaechster(gAk2 || {}, akL) : '';
+      h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#e8f5e9; width:110px;">Akkutausch:</td><td>' + (akL ? 'zuletzt am <b>' + fmtDate(akL) + '</b> &nbsp;&middot;&nbsp; nächster Tausch: <b>' + fmtDate(akN) + '</b>' : 'noch kein Akkutausch eingetragen') + '</td></tr></table></td></tr>';
+    }
     if(g.akkuTausch){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#d6eef8; width:110px;">Ersatzteil:</td><td>' + (g.akkuAnzahl || 1) + ' &nbsp; Akku' + ((g.akkuAnzahl || 1) > 1 ? 's' : '') + ' getauscht am ' + fmtDate(g.akkuTausch) + '</td></tr></table></td></tr>';
     }
