@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 17:40';
-var APP_VERSION_TEXT = '29.12. 17:40';
+var APP_VERSION = '2026-12-29 17:55';
+var APP_VERSION_TEXT = '29.12. 17:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -21453,10 +21453,30 @@ function aufgMonatVerschieben(key, delta){
   var t = key.split('-');
   return aufgMonatKey(new Date(parseInt(t[0], 10), parseInt(t[1], 10) - 1 + delta, 1));
 }
+// Farbe + Symbol je Berichtsart, damit man im Sekretariat sofort sieht, welcher Bericht es ist
+var BERICHT_ART_FARBE = {
+  'Feuerlöscher': ['#c62828', '&#129519;', 'Feuerlöscher'], 'Brandschutztüren': ['#1565c0', '&#128682;', 'Brandschutztüren'], 'Brandschutztür': ['#1565c0', '&#128682;', 'Brandschutztüren'],
+  'Notbeleuchtung': ['#2e7d32', '&#128161;', 'Notbeleuchtung'], 'RWA-Anlage': ['#ef6c00', '&#127744;', 'RWA-Anlage'], 'Brandschutzklappen': ['#6a1b9a', '&#127788;', 'Brandschutzklappen'],
+  'Rauchmelder': ['#546e7a', '&#128680;', 'Rauchmelder'], 'Brandschutzbegehung': ['#00838f', '&#128203;', 'Begehung'], 'Perchtl Zisch': ['#0277bd', '&#129380;', 'Perchtl Zisch'], 'CO2-Flaschen': ['#0277bd', '&#129380;', 'CO2-Flaschen']
+};
+function aufgBerichtArt(a){
+  var kats = {};
+  if(a.sammelberichtId){
+    var sb = (state.sammelberichte || []).filter(function(x){ return x.id === a.sammelberichtId; })[0];
+    if(sb) (sb.geraeteSnapshot || []).forEach(function(x){ kats[(x.kategorie || 'Feuerlöscher').trim()] = 1; });
+  }
+  var l = Object.keys(kats);
+  if(!l.length){ for(var kt in BERICHT_ART_FARBE){ if(String(a.text || '').indexOf(' - ' + kt + ' - ') > -1){ l = [kt]; break; } } }
+  if(!l.length && a.tagesberichtId) return ['#5d4037', '&#128221;', 'Tagesbericht'];
+  if(l.length > 1) return ['#455a64', '&#128209;', 'Mehrere: ' + l.map(function(x){ return (BERICHT_ART_FARBE[x] || ['', '', x])[2]; }).join(', ')];
+  return l.length ? (BERICHT_ART_FARBE[l[0]] || ['#455a64', '&#128196;', l[0]]) : null;
+}
 function aufgZeileHtml(a, istChef){
-  var h = '<div style="display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid var(--line);">';
+  var artA = (a.art === 'rechnung' || a.sammelberichtId || a.tagesberichtId) ? aufgBerichtArt(a) : null;
+  var h = '<div style="display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid var(--line);' + (artA ? ' border-left:6px solid ' + artA[0] + '; padding-left:10px; margin-left:-4px;' : '') + '">';
   h += '<input type="checkbox" data-aufgcheck="' + escapeHtml(a.id) + '"' + (a.erledigt ? ' checked' : '') + ' style="width:24px; height:24px; flex-shrink:0; margin-top:2px;">';
   h += '<div style="flex:1; min-width:0;">';
+  if(artA) h += '<div style="margin-bottom:4px;"><span style="display:inline-block; background:' + artA[0] + '; color:#fff; font-weight:800; font-size:14px; padding:4px 10px; border-radius:999px;">' + artA[1] + ' ' + escapeHtml(artA[2]) + '</span></div>';
   h += '<div style="font-size:15px; word-wrap:break-word;' + (a.erledigt ? ' text-decoration:line-through; color:#777;' : '') + '">' + escapeHtml(a.text) + '</div>';
   var meta = [];
   if(istChef) meta.push('Für: ' + aufgEmpfText(a));
