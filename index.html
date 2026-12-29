@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 11:55';
-var APP_VERSION_TEXT = '29.12. 11:55';
+var APP_VERSION = '2026-12-29 12:10';
+var APP_VERSION_TEXT = '29.12. 12:10';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -28649,8 +28649,10 @@ function lieferscheinDaten(berichte, k){
   var begehung = false;
   var zusatz = [];
   var maengel = [];
-  var alleSnapLs = [], fehlendGid = {};
-  berichte.forEach(function(bx){ (bx.geraeteSnapshot || []).forEach(function(x){ alleSnapLs.push(x); }); });
+  var alleSnapLs = [], fehlendGid = {}, lsKats = {}, andereKat = {};
+  berichte.forEach(function(bx){ (bx.geraeteSnapshot || []).forEach(function(x){ alleSnapLs.push(x); lsKats[(x.kategorie || 'Feuerlöscher').trim()] = true; }); });
+  // auch die anderen Berichte desselben Kunden vom selben Tag zaehlen (z.B. Tueren und Notlicht als eigene Berichte)
+  try{ (state.sammelberichte || []).forEach(function(bx){ if(berichte.indexOf(bx) > -1 || !berichte[0] || bx.kundeId !== berichte[0].kundeId || String(bx.datum || '').substring(0, 10) !== String(berichte[0].datum || '').substring(0, 10)) return; (bx.geraeteSnapshot || []).forEach(function(x){ alleSnapLs.push(x); }); }); }catch(eAS){}
   for(var b = 0; b < berichte.length; b++){
     var sb = berichte[b];
     if(sb.berichtNr && nummern.indexOf(sb.berichtNr) === -1) nummern.push(sb.berichtNr);
@@ -28666,6 +28668,9 @@ function lieferscheinDaten(berichte, k){
         var gp = geraetById(pp.geraetId);
         if(!gp || gp.ausgeschieden) return;
         var drin = sbSnapEnthaelt(alleSnapLs, gp);
+        var ktF = (gp.kategorie || 'Feuerlöscher').trim();
+        // andere Geraeteart (eigener Bericht): nicht rot warnen, nur als Hinweis zaehlen
+        if(!drin && !lsKats[ktF]){ if(!fehlendGid[gp.id]){ fehlendGid[gp.id] = true; andereKat[ktF] = (andereKat[ktF] || 0) + 1; } return; }
         var t = 'Nr. ' + (gp.nr || '?') + ' ' + (gp.typ || '');
         if(!drin && !fehlendGid[gp.id]){ fehlendGid[gp.id] = true; fehlend.push(t); fehlendInfo.push({ gid: gp.id, pid: pp.id, sbId: sb.id }); }
       });
@@ -28755,6 +28760,7 @@ function lieferscheinDaten(berichte, k){
     neuAnz: neuAnz,
     fehlend: fehlend,
     fehlendInfo: fehlendInfo,
+    andereKat: andereKat,
     entsorgung: lsEntsorgungPositionen(berichte),
     verschleiss: lsVerschleissZaehlen([].concat.apply([], berichte.map(function(b){ return b.geraeteSnapshot || []; }))),
     berichtNummern: nummern,
@@ -29236,6 +29242,7 @@ function modalLieferschein(berichte, k){
   html += '<div class="modal-head"><h3>Lieferschein / Rechnung</h3><button class="close" id="mClose">&times;</button></div>';
   html += '<div class="meta" style="margin-bottom:10px;">' + escapeHtml(k ? k.name : '') + ' &middot; ' + daten.datum + ' &middot; <b>' + daten.geraeteAnz + ' Geräte</b> im Bericht</div>';
   if(daten.fehlend && daten.fehlend.length) html += '<div class="card" style="padding:10px 12px; background:#fdecea; color:#b71c1c; font-size:13px; margin-bottom:10px;"><b>&#9888; Achtung: ' + daten.fehlend.length + ' Gerät' + (daten.fehlend.length === 1 ? '' : 'e') + ' an diesem Tag geprüft, aber NICHT im Prüfbericht:</b><br>' + daten.fehlend.map(escapeHtml).join('<br>') + '<div style="margin-top:4px; color:#555;">Diese Geräte fehlen auch am Lieferschein (Plakette, Kleinmaterial).</div><button type="button" class="btn block" id="lsFehlendDazu" style="margin-top:8px; background:#b71c1c;">&#10133; ' + (daten.fehlend.length === 1 ? 'Dieses Gerät' : 'Diese ' + daten.fehlend.length + ' Geräte') + ' in den Prüfbericht aufnehmen</button></div>';
+  if(daten.andereKat && Object.keys(daten.andereKat).length) html += '<div class="card" style="padding:8px 12px; background:#f1eee9; color:#5a5249; font-size:13px; margin-bottom:10px;">&#9432; Heute auch geprüft, aber noch ohne eigenen Prüfbericht: ' + Object.keys(daten.andereKat).map(function(kt){ return daten.andereKat[kt] + '&times; ' + escapeHtml(kt); }).join(', ') + '. Dafür im Sammelbericht den eigenen Knopf antippen.</div>';
   html += '<div style="display:flex; gap:16px; margin-bottom:12px;">';
   html += '<label style="display:flex; align-items:center; gap:6px; font-weight:400;"><input type="radio" name="lsModus" value="lieferschein" checked> Lieferschein</label>';
   html += '<label style="display:flex; align-items:center; gap:6px; font-weight:400;"><input type="radio" name="lsModus" value="rechnung"> Rechnung</label>';
