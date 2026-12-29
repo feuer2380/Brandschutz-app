@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 16:25';
-var APP_VERSION_TEXT = '29.12. 16:25';
+var APP_VERSION = '2026-12-29 16:55';
+var APP_VERSION_TEXT = '29.12. 16:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -11683,6 +11683,12 @@ function rwaScanOeffnen(code){
     setTimeout(function(){ el.style.boxShadow = ''; }, 2500);
   }, 300);
 }
+// Doppelt angelegte RWA-Bauteile (gleiches Bauteil + gleicher Standort in derselben Anlage) zaehlen
+function rwaDoppelteTeile(teile){
+  var gesehen = {}, n = 0;
+  (teile || []).forEach(function(t){ var s = String(t.typ || '').toLowerCase().replace(/\s+/g, ' ').trim() + '|' + String(t.standort || '').toLowerCase().replace(/\s+/g, ' ').trim(); if(gesehen[s]) n++; else gesehen[s] = 1; });
+  return n;
+}
 function rwaPaketHtml(kundeId, key, teile){
   var offen = !!(state.rwaPaketOffen && state.rwaPaketOffen[kundeId + '|' + key]);
   var naechste = '', letzte = '', alleHeute = true, repAnz = 0;
@@ -11714,6 +11720,10 @@ function rwaPaketHtml(kundeId, key, teile){
   h += '<div style="font-size:13px; margin-top:2px; color:#444;">' + teile.length + ' Bauteil' + (teile.length === 1 ? '' : 'e') + ' &bull; Zentrale, Notstrom, Taster, Öffnungen</div>';
   if(stdR && stdR !== key) h += '<div style="font-size:14px; font-weight:800; margin-top:3px;"><span style="color:#d32f2f;">&#128205;</span> ' + escapeHtml(stdR) + '</div>';
   if(repAnz) h += '<div style="margin-top:4px;"><span class="badge soon">' + repAnz + '&times; Reparatur offen</span></div>';
+  var doppR = rwaDoppelteTeile(teile);
+  if(doppR) h += '<div style="margin-top:4px; color:#b71c1c; font-weight:800; font-size:13px;">&#9888; ' + doppR + ' Bauteil' + (doppR === 1 ? '' : 'e') + ' evtl. doppelt angelegt (gleiches Bauteil, gleicher Standort) &ndash; unter &bdquo;Bauteile&ldquo; ansehen</div>';
+  var nichtGeprueft = teile.filter(function(t){ return !letzteErledigungInnerhalb24h(t.id); }).length;
+  if(!alleHeute && nichtGeprueft < teile.length && letzteErledigungInnerhalb24h(teile.filter(function(t){ return letzteErledigungInnerhalb24h(t.id); })[0].id)) h += '<div style="margin-top:4px; color:#b26a00; font-weight:700; font-size:13px;">' + nichtGeprueft + ' von ' + teile.length + ' Bauteilen heute noch nicht geprüft &ndash; deshalb &bdquo;Nächste Prüfung&ldquo; noch heute</div>';
   if(alleHeute) h += '<div class="meta" style="margin-top:4px; color:var(--ok); font-weight:700;">&#10003; Ganze Anlage bereits geprüft</div>';
   h += '</div>';
   var npF = naechste ? (daysUntil(naechste) < 0 ? '#d32f2f' : (daysUntil(naechste) <= 30 ? '#ef8a17' : '#2e7d32')) : '';
@@ -25749,7 +25759,7 @@ function modalSammelbericht(kundeId, nurIds){
   if(geraeteSortiert.length === 0){
     html += '<div class="empty">Keine aktiven Geräte bei diesem Kunden</div>';
   } else {
-    var katZaehler2 = {}, sbKatAlt = null, sbRwaAlt = null;
+    var katZaehler2 = {}, sbKatAlt = null, sbRwaAlt = null, sbRwaKastenOffen = false;
     geraeteSortiert.forEach(function(g, idx){
       var katKey2 = (g.kategorie || 'Feuerlöscher').trim();
       katZaehler2[katKey2] = (katZaehler2[katKey2] || 0) + 1;
@@ -25760,6 +25770,7 @@ function modalSammelbericht(kundeId, nurIds){
       var farbe = function(key){ return key === 'in_ordnung' ? 'var(--ok)' : (key === 'reparatur' ? '#c98a1c' : '#c23f12'); };
       var klasse = function(key){ return aktErg === key ? 'btn small sbErgBtn active' : 'btn small secondary sbErgBtn'; };
       var stil = function(key){ return 'flex:1;' + (aktErg === key ? ' background:' + farbe(key) + ';' : ''); };
+      if(sbRwaKastenOffen && (!istRWA || (function(){ var p2 = ''; try{ p2 = rwaPaketSchluessel(g); }catch(e2){} return p2 !== sbRwaAlt; })())){ html += '</div>'; sbRwaKastenOffen = false; }
       if(katKey2 !== sbKatAlt){
         sbKatAlt = katKey2; sbRwaAlt = null;
         html += '<div class="sbKatKopf" data-kat="' + escapeHtml(katKey2) + '" style="margin:16px 2px 6px; padding:8px 12px; border-radius:10px; background:#3d352b; color:#fff; font-weight:800; font-size:15px;">' + escapeHtml(katKey2) + ' <span style="font-weight:400; opacity:.8;">&middot; ' + (katKey2 === 'RWA-Anlage' ? Object.keys(sbRwaAnl).length + (Object.keys(sbRwaAnl).length === 1 ? ' Anlage' : ' Anlagen') + ' mit ' + sbKatAnz[katKey2] + ' Bauteilen' : sbKatAnz[katKey2] + (sbKatAnz[katKey2] === 1 ? ' Gerät' : ' Geräte')) + '</span></div>';
@@ -25767,7 +25778,14 @@ function modalSammelbericht(kundeId, nurIds){
       if(istRWA){
         var pkSb = ''; try{ pkSb = rwaPaketSchluessel(g); }catch(ePk){}
         if(pkSb !== sbRwaAlt){ sbRwaAlt = pkSb; var nTeile = geraeteSortiert.filter(function(x){ try{ return (x.kategorie || '').trim() === 'RWA-Anlage' && rwaPaketSchluessel(x) === pkSb; }catch(eX){ return false; } }).length;
-          html += '<div class="sbKatKopf" data-kat="RWA-Anlage" style="margin:4px 2px 6px; padding:6px 12px; border-left:4px solid #e8541f; background:#fff4ec; border-radius:8px; font-weight:700;">&#127744; ' + escapeHtml(pkSb || 'RWA-Anlage') + ' <span class="meta" style="font-weight:400;">&ndash; eine Anlage, ' + nTeile + ' Bauteile</span></div>'; }
+          var pkAnker = 'sbRwaK_' + String(pkSb || 'x').replace(/[^A-Za-z0-9]/g, '_');
+          var dopp = rwaDoppelteTeile(geraeteSortiert.filter(function(x){ try{ return (x.kategorie || '').trim() === 'RWA-Anlage' && rwaPaketSchluessel(x) === pkSb; }catch(eX){ return false; } }));
+          html += '<div class="sbKatKopf card" data-kat="RWA-Anlage" style="margin:4px 0 8px; border:2px solid #e8541f; background:#fff4ec;">' +
+            '<div style="font-weight:800; font-size:16px;">&#127744; RWA-Anlage ' + escapeHtml(pkSb || '') + '</div>' +
+            '<div class="meta" style="margin-top:2px;">Ein System mit ' + nTeile + ' Bauteilen &ndash; kommt als <b>ein RWA-Prüfbericht</b> (ÖNORM F 3075). Alle Prüfpunkte gelten als in Ordnung, außer du markierst bei einem Bauteil einen Mangel.</div>' +
+            (dopp ? '<div style="margin-top:6px; color:#b71c1c; font-weight:700;">&#9888; ' + dopp + ' Bauteil' + (dopp === 1 ? ' ist' : 'e sind') + ' evtl. doppelt angelegt (gleiches Bauteil, gleicher Standort) &ndash; bitte beim Kunden unter &bdquo;Bauteile&ldquo; prüfen.</div>' : '') +
+            '<button type="button" class="btn small secondary" style="margin-top:8px;" onclick="var k=document.getElementById(\'' + pkAnker + '\'); var zu=k.style.display===\'none\'; k.style.display=zu?\'\':\'none\'; this.innerHTML=zu?\'&#9650; Bauteile zuklappen\':\'&#9660; Bauteile einzeln (Mängel, Akku, Ersatzteile)\';">&#9660; Bauteile einzeln (Mängel, Akku, Ersatzteile)</button></div>';
+          html += '<div id="' + pkAnker + '" class="sbRwaKasten" style="display:none; padding-left:8px; border-left:3px solid #f3c3a8;">'; sbRwaKastenOffen = true; }
       }
       html += '<div class="card" data-geraetkarte="' + g.id + '" data-kat="' + escapeHtml(katKey2) + '">';
       html += '<label style="display:flex; align-items:center; gap:8px; font-weight:600; margin-bottom:8px;"><input type="checkbox" class="sbInkl" data-gid="' + g.id + '" checked style="width:20px; height:20px;"> In Bericht aufnehmen</label>';
@@ -25817,6 +25835,7 @@ function modalSammelbericht(kundeId, nurIds){
       if(fotosSb.length) html += '<div class="meta" style="margin-top:4px;">&#128247; ' + fotosSb.length + ' Foto' + (fotosSb.length === 1 ? '' : 's') + ' &ndash; kommt bei Mangel/Notiz in den Bericht (Anhang &bdquo;Fotos zu den Mängeln&ldquo;)</div>' + fotoThumbsHtml({ mangelFotos: (g.mangelFotos || []).filter(function(f){ return fotosSb.some(function(x){ return x.dateiId === (f.dateiId || ('foto_' + f.id)); }); }) });
       html += '</div>';
     });
+    if(sbRwaKastenOffen){ html += '</div>'; sbRwaKastenOffen = false; }
   }
 
   var hatRwaSB = geraeteSortiert.some(function(g){ return ((g.kategorie || '').trim()) === 'RWA-Anlage'; });
