@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 11:30';
-var APP_VERSION_TEXT = '29.12. 11:30';
+var APP_VERSION = '2026-12-29 11:55';
+var APP_VERSION_TEXT = '29.12. 11:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -25686,9 +25686,19 @@ function modalSammelbericht(kundeId, nurIds){
     });
     geraeteAlle = geraeteAlle.filter(function(g){ return nurIds.indexOf(g.id) > -1 || sbDazu.indexOf(g.id) > -1; });
   }
+  var SB_KAT_RANG = ['Feuerlöscher', 'Brandschutztüren', 'Brandschutztür', 'Notbeleuchtung', 'RWA-Anlage'];
+  var sbKatRang = function(g){ var kt = (g.kategorie || 'Feuerlöscher').trim(), i = SB_KAT_RANG.indexOf(kt); return i > -1 ? i : 50; };
   var geraeteSortiert = geraeteAlle.slice().sort(function(a,b){
+    var ra = sbKatRang(a), rb = sbKatRang(b);
+    if(ra !== rb) return ra - rb;
+    var ka = (a.kategorie || 'Feuerlöscher').trim(), kb = (b.kategorie || 'Feuerlöscher').trim();
+    if(ka !== kb) return ka.localeCompare(kb);
+    if(ka === 'RWA-Anlage'){ var pa = '', pb = ''; try{ pa = rwaPaketSchluessel(a); pb = rwaPaketSchluessel(b); }catch(eP){} if(pa !== pb) return pa.localeCompare(pb); }
     return geraeteSortierVergleich(a, b);
   });
+  // Anzahl je Geraeteart (fuer die Auswahl-Knoepfe oben)
+  var sbKatAnz = {}, sbKatListe = [], sbRwaAnl = {};
+  geraeteSortiert.forEach(function(g){ var kt = (g.kategorie || 'Feuerlöscher').trim(); if(!sbKatAnz[kt]){ sbKatAnz[kt] = 0; sbKatListe.push(kt); } sbKatAnz[kt]++; if(kt === 'RWA-Anlage'){ try{ sbRwaAnl[rwaPaketSchluessel(g)] = true; }catch(eR){} } });
 
   var auswahl = {};
   geraeteSortiert.forEach(function(g){
@@ -25717,10 +25727,22 @@ function modalSammelbericht(kundeId, nurIds){
   html += '<div class="meta" style="margin-top:10px;">Geräte für den Bericht auswählen (nur angehakte kommen auf den Bericht und werden als geprüft eingetragen):</div>';
   html += '<div class="row" style="gap:8px; margin-top:4px;"><button type="button" class="btn small secondary" id="sbAlleAus" style="flex:1;">Alle auswählen</button><button type="button" class="btn small secondary" id="sbKeineAus" style="flex:1;">Alle abwählen</button></div>';
 
+  if(sbKatListe.length > 1){
+    html += '<div style="margin-top:10px; font-weight:700;">Wofür ist der Bericht?</div>';
+    html += '<div class="meta" style="margin-bottom:6px;">Antippen = nur diese Geräte zeigen und in den Bericht nehmen. So machst du Notbeleuchtung, Türen und RWA jeweils extra.</div>';
+    html += '<div style="display:flex; flex-wrap:wrap; gap:6px;" id="sbKatChips">';
+    html += '<button type="button" class="btn small sbKatChip active" data-kat="" style="flex:0 0 auto;">Alle (' + geraeteSortiert.length + ')</button>';
+    sbKatListe.forEach(function(kt){
+      var nA = Object.keys(sbRwaAnl).length;
+      var lbl = kt === 'RWA-Anlage' ? 'RWA-Anlage (' + (nA > 1 ? nA + ' Anlagen, ' : '') + sbKatAnz[kt] + ' Bauteile)' : kt + ' (' + sbKatAnz[kt] + ')';
+      html += '<button type="button" class="btn small secondary sbKatChip" data-kat="' + escapeHtml(kt) + '" style="flex:0 0 auto;">' + escapeHtml(lbl) + '</button>';
+    });
+    html += '</div>';
+  }
   if(geraeteSortiert.length === 0){
     html += '<div class="empty">Keine aktiven Geräte bei diesem Kunden</div>';
   } else {
-    var katZaehler2 = {};
+    var katZaehler2 = {}, sbKatAlt = null, sbRwaAlt = null;
     geraeteSortiert.forEach(function(g, idx){
       var katKey2 = (g.kategorie || 'Feuerlöscher').trim();
       katZaehler2[katKey2] = (katZaehler2[katKey2] || 0) + 1;
@@ -25731,7 +25753,16 @@ function modalSammelbericht(kundeId, nurIds){
       var farbe = function(key){ return key === 'in_ordnung' ? 'var(--ok)' : (key === 'reparatur' ? '#c98a1c' : '#c23f12'); };
       var klasse = function(key){ return aktErg === key ? 'btn small sbErgBtn active' : 'btn small secondary sbErgBtn'; };
       var stil = function(key){ return 'flex:1;' + (aktErg === key ? ' background:' + farbe(key) + ';' : ''); };
-      html += '<div class="card" data-geraetkarte="' + g.id + '">';
+      if(katKey2 !== sbKatAlt){
+        sbKatAlt = katKey2; sbRwaAlt = null;
+        html += '<div class="sbKatKopf" data-kat="' + escapeHtml(katKey2) + '" style="margin:16px 2px 6px; padding:8px 12px; border-radius:10px; background:#3d352b; color:#fff; font-weight:800; font-size:15px;">' + escapeHtml(katKey2) + ' <span style="font-weight:400; opacity:.8;">&middot; ' + (katKey2 === 'RWA-Anlage' ? Object.keys(sbRwaAnl).length + (Object.keys(sbRwaAnl).length === 1 ? ' Anlage' : ' Anlagen') + ' mit ' + sbKatAnz[katKey2] + ' Bauteilen' : sbKatAnz[katKey2] + (sbKatAnz[katKey2] === 1 ? ' Gerät' : ' Geräte')) + '</span></div>';
+      }
+      if(istRWA){
+        var pkSb = ''; try{ pkSb = rwaPaketSchluessel(g); }catch(ePk){}
+        if(pkSb !== sbRwaAlt){ sbRwaAlt = pkSb; var nTeile = geraeteSortiert.filter(function(x){ try{ return (x.kategorie || '').trim() === 'RWA-Anlage' && rwaPaketSchluessel(x) === pkSb; }catch(eX){ return false; } }).length;
+          html += '<div class="sbKatKopf" data-kat="RWA-Anlage" style="margin:4px 2px 6px; padding:6px 12px; border-left:4px solid #e8541f; background:#fff4ec; border-radius:8px; font-weight:700;">&#127744; ' + escapeHtml(pkSb || 'RWA-Anlage') + ' <span class="meta" style="font-weight:400;">&ndash; eine Anlage, ' + nTeile + ' Bauteile</span></div>'; }
+      }
+      html += '<div class="card" data-geraetkarte="' + g.id + '" data-kat="' + escapeHtml(katKey2) + '">';
       html += '<label style="display:flex; align-items:center; gap:8px; font-weight:600; margin-bottom:8px;"><input type="checkbox" class="sbInkl" data-gid="' + g.id + '" checked style="width:20px; height:20px;"> In Bericht aufnehmen</label>';
       html += '<div style="flex:1; min-width:0;"><strong>Nr. ' + katNr2 + ' &middot; ' + escapeHtml(g.typ) + '</strong>' + bioHinweisHtml(g) + (g.kategorie && g.kategorie !== 'Feuerlöscher' ? ' <span class="badge blau" style="font-size:9px; padding:1px 6px;">' + escapeHtml(g.kategorie) + '</span>' : '') + '<br><span class="meta">' + escapeHtml(g.standort || '') + (g.baujahr ? ' &middot; Bj. ' + g.baujahr : '') + (g.seriennummer ? ' &middot; SN ' + escapeHtml(g.seriennummer) : '') + '</span></div>';
       if(istRWA){
@@ -25784,7 +25815,7 @@ function modalSammelbericht(kundeId, nurIds){
   var hatRwaSB = geraeteSortiert.some(function(g){ return ((g.kategorie || '').trim()) === 'RWA-Anlage'; });
   if(hatRwaSB){
     var objektVorschlag = k.rwaObjekt || [k.objekt ? String(k.objekt).replace(/^\s*objekt\s*:?\s*/i, '') : '', k.objektAdresse || ''].filter(function(x){ return x; }).join(', ');
-    html += '<div style="margin-top:8px; padding:10px; border:1px solid var(--line); border-radius:12px; background:#fff;"><div style="font-weight:700; margin-bottom:4px;">Kasten rechts neben dem Kunden (wie RM-Technik)</div>';
+    html += '<div class="sbKatKopf" data-kat="RWA-Anlage" style="margin-top:8px; padding:10px; border:1px solid var(--line); border-radius:12px; background:#fff;"><div style="font-weight:700; margin-bottom:4px;">Kasten rechts neben dem Kunden (wie RM-Technik)</div>';
     html += '<label style="margin-top:4px;">Projekt-Nr. (optional)</label><input type="text" id="sbRwaProjekt" value="' + escapeHtml(k.rwaProjektNr || '') + '" placeholder="z.B. 110200318" autocomplete="off">';
     html += '<label style="margin-top:4px;">Objekt / Adresse der Anlage</label><textarea id="sbRwaObjekt" rows="2" placeholder="z.B. Wiener Gasse 23-25, 2380 Perchtoldsdorf">' + escapeHtml(objektVorschlag) + '</textarea>';
     html += '<label style="margin-top:4px;">RWA-Anlage (Art / Spannung)</label><input type="text" id="sbRwaAnlage" value="' + escapeHtml(k.rwaAnlage || 'RWA | 24 Volt') + '" placeholder="z.B. RWA | 24 Volt" autocomplete="off">';
@@ -25861,6 +25892,13 @@ function modalSammelbericht(kundeId, nurIds){
     };
   });
 
+  document.querySelectorAll('.sbKatChip').forEach(function(ch){ ch.onclick = function(){
+    var kt = ch.getAttribute('data-kat');
+    document.querySelectorAll('.sbKatChip').forEach(function(x){ var an = x === ch; x.classList.toggle('active', an); x.classList.toggle('secondary', !an); });
+    document.querySelectorAll('[data-geraetkarte]').forEach(function(c){ var pass = !kt || c.getAttribute('data-kat') === kt; c.style.display = pass ? '' : 'none'; var cb = c.querySelector('.sbInkl'); if(cb) cb.checked = pass; });
+    document.querySelectorAll('.sbKatKopf').forEach(function(c){ c.style.display = (!kt || c.getAttribute('data-kat') === kt) ? '' : 'none'; });
+    var nr = document.getElementById('sbBerichtNr'); if(nr){ var basis = nr.value.replace(/-(FL|TUER|NB|RWA|X)$/, ''); var kurz = { 'Feuerlöscher': 'FL', 'Brandschutztüren': 'TUER', 'Brandschutztür': 'TUER', 'Notbeleuchtung': 'NB', 'RWA-Anlage': 'RWA' }[kt]; nr.value = basis + (kt ? '-' + (kurz || 'X') : ''); }
+  }; });
   var sbAlleAusBtn = document.getElementById('sbAlleAus');
   if(sbAlleAusBtn) sbAlleAusBtn.onclick = function(){ document.querySelectorAll('.sbInkl').forEach(function(cb){ cb.checked = true; }); };
   var sbKeineAusBtn = document.getElementById('sbKeineAus');
