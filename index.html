@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 18:05';
-var APP_VERSION_TEXT = '29.12. 18:05';
+var APP_VERSION = '2026-12-29 18:40';
+var APP_VERSION_TEXT = '29.12. 18:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -4947,7 +4947,9 @@ function renderDashboard(){
     html += '<div class="card" style="border-left:5px solid #c23f12; background:#fdecea;"><div style="font-weight:800; color:#b71c1c;">&#9888; ' + ohneBerichtAnz + ' Gerät' + (ohneBerichtAnz === 1 ? '' : 'e') + ' heute geprüft, aber in keinem Bericht</div>';
     Object.keys(ohneBericht).forEach(function(kid){
       var kO = kundeById(kid);
-      var nrn = ohneBericht[kid].map(function(id){ var gg = geraetById(id); return gg ? 'Nr. ' + geraeteNummerWert(gg) : ''; }).join(', ');
+      // mit Art und Bezeichnung, damit man sieht, WELCHE Geraete fehlen (z.B. "RWA Nr. 8 Notstromversorgung")
+      var katKurzOB = { 'RWA-Anlage': 'RWA', 'Notbeleuchtung': 'Notlicht', 'Brandschutztüren': 'Tür', 'Brandschutztür': 'Tür', 'Feuerlöscher': 'Löscher', 'Brandschutzklappen': 'Klappe', 'Rauchmelder': 'Rauchmelder' };
+      var nrn = ohneBericht[kid].map(function(id){ var gg = geraetById(id); if(!gg) return ''; var kt = (gg.kategorie || 'Feuerlöscher').trim(); var dop = ''; if(kt === 'RWA-Anlage'){ try{ var tl = rwaPaketTeile(gg.kundeId, rwaPaketSchluessel(gg)); if(rwaDoppelteTeile(tl.filter(function(t){ return t.id !== gg.id; }).concat([gg])) && tl.filter(function(t){ return t.id !== gg.id && String(t.typ || '').trim().toLowerCase() === String(gg.typ || '').trim().toLowerCase() && String(t.standort || '').trim().toLowerCase() === String(gg.standort || '').trim().toLowerCase(); }).length) dop = ' (doppelt?)'; }catch(eD){} } return (katKurzOB[kt] || kt) + ' Nr. ' + geraeteNummerWert(gg) + ' ' + String(gg.typ || '').split(' - ')[0] + dop; }).join(' · ');
       html += '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px;"><div style="font-size:13px; min-width:0;"><b>' + escapeHtml(kO ? kundeAnzeigeName(kO) : '?') + (kO && kO.objekt ? ' &middot; ' + escapeHtml(objektKurz(kO)) : '') + '</b><br><span class="meta">' + escapeHtml(nrn) + '</span></div><button type="button" class="btn small ohneBerichtBtn" data-kid="' + kid + '" data-ids="' + ohneBericht[kid].join(',') + '" style="flex-shrink:0;">Bericht erstellen</button></div>';
     });
     html += '</div>';
@@ -11753,6 +11755,33 @@ function rwaDoppelteTeile(teile){
   (teile || []).forEach(function(t){ var s = String(t.typ || '').toLowerCase().replace(/\s+/g, ' ').trim() + '|' + String(t.standort || '').toLowerCase().replace(/\s+/g, ' ').trim(); if(gesehen[s]) n++; else gesehen[s] = 1; });
   return n;
 }
+// Doppelte RWA-Bauteile entfernen: je Gruppe (Typ + Standort) bleibt das Bauteil mit der laengsten Pruefgeschichte
+// (bzw. das im Pruefbericht stehende); die anderen samt ihren offenen Terminen werden nach Rueckfrage geloescht
+function rwaDoppelteEntfernen(kundeId, key){
+  var teile = rwaPaketTeile(kundeId, key);
+  var sig = function(t){ return String(t.typ || '').toLowerCase().replace(/\s+/g, ' ').trim() + '|' + String(t.standort || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+  var imBericht = function(t){ return (state.sammelberichte || []).some(function(sb){ return (sb.geraeteSnapshot || []).some(function(x){ return x.geraetId === t.id; }); }); };
+  var punkte = function(t){ return (imBericht(t) ? 1000 : 0) + state.pruefungen.filter(function(p){ return p.geraetId === t.id && p.erledigt; }).length * 10; };
+  var gruppen = {};
+  teile.forEach(function(t){ var s2 = sig(t); (gruppen[s2] = gruppen[s2] || []).push(t); });
+  var weg = [];
+  Object.keys(gruppen).forEach(function(s2){
+    var gl = gruppen[s2]; if(gl.length < 2) return;
+    gl.sort(function(a, b){ return punkte(b) - punkte(a) || String(a.erstelltAm || '').localeCompare(String(b.erstelltAm || '')); });
+    gl.slice(1).forEach(function(t){ weg.push(t); });
+  });
+  if(!weg.length){ toast('Keine doppelten Bauteile gefunden'); return; }
+  customConfirm('Diese ' + weg.length + ' doppelten Bauteile werden gelöscht (das jeweils ältere bzw. im Prüfbericht stehende Bauteil bleibt):\n\n' + weg.map(function(t){ return '• Nr. ' + t.nr + ' ' + (t.typ || '') + ' – ' + (t.standort || ''); }).join('\n') + '\n\nWirklich löschen?', function(){
+    var ids = weg.map(function(t){ return t.id; });
+    var pr = state.pruefungen.filter(function(p){ return ids.indexOf(p.geraetId) !== -1; });
+    var i = 0, j = 0;
+    (function weiter(){
+      if(i < pr.length){ dbDelete('pruefungen', pr[i++].id, weiter); return; }
+      if(j < ids.length){ dbDelete('geraete', ids[j++], weiter); return; }
+      loadAll(function(){ render(); toast(ids.length + ' doppelte Bauteile gelöscht'); });
+    })();
+  });
+}
 function rwaPaketHtml(kundeId, key, teile){
   var offen = !!(state.rwaPaketOffen && state.rwaPaketOffen[kundeId + '|' + key]);
   var naechste = '', letzte = '', alleHeute = true, repAnz = 0;
@@ -11785,7 +11814,7 @@ function rwaPaketHtml(kundeId, key, teile){
   if(stdR && stdR !== key) h += '<div style="font-size:14px; font-weight:800; margin-top:3px;"><span style="color:#d32f2f;">&#128205;</span> ' + escapeHtml(stdR) + '</div>';
   if(repAnz) h += '<div style="margin-top:4px;"><span class="badge soon">' + repAnz + '&times; Reparatur offen</span></div>';
   var doppR = rwaDoppelteTeile(teile);
-  if(doppR) h += '<div style="margin-top:4px; color:#b71c1c; font-weight:800; font-size:13px;">&#9888; ' + doppR + ' Bauteil' + (doppR === 1 ? '' : 'e') + ' evtl. doppelt angelegt (gleiches Bauteil, gleicher Standort) &ndash; unter &bdquo;Bauteile&ldquo; ansehen</div>';
+  if(doppR) h += '<div style="margin-top:4px; color:#b71c1c; font-weight:800; font-size:13px;">&#9888; ' + doppR + ' Bauteil' + (doppR === 1 ? '' : 'e') + ' evtl. doppelt angelegt (gleiches Bauteil, gleicher Standort) &ndash; unter &bdquo;Bauteile&ldquo; ansehen</div>' + (istEingeschraenkt() ? '' : '<button type="button" class="btn small" style="margin-top:6px; background:#c62828; border-color:#c62828;" onclick="event.stopPropagation(); rwaDoppelteEntfernen(\'' + kundeId + '\', \'' + String(key).replace(/'/g, '') + '\')">&#129529; Doppelte Bauteile aufräumen</button>');
   var nichtGeprueft = teile.filter(function(t){ return !letzteErledigungInnerhalb24h(t.id); }).length;
   if(!alleHeute && nichtGeprueft < teile.length && letzteErledigungInnerhalb24h(teile.filter(function(t){ return letzteErledigungInnerhalb24h(t.id); })[0].id)) h += '<div style="margin-top:4px; color:#b26a00; font-weight:700; font-size:13px;">' + nichtGeprueft + ' von ' + teile.length + ' Bauteilen heute noch nicht geprüft &ndash; deshalb &bdquo;Nächste Prüfung&ldquo; noch heute</div>';
   if(alleHeute) h += '<div class="meta" style="margin-top:4px; color:var(--ok); font-weight:700;">&#10003; Ganze Anlage bereits geprüft</div>';
@@ -17727,7 +17756,7 @@ function berechneAktuelleGeraeteNr(g){
 function customConfirm(nachricht, aufJa){
   var html = '';
   html += '<div class="modal-head"><h3>Bitte bestätigen</h3></div>';
-  html += '<div style="font-size:14px; margin-bottom:16px;">' + escapeHtml(nachricht) + '</div>';
+  html += '<div style="font-size:14px; margin-bottom:16px; white-space:pre-line;">' + escapeHtml(nachricht) + '</div>';
   html += '<button class="btn block" id="cYes">Ja, fortfahren</button>';
   html += '<button class="btn block secondary" id="cNo" style="margin-top:10px;">Abbrechen</button>';
   openModal(html);
@@ -20126,7 +20155,14 @@ function modalRwaSet(kundeId){
       if(an && !an.checked) x.weg = true;
     });
     l = l.filter(function(x){ return !x.weg; });
-    if(!l.length){ toast('Keine Bauteile ausgewählt'); return; }
+    // gibt es das Bauteil (gleicher Typ + gleicher Standort) schon? -> nicht noch einmal anlegen
+    var rsSig = function(t, o){ return String(t || '').toLowerCase().replace(/\s+/g, ' ').trim() + '|' + String(o || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+    var rsVorh = {};
+    state.geraete.forEach(function(g0){ if(g0.kundeId === kundeId && !g0.ausgeschieden && (g0.kategorie || '').trim() === 'RWA-Anlage') rsVorh[rsSig(g0.typ, g0.standort)] = true; });
+    var rsUebersprungen = l.filter(function(x){ return rsVorh[rsSig(x.typ, x.standort)]; }).length;
+    l = l.filter(function(x){ return !rsVorh[rsSig(x.typ, x.standort)]; });
+    if(!l.length){ toast(rsUebersprungen ? 'Diese Bauteile gibt es schon – nichts doppelt angelegt' : 'Keine Bauteile ausgewählt'); return; }
+    if(rsUebersprungen) toast(rsUebersprungen + ' Bauteil(e) gibt es schon – nicht doppelt angelegt');
     var btn = document.getElementById('rsAnlegen');
     btn.disabled = true; btn.textContent = 'Legt an ...';
     var naechste = document.getElementById('rsNaechste').value || null;
