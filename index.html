@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-27 23:20';
-var APP_VERSION_TEXT = '27.12. 23:20';
+var APP_VERSION = '2026-12-29 10:40';
+var APP_VERSION_TEXT = '29.12. 10:40';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -8337,7 +8337,7 @@ function modalCodeScannen(zielFeldId){
   }
   miniScannerInstance = new Html5QrcodeScanner(
     'readerMini',
-    { fps: 10, qrbox: { width: 250, height: 250 }, rememberLastUsedCamera: false, videoConstraints: { facingMode: { ideal: 'environment' } }, supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA] },
+    qrLeserEinst(),
     false
   );
   var schonVerarbeitet = false;
@@ -8372,6 +8372,14 @@ function stopScanner(){
   }
 }
 
+// Scanner-Einstellungen: fast das ganze Bild auswerten (auch schraeg/von der Seite), hohe Aufloesung, nur QR, immer Rueckkamera
+function qrLeserEinst(){
+  var e = { fps: 10, rememberLastUsedCamera: false,
+    qrbox: { width: 250, height: 250 },
+    videoConstraints: { facingMode: { ideal: 'environment' } },
+    supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA] };
+  return e;
+}
 function startScanner(){
   var readerDiv = document.getElementById('reader');
   if(!readerDiv || typeof Html5QrcodeScanner === 'undefined'){
@@ -8380,14 +8388,7 @@ function startScanner(){
   }
   scannerInstance = new Html5QrcodeScanner(
     'reader',
-    {
-      fps: 10,
-      qrbox: { width: 250, height: 250 },
-      // Immer die Rueckkamera nehmen (Android/Samsung hat sonst oft die Frontkamera gewaehlt)
-      rememberLastUsedCamera: false,
-      videoConstraints: { facingMode: { ideal: 'environment' } },
-      supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA]
-    },
+    qrLeserEinst(),
     false
   );
   scannerLaeuft = true;
@@ -8881,6 +8882,7 @@ function verarbeiteScanIntern(text){
     toast('Lagerartikel nicht gefunden');
     return;
   }
+  if(id.indexOf('BSV-AKKU:') === 0){ akkuScanOeffnen(id); return; }
   if(id.indexOf('BSV-RWA:') === 0){ rwaScanOeffnen(id); return; }
   if(id.indexOf('BSV-GERAET:') === 0) id = id.substring('BSV-GERAET:'.length);
   else if(id.indexOf('BSV-KUNDE:') === 0){
@@ -10019,6 +10021,69 @@ function rauchmelderAblaufjahr(g){
   return parseInt(g.baujahr, 10) + 10;
 }
 
+// ---------- Akkutausch RWA: Vorschlag im Sammelbericht, Akku-Etikett mit QR-Code, Scan ----------
+function akkuLetzter(g){ var a = g.letzterAkkutausch || '', b = g.akkuTauschDatum || ''; return String(a > b ? a : b).substring(0, 10); }
+// Im Sammelbericht nur vorbelegen, wenn der Tausch gerade erst war (z.B. Akku-Etikett heute gescannt) - sonst steht ein alter Tausch neu im Bericht
+function akkuVorschlagSb(g){
+  var d = String(g.akkuTauschDatum || '').substring(0, 10); if(!d) return '';
+  var tage = (new Date(heuteLokalIso() + 'T12:00:00') - new Date(d + 'T12:00:00')) / 86400000;
+  return tage >= 0 && tage <= 10 ? d : '';
+}
+function akkuNaechster(g, datum){
+  var d = String(datum || akkuLetzter(g) || '').substring(0, 10); if(!d) return '';
+  var x = new Date(d + 'T12:00:00'); x.setFullYear(x.getFullYear() + (g.akkuIntervallJahre || 3));
+  return x.toISOString().substring(0, 10);
+}
+function akkuInfoSbHtml(g){
+  var l = akkuLetzter(g);
+  return '<div class="meta" style="margin-top:4px;">' + (l ? 'Letzter Akkutausch: <b>' + fmtDate(l) + '</b> &middot; nächster: ' + fmtDate(akkuNaechster(g, l)) : 'Noch kein Akkutausch eingetragen') + '</div>' +
+    '<button type="button" class="btn small secondary sbAkkuEtikett" data-gid="' + g.id + '" style="margin-top:6px;">&#128267; Akku-Etikett mit QR drucken</button>';
+}
+function akkuQrText(g){ return 'BSV-AKKU:' + g.id; }
+// Etikett 40 x 30 mm zum Aufkleben auf die Akkus: QR-Code + "Akku getauscht" + Datum + naechster Tausch
+function akkuEtikettDrucken(g, datum){
+  if(!g) return;
+  var pa = document.getElementById('printArea');
+  var key = ''; try{ key = rwaPaketSchluessel(g); }catch(eK){}
+  var naechst = akkuNaechster(g, datum);
+  pa.innerHTML = '<div class="qr-etikett" style="flex-direction:row; gap:1.5mm;"><div id="qrEtikettZiel"></div>' +
+    '<div style="font-family:Arial, sans-serif; color:#000; line-height:1.15; text-align:left; min-width:0;">' +
+    '<div style="font-size:10px; font-weight:800;">AKKU</div><div style="font-size:7px;">getauscht am</div>' +
+    '<div style="font-size:9px; font-weight:800;">' + fmtDate(datum) + '</div>' +
+    '<div style="font-size:6.5px; margin-top:0.8mm;">nächster Tausch</div><div style="font-size:8px; font-weight:700;">' + (naechst ? naechst.substring(5, 7) + '/' + naechst.substring(0, 4) : '') + '</div>' +
+    (key && key !== 'RWA-Anlage' ? '<div style="font-size:6px; margin-top:0.8mm;">' + escapeHtml(key) + '</div>' : '') +
+    '<div style="font-size:5.5px; margin-top:0.6mm;">Janiba Brandschutz</div></div></div>';
+  try{ new QRCode(document.getElementById('qrEtikettZiel'), { text: akkuQrText(g), width: 280, height: 280, correctLevel: QRCode.CorrectLevel.M }); }catch(e){}
+  bsvDruckenOderTeilen(null, 'Akku-Etikett.pdf');
+}
+// Akku-Etikett gescannt: Stand zeigen, "heute getauscht" eintragen (kommt dann in den Sammelbericht)
+function akkuScanOeffnen(code){
+  var g = geraetById(code.substring('BSV-AKKU:'.length));
+  if(!g || g.ausgeschieden){ toast('RWA-Gerät zum Akku nicht gefunden'); return; }
+  var k = kundeById(g.kundeId), key = ''; try{ key = rwaPaketSchluessel(g); }catch(eK){}
+  var l = akkuLetzter(g);
+  var h = '<div class="modal-head"><h3>&#128267; Akku RWA</h3><button class="close" id="mClose">&times;</button></div>';
+  h += '<div class="meta">' + escapeHtml(k ? kundeAnzeigeName(k) + (k.objekt ? ' · ' + objektKurz(k) : '') : '') + '</div>';
+  h += '<div class="card" style="margin-top:8px;"><div style="font-weight:700;">' + escapeHtml(g.typ || 'RWA') + (g.standort ? ' &middot; ' + escapeHtml(g.standort) : '') + '</div>';
+  h += '<div style="margin-top:6px;">Letzter Akkutausch: <b>' + (l ? fmtDate(l) : 'nicht eingetragen') + '</b></div>';
+  if(l) h += '<div>Nächster Tausch: <b>' + fmtDate(akkuNaechster(g, l)) + '</b></div>';
+  h += '</div>';
+  h += '<label>Akkutausch am</label><input type="date" id="akDat" value="' + heuteLokalIso() + '">';
+  h += '<label>Anzahl Akkus</label><input type="number" min="1" id="akAnz" value="' + (g.akkuAnzahl || 1) + '">';
+  h += '<button class="btn block" id="akOk" style="margin-top:12px;">&#10003; Akku getauscht – eintragen</button>';
+  h += '<div class="meta" style="margin-top:4px;">Wird beim Gerät gespeichert und steht im nächsten Sammelbericht automatisch als Akkutausch drin.</div>';
+  h += '<button class="btn block secondary" id="akEt" style="margin-top:10px;">&#128267; Neues Akku-Etikett drucken</button>';
+  if(key) h += '<button class="btn block secondary" id="akRwa" style="margin-top:10px;">Zur RWA-Anlage</button>';
+  openModal(h);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('akOk').onclick = function(){
+    var d = document.getElementById('akDat').value; if(!d){ toast('Datum fehlt'); return; }
+    g.akkuTauschDatum = d; g.letzterAkkutausch = d; g.akkuAnzahl = parseInt(document.getElementById('akAnz').value, 10) || 1;
+    dbPut('geraete', g, function(){ toast('Akkutausch ' + fmtDate(d) + ' eingetragen'); akkuScanOeffnen(code); });
+  };
+  document.getElementById('akEt').onclick = function(){ akkuEtikettDrucken(g, document.getElementById('akDat').value || l || heuteLokalIso()); };
+  if(key) document.getElementById('akRwa').onclick = function(){ closeModal(); rwaScanOeffnen(rwaQrText(g.kundeId, key)); };
+}
 function akkutauschStatus(g){
   if((g.kategorie || '').trim() !== 'RWA-Anlage' || !g.letzterAkkutausch) return null;
   var intervallJahre = g.akkuIntervallJahre || 3;
@@ -13634,7 +13699,7 @@ function geraeteKontrolleModal(kundenIds, datum){
       var imBericht = (state.sammelberichte || []).some(function(sb){
         if(String(sb.datum || '').substring(0, 10) !== datum) return false;
         if(sb.kundeId !== kid) return false;
-        return (sb.geraeteSnapshot || []).some(function(x){ return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); });
+        return sbSnapEnthaelt(sb.geraeteSnapshot, g);
       });
       var istFl = String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher';
       var plak = !!(p && istFl && p.ergebnis === 'In Ordnung');
@@ -17119,8 +17184,10 @@ function modalQrGeraet(geraetId){
   html += '<div class="qr-box" id="qrTarget"></div>';
   html += '<div class="meta" style="margin-top:8px; font-family:monospace; word-break:break-all; user-select:text;">Code: ' + escapeHtml(qrText) + '</div>';
   html += '<button type="button" class="btn block" id="qrEtikettDruckBtn" style="margin-top:14px;">Als Etikett drucken</button>';
+  if((g.kategorie || '').trim() === 'RWA-Anlage') html += '<button type="button" class="btn block secondary" id="qrAkkuEtBtn" style="margin-top:10px;">&#128267; Akku-Etikett drucken (für die Akkus)</button>';
   openModal(html);
   document.getElementById('mClose').onclick = closeModal;
+  if(document.getElementById('qrAkkuEtBtn')) document.getElementById('qrAkkuEtBtn').onclick = function(){ akkuEtikettDrucken(g, akkuLetzter(g) || heuteLokalIso()); };
   document.getElementById('qrEtikettDruckBtn').onclick = function(){
     var pa = document.getElementById('printArea');
     pa.innerHTML = '<div class="qr-etikett"><div class="qr-etikett-firma">Brandschutztechnik Janiba GmbH</div><div id="qrEtikettZiel"></div></div>';
@@ -18778,9 +18845,10 @@ function erlBerichtOeffnen(pids){
 // Mehrere Sammelberichte eines Kunden zu einem einzigen Bericht zusammenführen
 function kombiSammelbericht(sbs){
   var sortiert = sbs.slice().sort(function(a, b){ return String(a.datum).localeCompare(String(b.datum)); });
-  var alle = [], sigK = '', sigT = '', bem = [], nummern = [], datum = null;
+  var alle = [], sigK = '', sigT = '', bem = [], nummern = [], datum = null, rwaQ = null;
   sortiert.forEach(function(sb){
     if(!datum) datum = sb.datum;
+    if(!rwaQ && (sb.rwaAnlage || sb.rwaObjekt || sb.rwaProjektNr || sb.rwaGesamtwartung != null)) rwaQ = sb;
     if(!sigK && sb.unterschriftKunde) sigK = sb.unterschriftKunde;
     if(!sigT && sb.unterschriftTechniker) sigT = sb.unterschriftTechniker;
     if(sb.bemerkung) bem.push(sb.bemerkung);
@@ -18804,7 +18872,11 @@ function kombiSammelbericht(sbs){
     geraeteSnapshot: alle,
     unterschriftKunde: sigK,
     unterschriftTechniker: sigT,
-    bemerkung: bem.join(' | ')
+    bemerkung: bem.join(' | '),
+    rwaAnlage: rwaQ ? rwaQ.rwaAnlage : null,
+    rwaProjektNr: rwaQ ? rwaQ.rwaProjektNr : null,
+    rwaObjekt: rwaQ ? rwaQ.rwaObjekt : null,
+    rwaGesamtwartung: rwaQ ? rwaQ.rwaGesamtwartung : null
   };
 }
 function modalKombiBericht(sbs, kundeId){
@@ -25591,7 +25663,7 @@ function modalSammelbericht(kundeId, nurIds){
     var imBerichtHeute = function(g){
       return (state.sammelberichte || []).some(function(sb){
         if(sb.kundeId !== kundeId || String(sb.datum || '').substring(0, 10) !== heuteKey) return false;
-        return (sb.geraeteSnapshot || []).some(function(x){ return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); });
+        return sbSnapEnthaelt(sb.geraeteSnapshot, g);
       });
     };
     geraeteAlle.forEach(function(g){
@@ -25663,7 +25735,7 @@ function modalSammelbericht(kundeId, nurIds){
         html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + (sbLetzteKontrolle(g) ? lokTag(sbLetzteKontrolle(g).erledigtAm) : heuteLokalKurz()) + '">';
         html += '<label style="margin-top:6px; display:flex; align-items:center; gap:6px; font-weight:400;"><input type="checkbox" class="sbAusscheidenRWA" data-gid="' + g.id + '" style="width:auto;"> Gerät ausscheiden (defekt)</label>';
         html += '<label style="margin-top:6px;">Ersatzteile (je Zeile: Anzahl + Bezeichnung, z.B. &bdquo;1 Wartungsmeldemodul&ldquo;)</label><textarea id="sbRwaErsatz_' + g.id + '" rows="2" placeholder="1 Wartungsmeldemodul für Wartungsmeldung nach 12 Monaten"></textarea>';
-        html += '<div style="display:flex; gap:8px;"><div style="flex:2;"><label style="margin-top:6px;">Akkutausch (Datum, falls heute gemacht)</label><input type="date" id="sbAkku_' + g.id + '" value="' + (g.akkuTauschDatum || '') + '"></div><div style="flex:1;"><label style="margin-top:6px;">Anzahl Akkus</label><input type="number" min="1" id="sbAkkuAnz_' + g.id + '" value="' + (g.akkuAnzahl || 1) + '"></div></div>';
+        html += '<div style="display:flex; gap:8px;"><div style="flex:2;"><label style="margin-top:6px;">Akkutausch (Datum, falls heute gemacht)</label><input type="date" id="sbAkku_' + g.id + '" value="' + akkuVorschlagSb(g) + '"></div><div style="flex:1;"><label style="margin-top:6px;">Anzahl Akkus</label><input type="number" min="1" id="sbAkkuAnz_' + g.id + '" value="' + (g.akkuAnzahl || 1) + '"></div></div>' + akkuInfoSbHtml(g);
       } else {
         html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + (sbLetzteKontrolle(g) ? lokTag(sbLetzteKontrolle(g).erledigtAm) : heuteLokalKurz()) + '">';
         html += '<div style="display:flex; gap:6px; margin-top:10px;">';
@@ -25717,6 +25789,7 @@ function modalSammelbericht(kundeId, nurIds){
 
   openModal(html);
   try{ fotoThumbsBinden(); }catch(eFT){} try{ var mrF = document.querySelector('.modal') || document; dateiBilderFuellen(mrF); }catch(eDF){}
+  document.querySelectorAll('.sbAkkuEtikett').forEach(function(b){ b.onclick = function(){ var gA = geraetById(b.getAttribute('data-gid')); var dA = (document.getElementById('sbAkku_' + b.getAttribute('data-gid')) || {}).value; if(!dA){ toast('Zuerst das Datum vom Akkutausch eintragen'); return; } akkuEtikettDrucken(gA, dA); }; });
   document.getElementById('mClose').onclick = closeModal;
 
   var sbPruefdatumAlleBtn = document.getElementById('sbPruefdatumAlleBtn');
@@ -25906,7 +25979,7 @@ function modalSammelbericht(kundeId, nurIds){
       }
       var akkuEl = istRWA ? document.getElementById('sbAkku_' + g.id) : null;
       var akkuVal = akkuEl ? akkuEl.value : '';
-      if(akkuVal){ g.akkuTauschDatum = akkuVal; }
+      if(akkuVal){ g.akkuTauschDatum = akkuVal; g.letzterAkkutausch = akkuVal; }
       var istPZ = istFuellKategorie((g.kategorie || 'Feuerlöscher').trim());
       var abfuellEl = istPZ ? document.getElementById('sbAbfuell_' + g.id) : null;
       var abfuellVal = abfuellEl ? abfuellEl.value : '';
@@ -26214,6 +26287,14 @@ function dateiBilderFuellen(wurzel){
 }
 function buildSammelberichtHtml(sb, k){
   if(istNurRwaBericht(sb)) return buildRwaBerichtHtml(sb, k);
+  // Gemischt (z.B. zusammengefasster Tagesbericht): Feuerloescher/Tueren usw. normal, RWA-Anlage als eigener RWA-Pruefbericht dahinter
+  var snapM = sb.geraeteSnapshot || [];
+  var rwaM = snapM.filter(function(x){ return (x.kategorie || '').trim() === 'RWA-Anlage'; });
+  if(rwaM.length && rwaM.length < snapM.length){
+    var kopieM = function(liste, nrZusatz){ var o = {}; for(var kk in sb){ o[kk] = sb[kk]; } o.geraeteSnapshot = liste; if(nrZusatz && sb.berichtNr) o.berichtNr = sb.berichtNr + nrZusatz; return o; };
+    var restM = snapM.filter(function(x){ return (x.kategorie || '').trim() !== 'RWA-Anlage'; });
+    return buildSammelberichtHtml(kopieM(restM, ''), k) + '<div class="pdf-umbruch" style="page-break-before:always; height:0;"></div>' + buildRwaBerichtHtml(kopieM(rwaM, '-RWA'), k);
+  }
   var html = '';
   var berichtNr = sb.berichtNr || ('SB-' + fmtDate(sb.datum).split('.').reverse().join('') + '-' + sb.id.slice(-4));
   html += '<div class="bericht-brief">';
@@ -26486,7 +26567,7 @@ function tbLieferscheinMaterial(kundeId, datum){
     var imBericht = function(g){
       return (state.sammelberichte || []).some(function(sb){
         if(sb.kundeId !== kundeId || String(sb.datum || '').substring(0, 10) !== datum) return false;
-        return (sb.geraeteSnapshot || []).some(function(x){ return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || ''); });
+        return sbSnapEnthaelt(sb.geraeteSnapshot, g);
       });
     };
     var fehl = [];
@@ -28119,7 +28200,7 @@ function sbErsatzBearbeiten(sb){
       x.ersatzteile = document.getElementById('seErs_' + i).value.split('\\n').map(function(z){ return z.trim(); }).filter(function(z){ return z; });
       x.notiz = document.getElementById('seNotiz_' + i).value.trim();
       var gE = x.geraetId ? geraetById(x.geraetId) : null;
-      if(gE && ak && gE.akkuTauschDatum !== ak){ gE.akkuTauschDatum = ak; dbPut('geraete', gE, function(){}); }
+      if(gE && ak && gE.akkuTauschDatum !== ak){ gE.akkuTauschDatum = ak; if(!gE.letzterAkkutausch || gE.letzterAkkutausch < ak) gE.letzterAkkutausch = ak; dbPut('geraete', gE, function(){}); }
     });
     dbPut('sammelberichte', sb, function(){ toast('Prüfbericht geändert'); modalSammelberichtAnsicht(sb.id); });
   };
@@ -28506,6 +28587,8 @@ function lieferscheinDaten(berichte, k){
   var begehung = false;
   var zusatz = [];
   var maengel = [];
+  var alleSnapLs = [], fehlendGid = {};
+  berichte.forEach(function(bx){ (bx.geraeteSnapshot || []).forEach(function(x){ alleSnapLs.push(x); }); });
   for(var b = 0; b < berichte.length; b++){
     var sb = berichte[b];
     if(sb.berichtNr && nummern.indexOf(sb.berichtNr) === -1) nummern.push(sb.berichtNr);
@@ -28520,9 +28603,9 @@ function lieferscheinDaten(berichte, k){
         if(!pp.erledigt || pp.kundeId !== sb.kundeId || String(pp.erledigtAm || '').substring(0, 10) !== sbTag) return;
         var gp = geraetById(pp.geraetId);
         if(!gp || gp.ausgeschieden) return;
-        var drin = liste.some(function(x){ return String(x.nr) === String(gp.nr) && String(x.typ || '') === String(gp.typ || ''); });
+        var drin = sbSnapEnthaelt(alleSnapLs, gp);
         var t = 'Nr. ' + (gp.nr || '?') + ' ' + (gp.typ || '');
-        if(!drin && fehlend.indexOf(t) < 0){ fehlend.push(t); fehlendInfo.push({ gid: gp.id, pid: pp.id, sbId: sb.id }); }
+        if(!drin && !fehlendGid[gp.id]){ fehlendGid[gp.id] = true; fehlend.push(t); fehlendInfo.push({ gid: gp.id, pid: pp.id, sbId: sb.id }); }
       });
     }catch(eFe){}
     for(var i = 0; i < liste.length; i++){
@@ -29034,6 +29117,14 @@ function lsVorlageLaden(cb){
   }catch(err){ cb(err); }
 }
 
+// Steht ein Geraet schon in einem Bericht? (zuerst ueber die Geraete-ID, sonst Nr. + Typ + Art)
+function sbSnapEnthaelt(liste, g){
+  var kat = (g.kategorie || 'Feuerlöscher').trim();
+  return (liste || []).some(function(x){
+    if(x.geraetId) return x.geraetId === g.id;
+    return String(x.nr) === String(g.nr) && String(x.typ || '') === String(g.typ || '') && (x.kategorie || 'Feuerlöscher').trim() === kat;
+  });
+}
 // Geraet, das am Berichtstag geprueft wurde, nachtraeglich in den Pruefbericht aufnehmen
 function sbGeraetNachtragen(berichte, infos, cb){
   var geaendert = {};
@@ -29041,6 +29132,8 @@ function sbGeraetNachtragen(berichte, infos, cb){
     var g = geraetById(inf.gid);
     var p = (state.pruefungen || []).filter(function(x){ return x.id === inf.pid; })[0];
     if(!g || !p) return;
+    var alleSn = []; berichte.forEach(function(bx){ (bx.geraeteSnapshot || []).forEach(function(x){ alleSn.push(x); }); });
+    if(sbSnapEnthaelt(alleSn, g)) return; // nie doppelt aufnehmen
     var kat = (g.kategorie || 'Feuerlöscher').trim();
     // passender Bericht: gleiche Geraeteart, sonst der angegebene
     var sb = berichte.filter(function(b){ return (b.geraeteSnapshot || []).some(function(x){ return (x.kategorie || 'Feuerlöscher').trim() === kat; }); })[0]
