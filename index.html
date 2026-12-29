@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 15:10';
-var APP_VERSION_TEXT = '29.12. 15:10';
+var APP_VERSION = '2026-12-29 16:25';
+var APP_VERSION_TEXT = '29.12. 16:25';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -27599,7 +27599,8 @@ function modalAnSekretariat(art, obj, k, zurueck){
     }
     sekBtn.disabled = true; sekBtn.textContent = 'Wird gesendet …';
     var sekFertig = false;
-    var sekWeiter = function(){ if(sekFertig) return; sekFertig = true; toast('Aufgabe an ' + gew.join(', ') + ' gesendet'); try{ zurueckFn(); }catch(eZ){ closeModal(); render(); } };
+    // Fenster immer schliessen - auch wenn der Bericht danach nicht wieder geoeffnet werden kann (z.B. gerade erst erstellt)
+    var sekWeiter = function(){ if(sekFertig) return; sekFertig = true; toast('Aufgabe an ' + gew.join(', ') + ' gesendet'); try{ closeModal(); }catch(eC){} try{ render(); }catch(eR){} try{ zurueckFn(); }catch(eZ){} };
     setTimeout(sekWeiter, 4000); // falls das Speichern haengt: trotzdem weiter (wird nachgesendet)
     var t = document.getElementById('tbSekText').value.trim() || text;
     var notiz = document.getElementById('tbSekNotiz').value.trim();
