@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-29 17:55';
-var APP_VERSION_TEXT = '29.12. 17:55';
+var APP_VERSION = '2026-12-29 18:05';
+var APP_VERSION_TEXT = '29.12. 18:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -11534,6 +11534,10 @@ function renderKundeDetail(kundeId){
         var rwaTeile = geraeteSortiert.filter(function(x){ return (x.kategorie || '').trim() === 'RWA-Anlage' && !x.ausgeschieden && rwaPaketSchluessel(x) === rwaKey; });
         if(rwaTeile[0] === g) html += rwaPaketHtml(kundeId, rwaKey, rwaTeile);
         if(!(state.rwaPaketOffen && state.rwaPaketOffen[kundeId + '|' + rwaKey])) return;
+        // doppelt angelegtes Bauteil (gleiches Bauteil + Standort wie ein frueheres) deutlich markieren
+        var rwaSig = function(t){ return String(t.typ || '').toLowerCase().replace(/\s+/g, ' ').trim() + '|' + String(t.standort || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+        var rwaErstes = rwaTeile.filter(function(t){ return rwaSig(t) === rwaSig(g); })[0];
+        if(rwaErstes && rwaErstes !== g) html += '<div style="margin:8px 0 -4px; padding:8px 12px; background:#fdecea; border:2px solid #c62828; border-radius:10px; color:#b71c1c; font-weight:800;">&#9888; Dieses Bauteil ist doppelt (gleich wie Nr. ' + escapeHtml(String(rwaErstes.nr || '')) + ') &ndash; mit dem Mistkübel &#128465; rechts löschen</div>';
       }
       var st = istFuellKategorie(katKey) ? statusFuerAbfuellAlter(g.abfuelldatum, g.leer) : statusForDate(g.naechstePruefung);
       var bj = (istInnenrevisionspflichtig(g) ? baujahrStatus(g.baujahr, g.letzteInnenrevision, g) : null);
