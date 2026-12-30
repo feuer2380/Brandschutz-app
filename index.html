@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-30 08:05';
-var APP_VERSION_TEXT = '30.12. 08:05';
+var APP_VERSION = '2026-12-30 18:00';
+var APP_VERSION_TEXT = '30.12. 18:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3393,6 +3393,58 @@ var RWA_PRUEFPUNKTE = {
 // Geraetearten mit Pruefpunkten je Geraet und eigenem Pruefergebnisbericht (Aufbau wie RWA / Pruefergebnisbericht)
 var PL_KATEGORIEN = ['RWA-Anlage', 'Brandschutztüren', 'Brandschutztür', 'Brandschutzklappen', 'Notbeleuchtung', 'Rauchmelder'];
 function istPrueflistenKat(kat){ return PL_KATEGORIEN.indexOf(String(kat || '').trim()) > -1; }
+// Neuer Pruefergebnisbericht (Querformat): Pruefpunkte-Arten + Feuerloescher
+function istNeuBerichtKat(kat){ return istPrueflistenKat(kat) || String(kat || '').trim() === 'Feuerlöscher'; }
+// Feuerloescher: Material/Dienstleistungen je Loescher waehlbar (Vorschlag nach Loescherart)
+var FL_MATERIAL = ['Ventilkappe', 'CO2-Dichtung', 'Dichtsatz', 'Kleinmaterial', 'Manometer-Dichtung', 'Sicherungsstift', 'Sicherungsstift gelb', 'Stickstoff-Füllung', 'Instandsetzungsplakette'];
+function flMaterialStandard(g){
+  var v = ventilArt(g);
+  if(v === 'dauerdruck') return ['Ventilkappe', 'Kleinmaterial'];
+  if(v === 'co2') return ['CO2-Dichtung', 'Kleinmaterial'];
+  if(v === 'manometer') return ['Manometer-Dichtung', 'Kleinmaterial'];
+  if(v === 'auflade') return ['Dichtsatz', 'Kleinmaterial'];
+  return ['Kleinmaterial'];
+}
+function flMaterialBerichtText(m, g){
+  var v = ventilArt(g), art = v === 'auflade' ? 'Aufladelöscher' : (v ? 'Dauerdrucklöscher' : '');
+  if(m === 'Kleinmaterial') return 'Kleinmaterial' + (art ? ' ' + art : '');
+  if(m === 'Dichtsatz') return 'Dichtsatz' + (art ? ' ' + art : '');
+  if(m === 'Instandsetzungsplakette') return 'Instandsetzungsplakette ÖNORM F1053';
+  return m;
+}
+// Pruefpunkte eines Feuerloeschers fuer den Pruefergebnisbericht
+function flBerichtPunkte(g, sb){
+  var gE = g.geraetId ? geraetById(g.geraetId) : null, gv = gE || g;
+  var e = String(g.ergebnis || 'In Ordnung');
+  var neu = false; try{ neu = lsSnapIstNeukauf(g, sb); }catch(eN){}
+  var bem = [g.maengel, g.notiz].filter(function(x){ return x; }).join(' / ');
+  if(/aussch|ausgesch/i.test(e)) return [{ text: 'Überprüfung tragbarer Feuerlöscher', ok: false, stufe: 'schwer', ergText: 'ausgeschieden', notiz: bem || 'Gerät ausgeschieden' }];
+  if(neu && (!e || e === 'In Ordnung')) return [{ text: 'Auslieferung Neugerät inkl. Auslieferungsplakette', ok: true, stufe: 'ok', notiz: bem }];
+  var p = [{ text: 'Überprüfung tragbarer Feuerlöscher', ok: e !== 'Reparatur nötig', stufe: e === 'Reparatur nötig' ? 'schwer' : 'ok', notiz: bem }];
+  p.push({ text: 'Überprüfungsplakette ÖNORM F1053', ok: true, stufe: 'ok' });
+  (g.flMaterial ? g.flMaterial : flMaterialStandard(gv)).forEach(function(m){ p.push({ text: flMaterialBerichtText(m, gv), ok: true, stufe: 'ok' }); });
+  return p;
+}
+function flLoeschmittel(g){
+  var t = String(g.typ || '').toLowerCase();
+  if(ventilArt(g.geraetId ? (geraetById(g.geraetId) || g) : g) === 'co2' || /co2|kohlendioxid/.test(t)) return 'CO2';
+  if(/schaum|\bs\s?\d|sk\d|sd\d|ab[fc]|foam/.test(t)) return 'Schaum';
+  if(/fett|\bf\s?\d|wkl/.test(t)) return 'Fettbrand';
+  if(/wasser|\bw\s?\d/.test(t)) return 'Wasser';
+  if(/pulver|\bp\s?\d|pd\d|\bpg/.test(t)) return 'Pulver';
+  return '';
+}
+function flMaterialSbHtml(g){
+  var akt = flMaterialStandard(g);
+  var h = '<div style="margin-top:8px;"><div class="meta" style="margin-bottom:4px;">Material / Dienstleistung (kommt in den Bericht – antippen zum Ändern)</div><div style="display:flex; flex-wrap:wrap; gap:6px;">';
+  FL_MATERIAL.forEach(function(m){ var an = akt.indexOf(m) > -1; h += '<button type="button" class="btn small sbFlMat' + (an ? ' active' : ' secondary') + '" data-gid="' + g.id + '" data-mat="' + escapeHtml(m) + '" data-an="' + (an ? 1 : 0) + '" style="margin:0;' + (an ? ' background:#e8541f; border-color:#e8541f; color:#fff;' : '') + '">' + (an ? '&#10003; ' : '') + escapeHtml(m) + '</button>'; });
+  h += '</div><label style="margin-top:6px;">Ersatzteile (je Zeile: Anzahl + Bezeichnung, z.B. &bdquo;1 Schneebrause konisch KS2ST&ldquo;)</label><textarea id="sbFlErsatz_' + g.id + '" rows="1" placeholder="1 Schneebrause konisch KS2ST"></textarea></div>';
+  return h;
+}
+function flMaterialAusSb(gid){
+  var l = []; document.querySelectorAll('.sbFlMat[data-gid="' + gid + '"]').forEach(function(b){ if(b.getAttribute('data-an') === '1') l.push(b.getAttribute('data-mat')); });
+  return document.querySelector('.sbFlMat[data-gid="' + gid + '"]') ? l : null;
+}
 // Pruefpunkte je Art - VORLAEUFIG, werden durch die Listen von Wolfgang ersetzt (Tueren nach Vorlage Pruefergebnisbericht)
 var PL_PRUEFPUNKTE = {
   'Brandschutzklappen': ['Jährliche Wartung Brandschutzklappe', 'Wartungsplakette'],
@@ -26011,6 +26063,7 @@ function modalSammelbericht(kundeId, nurIds){
           html += '<button type="button" class="' + klasse('ausscheiden') + '" data-gid="' + g.id + '" data-erg="ausscheiden" style="' + stil('ausscheiden') + '">Ausscheiden</button>';
         }
         html += '</div>';
+        if(((g.kategorie || 'Feuerlöscher').trim()) === 'Feuerlöscher') html += flMaterialSbHtml(g);
         if(istFuellKatSB){
           html += '<button type="button" class="' + (aktErg === 'nur_abfuellen' ? 'btn small sbErgBtn active' : 'btn small secondary sbErgBtn') + '" data-gid="' + g.id + '" data-erg="nur_abfuellen" style="width:100%; margin-top:6px;' + (aktErg === 'nur_abfuellen' ? ' background:#1d5fa8;' : '') + '">&#128167; Nur Abfüllen (kein Anschluss, Termin bleibt)</button>';
         }
@@ -26078,6 +26131,12 @@ function modalSammelbericht(kundeId, nurIds){
     sigTechniker.getContext('2d').clearRect(0,0,sigTechniker.width,sigTechniker.height);
   };
 
+  document.querySelectorAll('.sbFlMat').forEach(function(b){ b.onclick = function(){
+    var an = b.getAttribute('data-an') !== '1', m = b.getAttribute('data-mat');
+    b.setAttribute('data-an', an ? '1' : '0'); b.className = 'btn small sbFlMat' + (an ? ' active' : ' secondary');
+    b.style.background = an ? '#e8541f' : ''; b.style.borderColor = an ? '#e8541f' : ''; b.style.color = an ? '#fff' : '';
+    b.innerHTML = (an ? '&#10003; ' : '') + escapeHtml(m);
+  }; });
   document.querySelectorAll('.sbErgBtn').forEach(function(b){
     b.onclick = function(){
       var gid = b.getAttribute('data-gid');
@@ -26385,7 +26444,8 @@ function modalSammelbericht(kundeId, nurIds){
             taetigkeiten: g.taetigkeiten || null,
             fixpunkte: (g.fixpunkte && g.fixpunkte.length) ? g.fixpunkte : null,
             dienstErgebnisse: istPL ? einzelErgebnisse[g.id].map(function(d){ return { text: d.text, ok: d.ok, stufe: d.stufe || (d.ok ? 'ok' : 'mangel'), notiz: d.ok ? '' : String(d.notiz || '').trim() }; }) : null,
-            ersatzteile: (istPL && document.getElementById('sbRwaErsatz_' + g.id)) ? document.getElementById('sbRwaErsatz_' + g.id).value.split('\n').map(function(z){ return z.trim(); }).filter(function(z){ return z; }) : null
+            ersatzteile: (istPL && document.getElementById('sbRwaErsatz_' + g.id)) ? document.getElementById('sbRwaErsatz_' + g.id).value.split('\n').map(function(z){ return z.trim(); }).filter(function(z){ return z; }) : (document.getElementById('sbFlErsatz_' + g.id) ? document.getElementById('sbFlErsatz_' + g.id).value.split('\n').map(function(z){ return z.trim(); }).filter(function(z){ return z; }) : null),
+            flMaterial: flMaterialAusSb(g.id)
           });
           idx++;
           naechstesGeraet();
@@ -26429,7 +26489,7 @@ function rwaGruppeAusStandort(st){
   return wort + ' ' + m[2].toUpperCase();
 }
 // Enthaelt der Bericht (auch zusammengefasst) eine RWA-Anlage? Dann Querformat, sonst wird der RWA-Teil abgeschnitten
-function sbHatRwa(sb){ return (sb && sb.geraeteSnapshot || []).some(function(x){ return istPrueflistenKat(x.kategorie); }); }
+function sbHatRwa(sb){ return (sb && sb.geraeteSnapshot || []).some(function(x){ return istNeuBerichtKat(x.kategorie || 'Feuerlöscher'); }); }
 function istNurRwaBericht(sb){
   var l = sb.geraeteSnapshot || [];
   if(!l.length) return false;
@@ -26437,7 +26497,8 @@ function istNurRwaBericht(sb){
   return true;
 }
 function buildRwaBerichtHtml(sb, k){
-  var plKat = String(((sb.geraeteSnapshot || [])[0] || {}).kategorie || 'RWA-Anlage').trim();
+  var plKat = String(((sb.geraeteSnapshot || [])[0] || {}).kategorie || ((sb.geraeteSnapshot || [])[0] ? 'Feuerlöscher' : 'RWA-Anlage')).trim();
+  var istFlB = plKat === 'Feuerlöscher';
   var plKopf = plBerichtKopf(plKat), istRwaB = !plKopf;
   var nr = sb.berichtNr || ('SB-' + fmtDate(sb.datum).split('.').reverse().join(''));
   var monatJahr = function(iso){
@@ -26476,10 +26537,10 @@ function buildRwaBerichtHtml(sb, k){
   (sb.geraeteSnapshot || []).forEach(function(g, i){
     var gr = rwaGruppeAusStandort(g.standort);
     if(gr && gr !== gruppeAlt){ h += '<div style="font-size:13px; font-weight:700; margin:10px 0 4px 0;">' + escapeHtml(gr) + '</div>'; gruppeAlt = gr; }
-    var punkte = g.dienstErgebnisse && g.dienstErgebnisse.length ? g.dienstErgebnisse : (/^Brandschutzt/.test(String(g.kategorie || plKat)) ? tuerPruefpunkteFuerGeraet(g) : dienstleistungenFuerGeraet((g.kategorie || plKat).trim(), g.typ)).map(function(t){ return { text: t, ok: g.ergebnis !== 'Reparatur nötig' }; });
+    var punkte = istFlB ? flBerichtPunkte(g, sb) : g.dienstErgebnisse && g.dienstErgebnisse.length ? g.dienstErgebnisse : (/^Brandschutzt/.test(String(g.kategorie || plKat)) ? tuerPruefpunkteFuerGeraet(g) : dienstleistungenFuerGeraet((g.kategorie || plKat).trim(), g.typ)).map(function(t){ return { text: t, ok: g.ergebnis !== 'Reparatur nötig' }; });
     h += '<div class="rblock"><table>';
     var taI = (!istRwaB && /^Brandschutzt/.test(String(g.kategorie || ''))) ? tuerArtInfo(g.tuerArt || tuerArtAusTyp(g.typ)) : null;
-    h += '<tr class="rk"><td style="width:30px; text-align:center;">' + (i + 1) + '</td><td>' + (taI ? escapeHtml(taI[1]) + (g.typ ? '<div style="font-weight:400; font-size:10px;">' + escapeHtml(g.typ) + '</div>' : '') : escapeHtml(g.typ || 'RWA-Bauteil')) + '</td><td style="width:150px;">' + escapeHtml(g.standort || '') + '</td><td style="width:100px;">' + escapeHtml(g.seriennummer || '') + '</td><td style="width:55px;">' + escapeHtml(g.baujahr ? String(g.baujahr) : '') + '</td><td style="width:75px;">' + (g.letztePruefung ? fmtDate(g.letztePruefung) : fmtDate(sb.datum)) + '</td><td style="width:85px;">' + escapeHtml(g.naechstePruefung ? fmtDate(g.naechstePruefung) : '') + '</td><td style="width:140px;">' + escapeHtml(g.ergebnis === 'Ausscheiden' ? 'ausgeschieden' : '') + '</td></tr>';
+    h += '<tr class="rk"><td style="width:30px; text-align:center;">' + (i + 1) + '</td><td>' + (taI ? escapeHtml(taI[1]) + (g.typ ? '<div style="font-weight:400; font-size:10px;">' + escapeHtml(g.typ) + '</div>' : '') : escapeHtml(g.typ || 'RWA-Bauteil')) + '</td><td style="width:150px;">' + escapeHtml(g.standort || '') + '</td><td style="width:100px;">' + escapeHtml([g.seriennummer || '', istFlB ? flLoeschmittel(g) : ''].filter(function(x){ return x; }).join(' · ')) + '</td><td style="width:55px;">' + escapeHtml(g.baujahr ? String(g.baujahr) : '') + '</td><td style="width:75px;">' + (g.letztePruefung ? fmtDate(g.letztePruefung) : fmtDate(sb.datum)) + '</td><td style="width:85px;">' + escapeHtml(g.naechstePruefung ? fmtDate(g.naechstePruefung) : '') + '</td><td style="width:140px;">' + escapeHtml(g.ergebnis === 'Ausscheiden' ? 'ausgeschieden' : '') + '</td></tr>';
     if(!istRwaB){
       // Maengel ohne eigene Stufe (z.B. "Reparatur noetig" aus aelteren Berichten) = nicht OK (rot); Bemerkung zur Hauptzeile
       var bemG = [g.maengel, g.notiz].filter(function(x){ return x; }).join(' / ');
@@ -26495,7 +26556,7 @@ function buildRwaBerichtHtml(sb, k){
       if(stufe !== 'ok') mangelGesamt = true;
       if(stufe === 'schwer') schwerGesamt = true;
       var ergFarbe = stufe === 'ok' ? '#dff0e4' : (stufe === 'mangel' ? '#fdf0c4' : '#fbe2d8');
-      var ergText = istRwaB ? (stufe === 'ok' ? 'i.O.' : (stufe === 'mangel' ? 'Mangel' : 'schw. Mangel')) : (stufe === 'ok' ? 'OK' : (stufe === 'mangel' ? 'OK m. VB' : 'nicht OK'));
+      var ergText = d.ergText || (istRwaB ? (stufe === 'ok' ? 'i.O.' : (stufe === 'mangel' ? 'Mangel' : 'schw. Mangel')) : (stufe === 'ok' ? 'OK' : (stufe === 'mangel' ? 'OK m. VB' : 'nicht OK')));
       // Pruefergebnisbericht (Tueren usw.) wie Vorlage: Bezeichnung immer hellblau, Bemerkung in der Mitte, Ergebnis mittig und farbig
       if(!istRwaB){
         var eF = stufe === 'ok' ? '#dff0e4' : (stufe === 'mangel' ? '#fdf0c4' : '#fbe2d8');
@@ -26520,6 +26581,9 @@ function buildRwaBerichtHtml(sb, k){
     }
     if(g.akkuTausch){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#f4ebe0; width:110px;">Ersatzteil:</td><td>' + (g.akkuAnzahl || 1) + ' &nbsp; Akku' + ((g.akkuAnzahl || 1) > 1 ? 's' : '') + ' getauscht am ' + fmtDate(g.akkuTausch) + '</td></tr></table></td></tr>';
+    }
+    if(istFlB && g.innenrevision){
+      h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#f4ebe0; width:110px;">Innenrevision:</td><td>' + escapeHtml(g.innenrevision) + '</td></tr></table></td></tr>';
     }
     if(g.taetigkeiten){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#f4ebe0; width:110px;">Durchgeführt:</td><td>' + escapeHtml(g.taetigkeiten) + '</td></tr></table></td></tr>';
@@ -26617,12 +26681,12 @@ function buildSammelberichtHtml(sb, k){
   if(snapPL.length){
     var katPL = {}; snapPL.forEach(function(x){ katPL[String(x.kategorie || 'Feuerlöscher').trim().replace(/^Brandschutztür$/, 'Brandschutztüren')] = 1; });
     var kl = Object.keys(katPL);
-    if(kl.length === 1 && istPrueflistenKat(kl[0])) return buildRwaBerichtHtml(sb, k);
-    if(kl.length > 1 && kl.some(function(x){ return istPrueflistenKat(x) && x !== 'RWA-Anlage'; })){
+    if(kl.length === 1 && istNeuBerichtKat(kl[0])) return buildRwaBerichtHtml(sb, k);
+    if(kl.length > 1 && kl.some(function(x){ return istNeuBerichtKat(x) && x !== 'RWA-Anlage'; })){
       var kopieP = function(liste, zus){ var o = {}; for(var kk in sb){ o[kk] = sb[kk]; } o.geraeteSnapshot = liste; if(zus && sb.berichtNr) o.berichtNr = sb.berichtNr + zus; return o; };
-      var teilP = []; var restP = snapPL.filter(function(x){ return !istPrueflistenKat(x.kategorie); });
+      var teilP = []; var restP = snapPL.filter(function(x){ return !istNeuBerichtKat(x.kategorie || 'Feuerlöscher'); });
       if(restP.length) teilP.push(buildSammelberichtHtml(kopieP(restP, ''), k));
-      kl.filter(function(x){ return istPrueflistenKat(x); }).forEach(function(kt){ teilP.push(buildRwaBerichtHtml(kopieP(snapPL.filter(function(x){ return String(x.kategorie || '').trim().replace(/^Brandschutztür$/, 'Brandschutztüren') === kt; }), '-' + ({ 'RWA-Anlage': 'RWA', 'Brandschutztüren': 'TUER', 'Notbeleuchtung': 'NB', 'Brandschutzklappen': 'BSK', 'Rauchmelder': 'RM' }[kt] || 'X')), k)); });
+      kl.filter(function(x){ return istNeuBerichtKat(x); }).forEach(function(kt){ teilP.push(buildRwaBerichtHtml(kopieP(snapPL.filter(function(x){ return String(x.kategorie || 'Feuerlöscher').trim().replace(/^Brandschutztür$/, 'Brandschutztüren') === kt; }), '-' + ({ 'RWA-Anlage': 'RWA', 'Brandschutztüren': 'TUER', 'Notbeleuchtung': 'NB', 'Brandschutzklappen': 'BSK', 'Rauchmelder': 'RM', 'Feuerlöscher': 'FL' }[kt] || 'X')), k)); });
       return teilP.join('<div class="pdf-umbruch" style="page-break-before:always; height:0;"></div>');
     }
   }
@@ -28802,7 +28866,7 @@ function ventilArtAuto(g){
   if(/heimlich|\bp\s?\d+\s?lm\b/i.test(t)) return 'dauerdruck';
   // P2G / B2G (Autoloescher 2 kg) hat eine Ventilkappe
   if(/(^|[^a-z0-9])(p|b|pb)\s?-?\s?2\s?-?\s?g\b/i.test(t)) return 'dauerdruck';
-  if(/auflade|\bp\s?\d+\s?g\b/i.test(t)) return 'auflade';
+  if(/auflade|\bp\s?\d+\s?g\b|\bsk\s?\d/i.test(t)) return 'auflade';
   return '';
 }
 function ventilArt(g){
@@ -28813,11 +28877,33 @@ function ventilArt(g){
   return v || ventilArtAuto(echt || g);
 }
 var VENTIL_TEXT = { dauerdruck: 'Dauerdruck → Ventilkappe', co2: 'CO2 → CO2-Dichtung', manometer: 'Manometer-Dichtung', auflade: 'Aufladelöscher → nichts', '': 'nicht erkannt → nichts' };
+// Zusaetzlich gewaehltes Material der Feuerloescher (Dichtsatz, Sicherungsstift ...) als Lieferschein-Positionen
+function lsFlZusatzMaterial(berichte){
+  var z = {}, rf = [];
+  (berichte || []).forEach(function(b){ (b.geraeteSnapshot || []).forEach(function(g){
+    if(/aussch|ausgesch/i.test(String(g.ergebnis || ''))) return;
+    var ml = g.flMaterial;
+    // ohne Auswahl (z.B. nachgetragen): Vorschlag nach Loescherart, aber nur fuer neue Berichte (alte Lieferscheine nicht veraendern)
+    if(!ml && String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher' && String(b.datum || '').substring(0, 10) >= '2026-12-30'){
+      var neuF = false; try{ neuF = lsSnapIstNeukauf(g, b); }catch(eN){}
+      if(!neuF) ml = flMaterialStandard(g.geraetId ? (geraetById(g.geraetId) || g) : g);
+    }
+    if(!ml) return;
+    ml.forEach(function(m){ if(/^(Ventilkappe|CO2-Dichtung|Manometer-Dichtung|Kleinmaterial)$/.test(m)) return; if(!z[m]){ z[m] = 0; rf.push(m); } z[m]++; });
+  }); });
+  return rf.map(function(m){ return { bez: m, anz: z[m] }; });
+}
 function lsVerschleissZaehlen(geraeteListe){
   var n = { ventilkappen: 0, co2dichtung: 0, manometer: 0 };
   (geraeteListe || []).forEach(function(g){
     var e = String(g.ergebnis || 'In Ordnung');
     if(/aussch|ausgesch/i.test(e)) return;
+    if(g.flMaterial){
+      if(g.flMaterial.indexOf('Ventilkappe') > -1) n.ventilkappen++;
+      if(g.flMaterial.indexOf('CO2-Dichtung') > -1) n.co2dichtung++;
+      if(g.flMaterial.indexOf('Manometer-Dichtung') > -1) n.manometer++;
+      return;
+    }
     var v = ventilArt(g);
     if(v === 'dauerdruck') n.ventilkappen++;
     if(v === 'co2') n.co2dichtung++;
@@ -29042,7 +29128,7 @@ function lieferscheinDaten(berichte, k){
     fehlend: fehlend,
     fehlendInfo: fehlendInfo,
     andereKat: andereKat,
-    entsorgung: lsEntsorgungPositionen(berichte),
+    entsorgung: (function(){ var e = lsEntsorgungPositionen(berichte) || []; var z = e.concat(lsFlZusatzMaterial(berichte)); if(e.geschaetzt) z.geschaetzt = e.geschaetzt; return z; })(),
     verschleiss: lsVerschleissZaehlen([].concat.apply([], berichte.map(function(b){ return b.geraeteSnapshot || []; }))),
     berichtNummern: nummern,
     begehung: begehung,
