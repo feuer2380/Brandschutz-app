@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-30 06:55';
-var APP_VERSION_TEXT = '30.12. 06:55';
+var APP_VERSION = '2026-12-30 08:05';
+var APP_VERSION_TEXT = '30.12. 08:05';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -10080,6 +10080,32 @@ function akkuNaechster(g, datum){
   var d = String(datum || akkuLetzter(g) || '').substring(0, 10); if(!d) return '';
   var x = new Date(d + 'T12:00:00'); x.setFullYear(x.getFullYear() + (g.akkuIntervallJahre || 3));
   return x.toISOString().substring(0, 10);
+}
+// Akku-Messung direkt im Sammelbericht (bei Zentrale/Notstrom/Akku offen, sonst aufklappbar)
+function akkuMessSbHtml(g){
+  var offen = istAkkuTeilTyp(g.typ);
+  var h = '<details class="sbAkkuMess"' + (offen ? ' open' : '') + ' style="margin-top:8px; padding:8px 10px; border:2px solid #9ccc65; border-radius:10px; background:#f6fbf0;"><summary style="font-weight:800; cursor:pointer;">&#128267; Akku-Messung (Messergebnis eintragen)</summary>';
+  h += '<div style="display:flex; gap:8px; margin-top:6px;"><div style="flex:1;"><label style="margin-top:0;">Nenn (Ah)</label><input type="text" inputmode="decimal" id="sbAmNenn_' + g.id + '" value="' + String(akkuNennAh(g)).replace('.', ',') + '"></div>';
+  h += '<div style="flex:1;"><label style="margin-top:0;">Gemessen (Ah)</label><input type="text" inputmode="decimal" class="sbAmFeld" data-gid="' + g.id + '" id="sbAmIst_' + g.id + '" placeholder="z.B. 1,71"></div>';
+  h += '<div style="flex:1;"><label style="margin-top:0;">Spannung (V)</label><input type="text" inputmode="decimal" class="sbAmFeld" data-gid="' + g.id + '" id="sbAmVolt_' + g.id + '" placeholder="z.B. 12,8"></div></div>';
+  h += '<div id="sbAmErg_' + g.id + '" style="margin-top:6px; padding:8px; border-radius:8px; background:#eee; font-weight:700; font-size:14px;">Werte eintippen – die App zeigt sofort, ob der Akku passt.</div>';
+  if(g.akkuMessung) h += '<div class="meta" style="margin-top:4px;">Letzte: ' + akkuMessungText(g.akkuMessung) + '</div>';
+  return h + '</details>';
+}
+function akkuSbZahl(id){ var el = document.getElementById(id); if(!el) return null; var v = String(el.value || '').replace(',', '.').trim(); return v === '' ? null : parseFloat(v); }
+function akkuSbAnzeigen(gid){
+  var b = akkuBewerten(akkuSbZahl('sbAmNenn_' + gid), akkuSbZahl('sbAmIst_' + gid), akkuSbZahl('sbAmVolt_' + gid)), el = document.getElementById('sbAmErg_' + gid);
+  if(!el) return;
+  if(b.prozent === null && !b.spannungHinweis){ el.style.background = '#eee'; el.style.color = ''; el.innerHTML = 'Werte eintippen – die App zeigt sofort, ob der Akku passt.'; return; }
+  el.style.background = b.prozent === null ? '#fff8e1' : b.farbe; el.style.color = b.prozent === null ? '#6d4c00' : '#fff';
+  el.innerHTML = (b.prozent !== null ? (b.stufe === 'ok' ? '&#10003; ' : '&#9888; ') + b.text + ' (' + b.prozent + ' %)' : '') + (b.spannungHinweis ? '<div style="font-weight:600; font-size:13px; margin-top:4px;">' + b.spannungHinweis + '</div>' : '');
+}
+function akkuSbUebernehmen(g){
+  var nenn = akkuSbZahl('sbAmNenn_' + g.id), ist = akkuSbZahl('sbAmIst_' + g.id), volt = akkuSbZahl('sbAmVolt_' + g.id);
+  if(!nenn || ist === null || isNaN(ist)) return;
+  var b = akkuBewerten(nenn, ist, volt);
+  var m = { datum: heuteLokalIso(), nennAh: nenn, istAh: ist, volt: volt, prozent: b.prozent, stufe: b.stufe, von: lagerAktuellerBenutzer() };
+  g.akkuNennAh = nenn; g.akkuMessungen = (g.akkuMessungen || []).concat([m]).slice(-20); g.akkuMessung = m;
 }
 function akkuInfoSbHtml(g){
   var l = akkuLetzter(g);
@@ -25974,7 +26000,7 @@ function modalSammelbericht(kundeId, nurIds){
         html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + (sbLetzteKontrolle(g) ? lokTag(sbLetzteKontrolle(g).erledigtAm) : heuteLokalKurz()) + '">';
         html += '<label style="margin-top:6px; display:flex; align-items:center; gap:6px; font-weight:400;"><input type="checkbox" class="sbAusscheidenRWA" data-gid="' + g.id + '" style="width:auto;"> Gerät ausscheiden (defekt)</label>';
         html += '<label style="margin-top:6px;">Ersatzteile (je Zeile: Anzahl + Bezeichnung, z.B. &bdquo;1 Wartungsmeldemodul&ldquo;)</label><textarea id="sbRwaErsatz_' + g.id + '" rows="2" placeholder="1 Wartungsmeldemodul für Wartungsmeldung nach 12 Monaten"></textarea>';
-        if(istRWA) html += '<div style="display:flex; gap:8px;"><div style="flex:2;"><label style="margin-top:6px;">Akkutausch (Datum, falls heute gemacht)</label><input type="date" id="sbAkku_' + g.id + '" value="' + akkuVorschlagSb(g) + '"></div><div style="flex:1;"><label style="margin-top:6px;">Anzahl Akkus</label><input type="number" min="1" id="sbAkkuAnz_' + g.id + '" value="' + (g.akkuAnzahl || 1) + '"></div></div>' + akkuInfoSbHtml(g);
+        if(istRWA) html += '<div style="display:flex; gap:8px;"><div style="flex:2;"><label style="margin-top:6px;">Akkutausch (Datum, falls heute gemacht)</label><input type="date" id="sbAkku_' + g.id + '" value="' + akkuVorschlagSb(g) + '"></div><div style="flex:1;"><label style="margin-top:6px;">Anzahl Akkus</label><input type="number" min="1" id="sbAkkuAnz_' + g.id + '" value="' + (g.akkuAnzahl || 1) + '"></div></div>' + akkuMessSbHtml(g) + akkuInfoSbHtml(g);
       } else {
         html += '<label style="margin-top:6px;">Prüfdatum</label><input type="date" id="sbPruefdatum_' + g.id + '" value="' + (sbLetzteKontrolle(g) ? lokTag(sbLetzteKontrolle(g).erledigtAm) : heuteLokalKurz()) + '">';
         html += '<div style="display:flex; gap:6px; margin-top:10px;">';
@@ -26029,6 +26055,7 @@ function modalSammelbericht(kundeId, nurIds){
 
   openModal(html);
   try{ fotoThumbsBinden(); }catch(eFT){} try{ var mrF = document.querySelector('.modal') || document; dateiBilderFuellen(mrF); }catch(eDF){}
+  document.querySelectorAll('.sbAmFeld, [id^="sbAmNenn_"]').forEach(function(i){ i.oninput = function(){ akkuSbAnzeigen(i.getAttribute('data-gid') || i.id.replace('sbAmNenn_', '')); }; });
   document.querySelectorAll('.sbAkkuEtikett').forEach(function(b){ b.onclick = function(){ var gA = geraetById(b.getAttribute('data-gid')); var dA = (document.getElementById('sbAkku_' + b.getAttribute('data-gid')) || {}).value; if(!dA){ toast('Zuerst das Datum vom Akkutausch eintragen'); return; } akkuEtikettDrucken(gA, dA); }; });
   document.getElementById('mClose').onclick = closeModal;
 
@@ -26229,6 +26256,7 @@ function modalSammelbericht(kundeId, nurIds){
       var akkuEl = istRWA ? document.getElementById('sbAkku_' + g.id) : null;
       var akkuVal = akkuEl ? akkuEl.value : '';
       if(akkuVal){ g.akkuTauschDatum = akkuVal; g.letzterAkkutausch = akkuVal; }
+      if(istRWA){ try{ akkuSbUebernehmen(g); }catch(eAm){} }
       var istPZ = istFuellKategorie((g.kategorie || 'Feuerlöscher').trim());
       var abfuellEl = istPZ ? document.getElementById('sbAbfuell_' + g.id) : null;
       var abfuellVal = abfuellEl ? abfuellEl.value : '';
