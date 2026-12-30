@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-30 18:15';
-var APP_VERSION_TEXT = '30.12. 18:15';
+var APP_VERSION = '2026-12-30 18:45';
+var APP_VERSION_TEXT = '30.12. 18:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -26530,7 +26530,9 @@ function buildRwaBerichtHtml(sb, k){
   h += '<div style="text-align:right; font-size:11px; line-height:1.45;"><img src="' + LOGO_DATA + '" style="height:58px; margin-bottom:6px;"><br><b>Wolfgang Janiba Brandschutztechnik GmbH</b><br>Ketzergasse 299<br>2380 Perchtoldsdorf<br>Tel. 0676 / 305 83 98<br>info@loeschtechnik.at<br>www.brandschutztechnik-janiba.at</div>';
   h += '</div>';
   // Tabellenkopf
-  var kopf = '<table style="margin-top:12px; font-weight:700; border-bottom:2px solid #e8541f;"><tr><td style="width:30px;">Pos</td><td>Gerät</td><td style="width:150px;">Gerätestandort</td><td style="width:100px;">Seriennummer</td><td style="width:55px;">Baujahr</td><td style="width:75px;">Prüfdatum</td><td style="width:85px;">nä. Prüfung</td><td style="width:140px;">Bemerkungen</td></tr></table>';
+  // gleiche feste Spaltenbreiten fuer Kopf und alle Positionen -> alles steht genau untereinander
+  var COLG = '<colgroup><col style="width:30px;"><col><col style="width:150px;"><col style="width:100px;"><col style="width:55px;"><col style="width:75px;"><col style="width:85px;"><col style="width:' + (istRwaB ? 140 : 165) + 'px;"></colgroup>';
+  var kopf = '<table style="margin-top:12px; font-weight:700; border-bottom:2px solid #e8541f; table-layout:fixed;">' + COLG + '<tr><td style="width:30px;">Pos</td><td>Gerät</td><td style="width:150px;">Gerätestandort</td><td style="width:100px;">Seriennummer</td><td style="width:55px;">Baujahr</td><td style="width:75px;">Prüfdatum</td><td style="width:85px;">nä. Prüfung</td><td style="width:140px;">Bemerkungen</td></tr></table>';
   h += kopf;
   var gruppeAlt = null;
   var mangelGesamt = false, schwerGesamt = false;
@@ -26538,9 +26540,9 @@ function buildRwaBerichtHtml(sb, k){
     var gr = rwaGruppeAusStandort(g.standort);
     if(gr && gr !== gruppeAlt){ h += '<div style="font-size:13px; font-weight:700; margin:10px 0 4px 0;">' + escapeHtml(gr) + '</div>'; gruppeAlt = gr; }
     var punkte = istFlB ? flBerichtPunkte(g, sb) : g.dienstErgebnisse && g.dienstErgebnisse.length ? g.dienstErgebnisse : (/^Brandschutzt/.test(String(g.kategorie || plKat)) ? tuerPruefpunkteFuerGeraet(g) : dienstleistungenFuerGeraet((g.kategorie || plKat).trim(), g.typ)).map(function(t){ return { text: t, ok: g.ergebnis !== 'Reparatur nötig' }; });
-    h += '<div class="rblock"><table>';
+    h += '<div class="rblock"><table style="table-layout:fixed;">' + COLG + '';
     var taI = (!istRwaB && /^Brandschutzt/.test(String(g.kategorie || ''))) ? tuerArtInfo(g.tuerArt || tuerArtAusTyp(g.typ)) : null;
-    h += '<tr class="rk"><td style="width:30px; text-align:center;">' + (i + 1) + '</td><td>' + (taI ? escapeHtml(taI[1]) + (g.typ ? '<div style="font-weight:400; font-size:10px;">' + escapeHtml(g.typ) + '</div>' : '') : escapeHtml(g.typ || 'RWA-Bauteil')) + '</td><td style="width:150px;">' + escapeHtml(g.standort || '') + '</td><td style="width:100px;">' + escapeHtml([g.seriennummer || '', istFlB ? flLoeschmittel(g) : ''].filter(function(x){ return x; }).join(' · ')) + '</td><td style="width:55px;">' + escapeHtml(g.baujahr ? String(g.baujahr) : '') + '</td><td style="width:75px;">' + (g.letztePruefung ? fmtDate(g.letztePruefung) : fmtDate(sb.datum)) + '</td><td style="width:85px;">' + escapeHtml(g.naechstePruefung ? fmtDate(g.naechstePruefung) : '') + '</td><td style="width:140px;">' + escapeHtml(g.ergebnis === 'Ausscheiden' ? 'ausgeschieden' : '') + '</td></tr>';
+    h += '<tr class="rk"><td style="width:30px; text-align:center;">' + (i + 1) + '</td><td>' + (taI ? escapeHtml(taI[1]) + (g.typ ? '<div style="font-weight:400; font-size:10px;">' + escapeHtml(g.typ) + '</div>' : '') : escapeHtml(g.typ || 'RWA-Bauteil')) + (istFlB && flLoeschmittel(g) && String(g.typ || '').toLowerCase().indexOf(flLoeschmittel(g).toLowerCase()) < 0 ? ' <span style="font-weight:400; color:#5a4f46;">&middot; ' + escapeHtml(flLoeschmittel(g)) + '</span>' : '') + '</td><td style="width:150px;">' + escapeHtml(g.standort || '') + '</td><td style="width:100px; word-break:break-all;">' + escapeHtml(g.seriennummer || '') + '</td><td style="width:55px;">' + escapeHtml(g.baujahr ? String(g.baujahr) : '') + '</td><td style="width:75px;">' + (g.letztePruefung ? fmtDate(g.letztePruefung) : fmtDate(sb.datum)) + '</td><td style="width:85px;">' + escapeHtml(g.naechstePruefung ? fmtDate(g.naechstePruefung) : '') + '</td><td style="width:140px;">' + escapeHtml(g.ergebnis === 'Ausscheiden' ? 'ausgeschieden' : '') + '</td></tr>';
     if(!istRwaB){
       // Maengel ohne eigene Stufe (z.B. "Reparatur noetig" aus aelteren Berichten) = nicht OK (rot); Bemerkung zur Hauptzeile
       var bemG = [g.maengel, g.notiz].filter(function(x){ return x; }).join(' / ');
@@ -26609,7 +26611,7 @@ function buildRwaBerichtHtml(sb, k){
   if(istRwaB && sb.rwaGesamtwartung !== false && anzPos){
     var naechsteMax = '';
     (sb.geraeteSnapshot || []).forEach(function(g){ if(g.naechstePruefung && String(g.naechstePruefung) > naechsteMax) naechsteMax = String(g.naechstePruefung); });
-    h += '<div class="rblock"><table>';
+    h += '<div class="rblock"><table style="table-layout:fixed;">' + COLG + '';
     h += '<tr class="rk"><td style="width:30px; text-align:center;">' + (anzPos + 1) + '</td><td>Wartung RWA/DBA/BRV</td><td style="width:150px;"></td><td style="width:100px;"></td><td style="width:55px;"></td><td style="width:75px;">' + fmtDate(sb.datum) + '</td><td style="width:85px;">' + escapeHtml(naechsteMax ? fmtDate(naechsteMax) : '') + '</td><td style="width:140px;"></td></tr>';
     h += '<tr class="rd"><td></td><td colspan="6" style="padding:0;"><table><tr><td style="background:#f4ebe0; width:110px;">Dienstleistung:</td><td>Wartung RWA/DBA/BRV</td></tr></table></td><td style="background:' + (schwerGesamt ? '#fbe2d8' : (mangelGesamt ? '#fdf0c4' : '#dff0e4')) + '; font-weight:700; text-align:right; width:110px;">Ergebnis: ' + (schwerGesamt ? 'schw. Mangel' : (mangelGesamt ? 'Mangel' : 'i.O.')) + '</td></tr>';
     h += '</table></div>';
