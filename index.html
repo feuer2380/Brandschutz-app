@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-30 18:45';
-var APP_VERSION_TEXT = '30.12. 18:45';
+var APP_VERSION = '2026-12-31 09:55';
+var APP_VERSION_TEXT = '31.12. 09:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -4090,7 +4090,7 @@ function kalVollsicht(){
 function pruefungFuerMich(p){
   if(!istEingeschraenkt()) return true;
   var g = geraetFuerPruefung(p);
-  if(!geraetHatZuteilung(g)) return false;
+  if(!geraetHatZuteilung(g)){ try{ return pruefZustaendigListe(p, g).indexOf(state.mitarbeiterName) > -1; }catch(e){ return false; } }
   return geraetBeteiligt(g, state.mitarbeiterName);
 }
 function zuordSelectHtml(p){
@@ -4243,6 +4243,7 @@ function pruefungenWieTermin(pids, tid){
     var g = geraetFuerPruefung(p);
     var alt = String(p.datum || '').substring(0, 10);
     p.datum = datum; p.zeit = t.zeit || '';
+    p.zustaendig = person || null;
     if(g){
       g.zustaendig = person;
       if(String(g.naechstePruefung || '').substring(0, 10) === alt) g.naechstePruefung = datum;
@@ -4302,6 +4303,7 @@ function modalKundeZuteilen(pids){
       var alt = String(p.datum || '').substring(0, 10);
       if(datumGeaendert) p.datum = datum;
       p.zeit = zeit;
+      p.zustaendig = wer || null; p.zustaendigMit = mit.filter(function(x){ return x !== wer; });
       if(g){
         g.zustaendig = wer;
         g.zustaendigMit = mit.filter(function(x){ return x !== wer; });
@@ -4363,6 +4365,7 @@ function modalPruefungZuteilen(pid){
     var alt = String(p.datum || '').substring(0, 10);
     p.datum = datum;
     p.zeit = document.getElementById('zpZeit').value || '';
+    if(document.getElementById('zpWer')){ p.zustaendig = document.getElementById('zpWer').value || null; p.zustaendigMit = mithelferLesen('zpMit', p.zustaendig); }
     if(g){
       var zpW = document.getElementById('zpWer').value || null;
       g.zustaendig = zpW;
@@ -23293,11 +23296,41 @@ function kalEintragFarben(e){
     var pl = e.t.personen || [];
     return pl.indexOf('alle') >= 0 ? ['alle'] : pl;
   }
+  if(e.zl && e.zl.length) return e.zl;
   return [e.z || ''];
 }
 function kalPersonAktiv(){
   if(istEingeschraenkt() && !kalVollsicht()) return state.mitarbeiterName;
   return state.kalPerson || '';
+}
+// Wer ist fuer eine Pruefung zustaendig? Geraet -> Pruefung selbst -> Termin beim selben Kunden am selben Tag
+function pruefZustaendigListe(p, g, key){
+  var l = [];
+  var dazu = function(n){ if(n && n !== 'alle' && l.indexOf(n) < 0) l.push(n); };
+  if(g){ dazu(g.zustaendig); (g.zustaendigMit || []).forEach(dazu); }
+  if(!l.length && p){ dazu(p.zustaendig); (p.zustaendigMit || []).forEach(dazu); }
+  if(!l.length && p && p.kundeId){
+    var tag = key || String(p.datum || '').substring(0, 10);
+    (state.termine || []).forEach(function(t){ if(t.kundeId === p.kundeId && String(t.datum || '').substring(0, 10) === tag) (t.personen || []).forEach(dazu); });
+    // sonst: naechster offener Termin dieses Kunden (wie in der Pruefplanung angezeigt)
+    if(!l.length){ var nt = pruefNaechsterTermin(p); if(nt) (nt.personen || []).forEach(dazu); }
+  }
+  return l;
+}
+function pruefNaechsterTermin(p){
+  if(!p || !p.kundeId) return null;
+  var heute = kalHeuteKey(), best = null;
+  (state.termine || []).forEach(function(t){
+    if(t.kundeId !== p.kundeId || t.erledigt) return;
+    var d = String(t.datum || '').substring(0, 10);
+    if(d < heute || !(t.personen || []).length) return;
+    if(!best || d < String(best.datum).substring(0, 10)) best = t;
+  });
+  return best;
+}
+function pruefZustaendigName(p, g, key){
+  var l = pruefZustaendigListe(p, g, key);
+  return l.length ? l.map(zustaendigKurz).join(' + ') : null;
 }
 function kalEintraegeFuerTag(key){
   var person = kalPersonAktiv();
@@ -23312,10 +23345,15 @@ function kalEintraegeFuerTag(key){
     if(p.erledigt || String(p.datum || '').substring(0, 10) !== key) return;
     if(!kundeIstAktiv(p.kundeId)) return;
     var g = geraetFuerPruefung(p);
-    var z = g ? (zustaendigAnzeige(g) || g.zustaendig) : null;
-    if(person){ if(!geraetBeteiligt(g, person)) return; }
+    var zl = pruefZustaendigListe(p, g, key), z = zl[0] || null, zt = zl.length ? zl.map(zustaendigKurz).join(' + ') : '';
+    if(zl.length && !(g && (g.zustaendig || (g.zustaendigMit || []).length)) && !p.zustaendig){
+      var ntK = pruefNaechsterTermin(p), ntD = ntK ? String(ntK.datum).substring(0, 10) : '';
+      var gleicherTag = (state.termine || []).some(function(t){ return t.kundeId === p.kundeId && String(t.datum || '').substring(0, 10) === key && (t.personen || []).length; });
+      if(!gleicherTag && ntD) zt += ' (Termin am ' + fmtDate(ntD + 'T12:00:00').substring(0, 6) + ')';
+    }
+    if(person){ if(!geraetBeteiligt(g, person) && pruefZustaendigListe(p, g, key).indexOf(person) < 0) return; }
     else if(istEingeschraenkt() && !kalVollsicht()) return;
-    res.push({ art: 'pruefung', p: p, g: g, z: z, sort: (p.zeit || '98:00') });
+    res.push({ art: 'pruefung', p: p, g: g, z: z, zt: zt, zl: zl, sort: (p.zeit || '98:00') });
   });
   // Urlaub / Kur / Zeitausgleich aus der Zeiterfassung
   (state.zeiten || []).forEach(function(zt){
@@ -23431,7 +23469,7 @@ function renderKalender(){
       html += '<div class="card kunde-card" data-id="' + (kp ? kp.id : '') + '" style="border-left:6px solid ' + kalFarbe(e.z) + ';">';
       html += '<div class="row"><h3>' + (kp ? escapeHtml(kundeAnzeigeName(kp)) : 'Unbekannt') + '</h3><span class="badge soon">' + (e.p.zeit ? escapeHtml(e.p.zeit) + ' Uhr' : 'Prüfung') + '</span></div>';
       html += '<div class="meta">' + pruefungAnzeigeText(e.p) + '</div>';
-      html += e.z ? ('<div class="meta" style="display:flex; align-items:center; gap:6px;">' + kalPunkt(kalFarbe(e.z), true) + '<span>' + escapeHtml(zustaendigKurz(e.z)) + '</span></div>') : '<div class="meta" style="color:#c23f12;">Noch niemandem zugeteilt</div>';
+      html += e.z ? ('<div class="meta" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' + (e.zl || [e.z]).map(function(n){ return kalPunkt(kalFarbe(n), true); }).join('') + '<span>' + escapeHtml(e.zt || zustaendigKurz(e.z)) + '</span></div>') : '<div class="meta" style="color:#c23f12;">Noch niemandem zugeteilt</div>';
       html += zuordSelectHtml(e.p);
       html += '</div>';
     }
@@ -23826,7 +23864,7 @@ function modalKalenderTag(key){
       html += '<div class="card" style="border-left:6px solid ' + kalFarbe(e.z) + ';">';
       html += '<div class="row"><h3>' + (kp ? escapeHtml(kundeAnzeigeName(kp)) : 'Unbekannt') + '</h3><span class="badge soon">' + (e.p.zeit ? escapeHtml(e.p.zeit) + ' Uhr' : 'Prüfung') + '</span></div>';
       html += '<div class="meta">' + pruefungAnzeigeText(e.p) + '</div>';
-      html += e.z ? ('<div class="meta" style="display:flex; align-items:center; gap:6px;">' + kalPunkt(kalFarbe(e.z), true) + '<span>' + escapeHtml(zustaendigKurz(e.z)) + '</span></div>') : '<div class="meta" style="color:#c23f12;">Noch niemandem zugeteilt</div>';
+      html += e.z ? ('<div class="meta" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' + (e.zl || [e.z]).map(function(n){ return kalPunkt(kalFarbe(n), true); }).join('') + '<span>' + escapeHtml(e.zt || zustaendigKurz(e.z)) + '</span></div>') : '<div class="meta" style="color:#c23f12;">Noch niemandem zugeteilt</div>';
       html += '</div>';
     }
   });
