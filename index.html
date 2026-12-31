@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-31 19:45';
-var APP_VERSION_TEXT = '31.12. 19:45';
+var APP_VERSION = '2026-12-31 19:55';
+var APP_VERSION_TEXT = '31.12. 19:55';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16201,6 +16201,7 @@ function st6Binden(){
 function renderStatistik(){
   var html = '';
   var subTab = state.statSubTab || 'pruefungen';
+  if(subTab === 'st6rent'){ subTab = 'lohn'; state.statSubTab = 'lohn'; } // Rentabilitaet entfernt -> Preisanalyse
   var zeitRelevant = (subTab === 'pruefungen' || subTab === 'fuellungen');
 
   html += '<div class="hgSeite">';
@@ -16252,7 +16253,7 @@ function renderStatistik(){
   if(istVollsicht()) subTabs.splice(3, 0, {key:'chancen', label:'&#129309; Verkaufschancen'});
   if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'&#128201; Lager-Verbrauch'});
   subTabs.push({key:'getraenke', label:'&#127866; Soda / Bier / CO2'});
-  if(istVollsicht()) subTabs.push({key:'st6rent', label:'&#128182; Rentabilität'}, {key:'st6maengel', label:'&#128295; Mängel'}, {key:'st6ma', label:'&#128119; Mitarbeiter'}, {key:'st6fahrt', label:'&#128663; Fahrten'}, {key:'st6puenkt', label:'&#9200; Pünktlichkeit'}, {key:'st6rev', label:'&#128302; Revision/Tausch'});
+  if(istVollsicht()) subTabs.push({key:'st6maengel', label:'&#128295; Mängel'}, {key:'st6ma', label:'&#128119; Mitarbeiter'}, {key:'st6fahrt', label:'&#128663; Fahrten'}, {key:'st6puenkt', label:'&#9200; Pünktlichkeit'}, {key:'st6rev', label:'&#128302; Revision/Tausch'});
   html += '<div class="statTabs">';
   subTabs.forEach(function(t){
     var tm = String(t.label).match(/^(&#\d+;(?:&#65039;)?)\s*(.*)$/);
