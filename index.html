@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-31 09:55';
-var APP_VERSION_TEXT = '31.12. 09:55';
+var APP_VERSION = '2026-12-31 14:30';
+var APP_VERSION_TEXT = '31.12. 14:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3434,9 +3434,11 @@ function flLoeschmittel(g){
   if(/pulver|\bp\s?\d|pd\d|\bpg/.test(t)) return 'Pulver';
   return '';
 }
+var FL_MATERIAL_EINMALIG = ['Instandsetzungsplakette', 'Stickstoff-Füllung'];
 function flMaterialSbHtml(g){
-  var akt = flMaterialStandard(g);
-  var h = '<div style="margin-top:8px;"><div class="meta" style="margin-bottom:4px;">Material / Dienstleistung (kommt in den Bericht – antippen zum Ändern)</div><div style="display:flex; flex-wrap:wrap; gap:6px;">';
+  var wieLetzt = !!(g.flMaterialLetzt && g.flMaterialLetzt.length);
+  var akt = wieLetzt ? g.flMaterialLetzt.slice() : flMaterialStandard(g);
+  var h = '<div style="margin-top:8px;"><div class="meta" style="margin-bottom:4px;">Material / Dienstleistung (kommt in den Bericht – antippen zum Ändern)' + (wieLetzt ? ' &middot; <b style="color:#1e7a3c;">wie beim letzten Mal</b>' : '') + '</div><div style="display:flex; flex-wrap:wrap; gap:6px;">';
   FL_MATERIAL.forEach(function(m){ var an = akt.indexOf(m) > -1; h += '<button type="button" class="btn small sbFlMat' + (an ? ' active' : ' secondary') + '" data-gid="' + g.id + '" data-mat="' + escapeHtml(m) + '" data-an="' + (an ? 1 : 0) + '" style="margin:0;' + (an ? ' background:#e8541f; border-color:#e8541f; color:#fff;' : '') + '">' + (an ? '&#10003; ' : '') + escapeHtml(m) + '</button>'; });
   h += '</div><label style="margin-top:6px;">Ersatzteile (je Zeile: Anzahl + Bezeichnung, z.B. &bdquo;1 Schneebrause konisch KS2ST&ldquo;)</label><textarea id="sbFlErsatz_' + g.id + '" rows="1" placeholder="1 Schneebrause konisch KS2ST"></textarea></div>';
   return h;
@@ -4097,12 +4099,13 @@ function zuordSelectHtml(p){
   if(!istVollsicht()) return '';
   var g = geraetFuerPruefung(p);
   if(!g) return '';
-  var nieman = !geraetHatZuteilung(g);
+  var zlS = pruefZustaendigListe(p, g);
+  var nieman = !zlS.length;
   var ini = '!';
-  if(!nieman){ ini = String(zustaendigKurz(g.zustaendig || (g.zustaendigMit && g.zustaendigMit[0]) || '')).split(/\s+/).filter(function(x){ return x; }).slice(0, 2).map(function(x){ return x.charAt(0).toUpperCase(); }).join(''); }
+  if(!nieman){ ini = String(zustaendigKurz(zlS[0] || '')).split(/\s+/).filter(function(x){ return x; }).slice(0, 2).map(function(x){ return x.charAt(0).toUpperCase(); }).join(''); }
   var h = '<button type="button" class="zuordBtn' + (nieman ? ' leer' : '') + '" data-pid="' + p.id + '">';
   h += '<span class="zuordAv">' + escapeHtml(ini) + '</span>';
-  h += '<span class="zuordWer">' + (nieman ? 'Noch niemand zugeteilt' : escapeHtml(zustaendigAnzeige(g)) + (p.zeit ? ' &middot; ' + escapeHtml(p.zeit) + ' Uhr' : '')) + '</span>';
+  h += '<span class="zuordWer">' + (nieman ? 'Noch niemand zugeteilt' : escapeHtml(geraetHatZuteilung(g) ? zustaendigAnzeige(g) : zlS.map(zustaendigKurz).join(' + ') + (p.zustaendig ? '' : ' (über Termin)')) + (p.zeit ? ' &middot; ' + escapeHtml(p.zeit) + ' Uhr' : '')) + '</span>';
   h += '<span class="zuordAkt">' + (nieman ? 'Zuteilen' : 'Ändern') + ' &rsaquo;</span></button>';
   return h;
 }
@@ -4205,8 +4208,9 @@ function kundeAufgabeKarteHtml(k, eintraege, statusFn){
     var wer = {}, werReihe = [], ohne = 0;
     liste.forEach(function(p){
       var g = geraetFuerPruefung(p);
-      if(!g || !g.zustaendig){ ohne++; return; }
-      if(!wer[g.zustaendig]){ wer[g.zustaendig] = 1; werReihe.push(g.zustaendig); }
+      var zK = pruefZustaendigListe(p, g)[0];
+      if(!zK){ ohne++; return; }
+      if(!wer[zK]){ wer[zK] = 1; werReihe.push(zK); }
     });
     var nieman = werReihe.length === 0;
     var text, ini = '!';
@@ -4379,6 +4383,8 @@ function modalPruefungZuteilen(pid){
 }
 function zustaendigKurz(n){ return n === CHEF_NAME ? 'Chef' : String(n || ''); }
 // Mehrfach-Zuteilung: g.zustaendig = Hauptperson, g.zustaendigMit = weitere Personen (Array)
+function pruefHatZuteilung(p, g){ try{ return pruefZustaendigListe(p, g === undefined ? geraetFuerPruefung(p) : g).length > 0; }catch(e){ return geraetHatZuteilung(g); } }
+function pruefBeteiligt(p, g, name){ try{ return pruefZustaendigListe(p, g).indexOf(name) > -1; }catch(e){ return geraetBeteiligt(g, name); } }
 function geraetHatZuteilung(g){ return !!(g && (g.zustaendig || (g.zustaendigMit && g.zustaendigMit.length))); }
 function geraetBeteiligt(g, name){
   if(!g || !name) return false;
@@ -4439,7 +4445,8 @@ function auslastungDaten(offset){
     var d = String(p.datum || '').substring(0, 10);
     if(!d || d < gr.von || d > gr.bis) return;
     var g = geraetFuerPruefung(p);
-    var wer = (g && g.zustaendig && res[g.zustaendig]) ? g.zustaendig : '';
+    var zA = pruefZustaendigListe(p, g)[0];
+    var wer = (zA && res[zA]) ? zA : '';
     res[wer].geraete++;
     res[wer].kunden[p.kundeId] = true;
   });
@@ -4771,15 +4778,15 @@ function renderDashboard(){
     offen.forEach(function(p){
       if(daysUntil(p.datum) > 62) return;
       var g = geraetFuerPruefung(p);
-      if(!g || !geraetHatZuteilung(g)){ personOhne++; return; }
-      var namen = [g.zustaendig].concat(g.zustaendigMit || []).filter(function(n, i, a){ return n && a.indexOf(n) === i; });
+      if(!pruefHatZuteilung(p, g)){ personOhne++; return; }
+      var namen = pruefZustaendigListe(p, g).filter(function(n, i, a){ return n && a.indexOf(n) === i; });
       namen.forEach(function(n){ personZahl[n] = (personZahl[n] || 0) + 1; });
     });
     if(state.dashPerson){
       offen = offen.filter(function(p){
         var g = geraetFuerPruefung(p);
-        if(state.dashPerson === '__ohne') return !g || !geraetHatZuteilung(g);
-        return geraetBeteiligt(g, state.dashPerson);
+        if(state.dashPerson === '__ohne') return !pruefHatZuteilung(p, g);
+        return pruefBeteiligt(p, g, state.dashPerson);
       });
       bald = bald.filter(function(p){ return offen.indexOf(p) > -1; });
     }
@@ -4811,6 +4818,16 @@ function renderDashboard(){
   }
 
   var html = '';
+  // Erinnerung: woechentlich sichern
+  try{
+    if(darfInfoVerwalten()){
+      var lsIso = ''; try{ lsIso = localStorage.getItem('bsvLetzteSicherungIso') || ''; }catch(eLs){}
+      var lsTage = lsIso ? Math.floor((Date.now() - new Date(lsIso).getTime()) / 86400000) : null;
+      if(lsTage === null || lsTage >= 7){
+        html += '<div class="card" style="display:flex; align-items:center; gap:10px; padding:9px 12px; margin-bottom:8px; border-left:5px solid #e8541f; background:#fff4e8;"><div style="flex:1; min-width:0;"><div style="font-weight:800;">&#128190; Datensicherung fällig</div><div class="meta">' + (lsTage === null ? 'Auf diesem Gerät wurde noch nie gesichert.' : 'Letzte Sicherung vor ' + lsTage + ' Tagen.') + ' Bitte einmal pro Woche sichern.</div></div><button type="button" class="btn small" id="dashSichern" style="margin:0; flex-shrink:0;">Jetzt sichern</button></div>';
+      }
+    }
+  }catch(eSi){}
   // (Kopfzeile Kunden/Geraete/ueberfaellig und Monatsvergleich stehen jetzt unten bei den Kacheln)
   try{
     var bLauf = besuchLaufend();
@@ -13435,8 +13452,8 @@ function renderPruefungen(){
   if(istVollsicht() && state.pruefungPerson){
     sorted = sorted.filter(function(p){
       var g = geraetFuerPruefung(p);
-      if(state.pruefungPerson === '__keine') return !geraetHatZuteilung(g);
-      return geraetBeteiligt(g, state.pruefungPerson);
+      if(state.pruefungPerson === '__keine') return !pruefHatZuteilung(p, g);
+      return pruefBeteiligt(p, g, state.pruefungPerson);
     });
   }
 
@@ -23939,8 +23956,8 @@ function fpKatKurz(kat){
 function fpPersonPasst(p){
   if(!istVollsicht() || !state.dashPerson) return true;
   var g = geraetFuerPruefung(p);
-  if(state.dashPerson === '__ohne') return !g || !geraetHatZuteilung(g);
-  return geraetBeteiligt(g, state.dashPerson);
+  if(state.dashPerson === '__ohne') return !pruefHatZuteilung(p, g);
+  return pruefBeteiligt(p, g, state.dashPerson);
 }
 // Gemeinsame Zaehlung fuer Kacheln 'Zu pruefen' und Fenster 'Faellige Pruefungen' - damit die Zahlen immer gleich sind
 function fpSammeln(vonK, bisK, such){
@@ -26228,6 +26245,29 @@ function modalSammelbericht(kundeId, nurIds){
   document.getElementById('sbSpeichern').onclick = function(){
     var geraeteBericht = geraeteSortiert.filter(function(g){ var cb = document.querySelector('.sbInkl[data-gid="' + g.id + '"]'); return !cb || cb.checked; });
     if(!geraeteBericht.length){ toast('Bitte mindestens ein Gerät für den Bericht auswählen'); return; }
+    // Vorpruefung: Luecken anzeigen, bevor gespeichert wird
+    var luecken = [];
+    try{
+      var txt = function(id){ var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+      var nm = function(g){ return '#' + (g.nr || '?') + ' ' + (g.typ || g.kategorie || 'Gerät') + (g.standort ? ' (' + g.standort + ')' : ''); };
+      var ohneText = [], akkuFehlt = [], plOhne = [];
+      geraeteBericht.forEach(function(g){
+        var a = auswahl[g.id];
+        if((a === 'reparatur' || a === 'ausscheiden') && !txt('sbMaengel_' + g.id) && !txt('sbNotiz_' + g.id)) ohneText.push(nm(g));
+        var kat = (g.kategorie || 'Feuerlöscher').trim();
+        if(kat === 'RWA-Anlage' && istAkkuTeilTyp(g.typ) && document.getElementById('sbAmIst_' + g.id) && !txt('sbAmIst_' + g.id)) akkuFehlt.push(nm(g));
+        (einzelErgebnisse[g.id] || []).forEach(function(d){ if(d.stufe && d.stufe !== 'ok' && !String(d.notiz || '').trim() && !txt('sbNotiz_' + g.id) && !txt('sbMaengel_' + g.id) && plOhne.indexOf(nm(g)) < 0) plOhne.push(nm(g)); });
+      });
+      var kurz = function(l){ return l.slice(0, 4).join(', ') + (l.length > 4 ? ' … (+' + (l.length - 4) + ')' : ''); };
+      if(ohneText.length) luecken.push(ohneText.length + ' Gerät(e) mit Reparatur/Ausscheiden OHNE Mangel-Beschreibung: ' + kurz(ohneText));
+      if(plOhne.length) luecken.push(plOhne.length + ' Gerät(e) mit „nicht OK“/Mangel ohne Bemerkung: ' + kurz(plOhne));
+      if(akkuFehlt.length) luecken.push('Akku-Messung fehlt bei: ' + kurz(akkuFehlt));
+      var nichtDrin = geraeteSortiert.filter(function(g){ return geraeteBericht.indexOf(g) < 0; });
+      if(nichtDrin.length) luecken.push(nichtDrin.length + ' Gerät(e) dieses Kunden sind NICHT im Bericht (Häkchen weg): ' + kurz(nichtDrin.map(nm)));
+      if(!sigBild(sigKunde)) luecken.push('Unterschrift des Kunden fehlt');
+      if(!sigBild(sigTechniker)) luecken.push('Unterschrift des Technikers fehlt');
+    }catch(eVp){}
+    if(luecken.length && !confirm('Bitte vor dem Speichern prüfen:\n\n• ' + luecken.join('\n• ') + '\n\nTrotzdem weitermachen? (Abbrechen = zurück zum Ausfüllen)')) return;
     // Native Abfrage, damit das ausgefüllte Formular (Unterschriften, Daten) erhalten bleibt
     if(!confirm('Achtung: Damit werden ' + geraeteBericht.length + ' Gerät(e) als GEPRÜFT eingetragen (Prüfdatum und nächster Termin). Wenn du nur ausdrucken willst: Abbrechen und die Ausstattungsliste verwenden. Prüfbericht wirklich erstellen?')) return;
     sbErstellenStarten(geraeteBericht);
@@ -26354,6 +26394,8 @@ function modalSammelbericht(kundeId, nurIds){
       var akkuVal = akkuEl ? akkuEl.value : '';
       if(akkuVal){ g.akkuTauschDatum = akkuVal; g.letzterAkkutausch = akkuVal; }
       if(istRWA){ try{ akkuSbUebernehmen(g); }catch(eAm){} }
+      // Feuerloescher: gewaehltes Material merken -> naechstes Mal wieder vorgeschlagen (ohne Einmal-Sachen)
+      if(((g.kategorie || 'Feuerlöscher').trim()) === 'Feuerlöscher'){ var flM = flMaterialAusSb(g.id); if(flM) g.flMaterialLetzt = flM.filter(function(m){ return FL_MATERIAL_EINMALIG.indexOf(m) < 0; }); }
       var istPZ = istFuellKategorie((g.kategorie || 'Feuerlöscher').trim());
       var abfuellEl = istPZ ? document.getElementById('sbAbfuell_' + g.id) : null;
       var abfuellVal = abfuellEl ? abfuellEl.value : '';
@@ -31649,6 +31691,7 @@ function bindDynamic(){
   var agBox = document.getElementById('alleGeraeteBox');
   if(agBox) agBox.addEventListener('toggle', function(){ state.alleGeraeteBoxOffen = agBox.open; });
   document.querySelectorAll('.dashOrtBtn').forEach(function(b){ b.onclick = function(){ state.dashNachOrt = b.getAttribute('data-ort') === '1'; render(); }; });
+  if(document.getElementById('dashSichern')) document.getElementById('dashSichern').onclick = function(){ datensicherungErstellen(); setTimeout(function(){ try{ render(); }catch(e){} }, 4000); };
   document.querySelectorAll('.dashPersonBtn').forEach(function(b){ b.onclick = function(){ state.dashPerson = b.getAttribute('data-person') || null; render(); }; });
   if(document.getElementById('dashRechnungOffen')) document.getElementById('dashRechnungOffen').onclick = function(){ if(!window.__tbUeb) window.__tbUeb = { monat: 'alle', such: '', status: 'offen', art: 'alle' }; else { window.__tbUeb.status = 'offen'; window.__tbUeb.monat = 'alle'; } modalTagesberichtUebersicht(); };
   var dkB = document.getElementById('dashKontrolleBtn'); if(dkB) dkB.onclick = function(){ dashKontrolleModal(14, '&#9888;&#65039; Kontrolle letzte 14 Tage'); };
