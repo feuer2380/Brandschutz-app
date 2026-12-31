@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-31 20:15';
-var APP_VERSION_TEXT = '31.12. 20:15';
+var APP_VERSION = '2026-12-31 20:30';
+var APP_VERSION_TEXT = '31.12. 20:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16097,28 +16097,49 @@ function st6MgDetail(i){
 }
 
 // 3) Mitarbeiter
-function st6MaHtml(){
-  var b = st6Bereich(lvZeitraum()), m = {};
-  var md = function(n){ if(/^chef$/i.test(String(n || '').trim())) n = 'Wolfgang Janiba'; var k = st6NameKey(n); if(!k) return null; if(!m[k]) m[k] = { name: n, fl: 0, besuch: 0, fahrt: 0, nach: 0, ber: 0 }; return m[k]; };
-  // Loescher + Zeit wie in der Preisanalyse: aus den QR-Scans je Besuch (erster bis letzter Scan), nicht aus Ankunft/Ende
-  try{ zlBesuche(800).forEach(function(v){ if(v.typ !== 'fl' || !st6Im(b, v.von)) return; var e = md(v.wer); if(!e) return; e.fl += v.ger; e.besuch += v.min; e.ber++; }); }catch(eZl){}
-  (state.sammelberichte || []).forEach(function(sb){
-    if(!st6Im(b, sb.datum)) return; var x = md(sb.erstelltVon); if(!x) return;
-    (sb.geraeteSnapshot || []).forEach(function(g){ if(g.nachgetragen) x.nach++; });
-    x.ber++;
-  });
+function st6MaDaten(b){
+  var m = {};
+  var md = function(n){ if(/^chef$/i.test(String(n || '').trim())) n = 'Wolfgang Janiba'; var k = st6NameKey(n); if(!k) return null; if(!m[k]) m[k] = { name: n, fl: 0, min: 0, netto: 0, fahrt: 0, nach: 0, ber: 0, besuche: [] }; return m[k]; };
+  zeitMitarbeiterNamen().forEach(function(n){ md(n); });
+  try{ zlBesuche(800).forEach(function(v){ if(v.typ !== 'fl' || !st6Im(b, v.von)) return; var e = md(v.wer); if(!e) return; e.fl += v.ger; e.min += v.min; e.netto += v.netto || 0; e.besuche.push(v); }); }catch(eZl){}
+  (state.sammelberichte || []).forEach(function(sb){ if(!st6Im(b, sb.datum)) return; var x = md(sb.erstelltVon); if(!x) return; x.ber++; (sb.geraeteSnapshot || []).forEach(function(g){ if(g.nachgetragen) x.nach++; }); });
   st6Fahrten(b).forEach(function(f){ var e = md(f.fahrer || f.erstelltVon); if(e) e.fahrt += st6FahrtMin(f); });
-  var l = Object.keys(m).map(function(k){ return m[k]; }).filter(function(x){ return x.ber || x.besuch || x.fahrt; }).sort(function(a, c){ return c.fl - a.fl; });
+  return m;
+}
+function st6MaHtml(){
+  var b = st6Bereich(lvZeitraum()), m = st6MaDaten(b), ziel = zlZielLohn();
+  var offAlt = state.lvOffset || 0; state.lvOffset = offAlt - 1; var bV = st6Bereich(lvZeitraum()); state.lvOffset = offAlt;
+  var mV = st6MaDaten(bV);
+  var l = Object.keys(m).map(function(k){ var x = m[k]; x.key = k; return x; }).filter(function(x){ return x.fl || x.ber || x.fahrt; }).sort(function(a, c){ return c.fl - a.fl || c.ber - a.ber; });
+  window.__st6Ma = l;
   var h = '<div class="st6Sec">&#128119; LEISTUNG PRO MITARBEITER</div><div class="st6Card">';
-  if(!l.length) h += '<div class="st6M">Keine Berichte, Objektbesuche oder Fahrten in diesem Zeitraum.</div>';
-  else h += '<div class="st6Row st6M"><span style="flex:2">Mitarbeiter</span><span style="flex:1; text-align:right;">Löscher/h</span><span style="flex:1; text-align:right;">vor Ort</span><span style="flex:1; text-align:right;">Nachträge</span></div>';
-  l.forEach(function(x){
-    var proH = null; if(x.besuch >= 10 && x.fl){ var ph = x.fl / (x.besuch / 60); proH = ph >= 10 ? String(Math.round(ph)) : ph.toFixed(1).replace('.', ','); }
-    var vo = (x.besuch + x.fahrt) > 0 ? Math.round(x.besuch * 100 / (x.besuch + x.fahrt)) + ' %' : '–';
-    h += '<div class="st6Row"><span style="flex:2">' + escapeHtml(x.name) + '<br><span class="st6M">' + x.fl + ' Löscher gescannt &middot; ' + st6Std(x.besuch) + ' Prüfzeit</span></span><b style="flex:1; text-align:right;">' + (proH === null ? '–' : proH) + '</b><span style="flex:1; text-align:right;">' + vo + '</span><span style="flex:1; text-align:right;"><span class="st6Pill ' + (x.nach === 0 ? 'st6G' : (x.nach < 3 ? 'st6Y' : 'st6R')) + '">' + x.nach + '</span></span></div>';
+  h += '<div class="st6Row st6M"><span style="flex:2">Mitarbeiter</span><span style="flex:1; text-align:right;">Min./Löscher</span><span style="flex:1.2; text-align:right;">€ pro Std.</span><span style="flex:.8; text-align:right;">Nachtr.</span></div>';
+  l.forEach(function(x, i){
+    var hat = x.fl > 0 && x.min >= 10;
+    var proL = hat ? x.min / x.fl : null, eh = hat ? x.netto / (x.min / 60) : null;
+    var v = mV[x.key], ehV = v && v.fl > 0 && v.min >= 10 ? v.netto / (v.min / 60) : null;
+    var trend = (eh !== null && ehV !== null) ? (eh >= ehV * 1.03 ? ' <span style="color:#1e7a3c;">&#9650;</span>' : (eh <= ehV * 0.97 ? ' <span style="color:#b3261e;">&#9660;</span>' : '')) : '';
+    var c = eh === null ? '' : (eh >= ziel ? 'st6G' : (eh >= ziel * 0.8 ? 'st6Y' : 'st6R'));
+    var anteil = (x.min + x.fahrt) > 0 && x.fahrt > 0 ? ' &middot; Prüfen ' + Math.round(x.min * 100 / (x.min + x.fahrt)) + ' % / Fahren ' + Math.round(x.fahrt * 100 / (x.min + x.fahrt)) + ' %' : '';
+    h += '<div class="st6Row' + (hat ? ' st6Click st6MaZ' : '') + '" data-i="' + i + '"' + (hat ? '' : ' style="opacity:.6;"') + '><span style="flex:2">' + escapeHtml(x.name) + (hat ? ' <span style="color:#999;">&rsaquo;</span>' : '') + '<br><span class="st6M">' + (hat ? x.fl + ' Löscher &middot; ' + st6Std(x.min) + anteil : (x.ber ? x.ber + ' Bericht(e), aber keine QR-Scans' : 'keine Scans im Zeitraum')) + '</span></span>';
+    h += '<b style="flex:1; text-align:right;">' + (proL === null ? '–' : String(Math.round(proL * 10) / 10).replace('.', ',')) + '</b>';
+    h += '<span style="flex:1.2; text-align:right;">' + (eh === null ? '–' : '<span class="st6Pill ' + c + '">' + Math.round(eh) + ' €</span>' + trend) + '</span>';
+    h += '<span style="flex:.8; text-align:right;"><span class="st6Pill ' + (x.nach === 0 ? 'st6G' : (x.nach < 3 ? 'st6Y' : 'st6R')) + '">' + x.nach + '</span></span></div>';
   });
-  h += '<div class="st6Info">&#8505;&#65039; Löscher/h = per QR gescannte Löscher &divide; Prüfzeit (erster bis letzter Scan je Kunde, wie in der Preisanalyse) &middot; vor Ort = Prüfzeit im Verhältnis zur Fahrzeit (nur wenn Fahrten mit Start/Ende erfasst sind) &middot; Nachträge = später nachgetragene, vergessene Geräte.</div></div>';
+  h += '<div class="st6Info">&#8505;&#65039; Wie in der Preisanalyse: Zeit = erster bis letzter QR-Scan je Kunde und Tag &middot; € pro Std. = Prüfpreis des Kunden &times; Löscher &divide; Prüfzeit, Ziel ' + Math.round(ziel) + ' € (grün ab Ziel, gelb ab 80 %) &middot; &#9650;&#9660; = besser/schlechter als im ' + (lvZeitraum().art === 'jahr' ? 'Vorjahr' : (lvZeitraum().art === 'woche' ? 'Vorwoche' : 'Vormonat')) + ' &middot; Nachtr. = vergessene, später nachgetragene Geräte. Antippen &rarr; Kunden einzeln.</div></div>';
   return h;
+}
+function st6MaDetail(i){
+  var x = (window.__st6Ma || [])[i]; if(!x) return;
+  var ziel = zlZielLohn(), proK = {};
+  x.besuche.forEach(function(v){ var e = proK[v.kundeId] || (proK[v.kundeId] = { fl: 0, min: 0, netto: 0, tage: 0 }); e.fl += v.ger; e.min += v.min; e.netto += v.netto || 0; e.tage++; });
+  var h = '<h2 style="margin-top:0;">' + escapeHtml(x.name) + '</h2><div class="st6M" style="margin-bottom:6px;">Langsamste bzw. schlechteste Kunden oben.</div>';
+  Object.keys(proK).map(function(id){ var e = proK[id]; e.k = kundeById(id); e.eh = e.min ? e.netto / (e.min / 60) : 0; return e; }).filter(function(e){ return e.k; }).sort(function(a, c){ return a.eh - c.eh; }).forEach(function(e){
+    var c = e.eh >= ziel ? 'st6G' : (e.eh >= ziel * 0.8 ? 'st6Y' : 'st6R');
+    h += '<div class="st6Row"><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">' + e.fl + ' Löscher &middot; ' + st6Std(e.min) + ' &middot; ' + String(Math.round(e.min / e.fl * 10) / 10).replace('.', ',') + ' Min./Löscher</span></span><span class="st6Pill ' + c + '">' + Math.round(e.eh) + ' €/h</span></div>';
+  });
+  h += '<button class="btn secondary block" style="margin-top:10px;" onclick="closeModal()">Schließen</button>';
+  openModal(ST6_STIL + h);
 }
 
 // 4) Fahrten
@@ -16196,6 +16217,7 @@ function st6RevHtml(){
 }
 function st6Binden(){
   document.querySelectorAll('.st6RentZ').forEach(function(z){ z.onclick = function(){ st6RentDetail(parseInt(z.getAttribute('data-i'), 10)); }; });
+  document.querySelectorAll('.st6MaZ').forEach(function(z){ z.onclick = function(){ st6MaDetail(parseInt(z.getAttribute('data-i'), 10)); }; });
   document.querySelectorAll('.st6MgZ').forEach(function(z){ z.onclick = function(){ st6MgDetail(parseInt(z.getAttribute('data-i'), 10)); }; });
   document.querySelectorAll('.st6PkK').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   if(document.getElementById('st6PkPdf')) document.getElementById('st6PkPdf').onclick = st6PuenktPdf;
