@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-31 18:30';
-var APP_VERSION_TEXT = '31.12. 18:30';
+var APP_VERSION = '2026-12-31 19:45';
+var APP_VERSION_TEXT = '31.12. 19:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -15992,33 +15992,68 @@ function st6Fahrten(b){ return (state.fahrten || []).filter(function(f){ return 
 // 1) Rentabilitaet pro Kunde
 function st6RentHtml(){
   var b = st6Bereich(lvZeitraum()), d = {};
-  var kd = function(id){ if(!d[id]) d[id] = { umsatz: 0, besuch: 0, fahrt: 0 }; return d[id]; };
-  (state.kunden || []).forEach(function(k){ (k.rechnungen || []).forEach(function(r){ if(st6Im(b, r.datum)) kd(k.id).umsatz += Number(r.betrag) || 0; }); });
-  st6Besuche(b).forEach(function(x){ if(x.kundeId) kd(x.kundeId).besuch += besuchDauerMin(x); });
+  var kd = function(id){ if(!d[id]) d[id] = { umsatz: 0, besuch: 0, fahrt: 0, scan: 0, tage: {} }; return d[id]; };
+  // Rechnungen sind brutto -> netto (/1,2), damit es mit dem Stundensatz 87 EUR netto vergleichbar ist
+  (state.kunden || []).forEach(function(k){ (k.rechnungen || []).forEach(function(r){ if(st6Im(b, r.datum)) kd(k.id).umsatz += (Number(r.betrag) || 0) / 1.2; }); });
+  // Zeit je Kunde und Tag: Objektbesuch (Ankunft-Ende) bzw. Zeitspanne der QR-Scans (erster bis letzter + 3 Min.), der groessere Wert zaehlt
+  var tagB = {}, tagS = {};
+  st6Besuche(b).forEach(function(x){ if(!x.kundeId) return; var t = x.kundeId + '|' + String(x.start).substring(0, 10); tagB[t] = (tagB[t] || 0) + besuchDauerMin(x); });
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || !p.kundeId || !p.erledigtAm || !st6Im(b, p.erledigtAm) || /T12:00:00/.test(String(p.erledigtAm))) return;
+    var t = p.kundeId + '|' + String(p.erledigtAm).substring(0, 10), ms = new Date(p.erledigtAm).getTime(); if(isNaN(ms)) return;
+    if(!tagS[t]) tagS[t] = { a: ms, z: ms, n: 0 }; tagS[t].a = Math.min(tagS[t].a, ms); tagS[t].z = Math.max(tagS[t].z, ms); tagS[t].n++;
+  });
+  var tageAlle = {}; Object.keys(tagB).concat(Object.keys(tagS)).forEach(function(t){ tageAlle[t] = 1; });
+  Object.keys(tageAlle).forEach(function(t){
+    var kid = t.split('|')[0], bm = tagB[t] || 0, sm = 0;
+    if(tagS[t] && tagS[t].n >= 2){ sm = (tagS[t].z - tagS[t].a) / 60000 + 3; if(sm > 600) sm = 0; }
+    var x = kd(kid); x.tage[t.split('|')[1]] = 1;
+    if(sm > bm){ x.scan += sm; } else x.besuch += bm;
+  });
   st6Fahrten(b).forEach(function(f){ if(f.kundeId) kd(f.kundeId).fahrt += st6FahrtMin(f); });
-  var mit = [], ohneZeit = 0, ohneRe = 0;
+  // Fehlt die Zeit, wird sie ueber die gepruefte Anzahl Feuerloescher x O-Minuten pro Loescher (aus den QR-Scans der letzten 12 Monate) aufgerechnet
+  var proL = st6MinProLoescher(), flN = {}, gesehen = {};
+  (state.pruefungen || []).forEach(function(p){
+    if(!p.erledigt || !p.kundeId || !st6Im(b, p.erledigtAm)) return;
+    var g = geraetFuerPruefung(p); if(!g || String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return;
+    var key = g.id + '|' + String(p.erledigtAm).substring(0, 10); if(gesehen[key]) return; gesehen[key] = 1;
+    flN[p.kundeId] = (flN[p.kundeId] || 0) + 1;
+  });
+  Object.keys(flN).forEach(function(kid){
+    var x = d[kid]; if(!x) return; var erfasst = x.besuch + x.scan, schaetz = flN[kid] * proL;
+    x.fl = flN[kid];
+    if(erfasst < schaetz * 0.5){ x.geschaetzt = schaetz - erfasst; }
+  });
+  var mit = [], ohneZeit = 0, ohneRe = 0, unplaus = 0;
   Object.keys(d).forEach(function(id){
-    var k = kundeById(id); if(!k) return; var x = d[id], min = x.besuch + x.fahrt;
-    if(x.umsatz > 0 && min >= 5) mit.push({ k: k, x: x, min: min, eh: x.umsatz / (min / 60) });
+    var k = kundeById(id); if(!k) return; var x = d[id], min = x.besuch + x.scan + (x.geschaetzt || 0) + x.fahrt;
+    if(x.umsatz > 0 && min >= 5){ var eh = x.umsatz / (min / 60); var e = { k: k, x: x, min: min, eh: eh, unpl: eh > 300 }; if(e.unpl) unplaus++; mit.push(e); }
     else if(x.umsatz > 0) ohneZeit++; else if(min >= 5) ohneRe++;
   });
-  mit.sort(function(a, c){ return a.eh - c.eh; });
+  mit.sort(function(a, c){ if(a.unpl !== c.unpl) return a.unpl ? 1 : -1; return a.eh - c.eh; });
   window.__st6Rent = mit;
   var h = '<div class="st6Sec">&#128182; RENTABILITÄT PRO KUNDE (Ziel 87 €/h)</div><div class="st6Card">';
   if(!mit.length) h += '<div class="st6M">In diesem Zeitraum gibt es keinen Kunden, bei dem sowohl eine Rechnung als auch eine Zeit (Ankunft/Ende beim Objekt) eingetragen ist.</div>';
   mit.forEach(function(e, i){
-    var eh = Math.round(e.eh), c = eh >= 95 ? 'st6G' : (eh >= 87 ? 'st6Y' : 'st6R');
-    h += '<div class="st6Row st6Click st6RentZ" data-i="' + i + '"><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">' + eurText(e.x.umsatz) + ' &middot; ' + st6Std(e.min) + (e.x.fahrt ? ' inkl. Fahrt' : '') + '</span></span><span class="st6Pill ' + c + '">' + eh + ' €/h' + (c === 'st6R' ? ' &#9888;' : '') + '</span></div>';
+    var eh = Math.round(e.eh), c = e.unpl ? '' : (eh >= 95 ? 'st6G' : (eh >= 87 ? 'st6Y' : 'st6R'));
+    h += '<div class="st6Row st6Click st6RentZ" data-i="' + i + '"' + (e.unpl ? ' style="opacity:.75;"' : '') + '><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">' + eurText(e.x.umsatz) + ' netto &middot; ' + st6Std(e.min) + (e.x.fahrt ? ' inkl. Fahrt' : '') + (e.x.geschaetzt ? ' &middot; <b>geschätzt</b> (' + e.x.fl + ' Löscher)' : (e.x.scan ? ' &middot; Zeit aus QR-Scans' : '')) + '</span></span><span class="st6Pill ' + c + '"' + (e.unpl ? ' style="background:#eee; color:#666;"' : '') + '>' + (e.unpl ? 'Zeit unvollständig?' : eh + ' €/h' + (c === 'st6R' ? ' &#9888;' : '')) + '</span></div>';
   });
-  h += '<div class="st6Info">&#8505;&#65039; Umsatz = eingetragene Rechnungen beim Kunden &middot; Zeit = Ankunft bis Ende beim Objekt + Fahrten mit diesem Kunden. Rot = unter 87 €/h, schlechteste oben.' + (ohneZeit || ohneRe ? '<br>Nicht berechenbar: ' + (ohneZeit ? ohneZeit + ' Kunden mit Rechnung, aber ohne erfasste Zeit' : '') + (ohneZeit && ohneRe ? ' &middot; ' : '') + (ohneRe ? ohneRe + ' Kunden mit Zeit, aber ohne Rechnung' : '') : '') + '</div></div>';
+  h += '<div class="st6Info">&#8505;&#65039; Umsatz = Rechnungen beim Kunden <b>netto</b> (inkl. Material/Neugeräte) &middot; Zeit = Ankunft bis Ende bzw. erster bis letzter QR-Scan + Fahrten. Fehlt die Zeit, wird sie über die geprüften Feuerlöscher &times; Ø ' + String(Math.round(proL * 10) / 10).replace('.', ',') + ' Min. pro Löscher aufgerechnet („geschätzt“). Rot = unter 87 €/h, schlechteste oben. Grau „Zeit unvollständig?“ = über 300 €/h, da wurde fast sicher nicht die ganze Zeit erfasst.' + (ohneZeit || ohneRe ? '<br>Nicht berechenbar: ' + (ohneZeit ? ohneZeit + ' Kunden mit Rechnung, aber ohne erfasste Zeit' : '') + (ohneZeit && ohneRe ? ' &middot; ' : '') + (ohneRe ? ohneRe + ' Kunden mit Zeit, aber ohne Rechnung' : '') : '') + '</div></div>';
   return h;
+}
+function st6MinProLoescher(){
+  if(window.__st6ProL && window.__st6ProL.t > Date.now() - 60000) return window.__st6ProL.v;
+  var v = 4;
+  try{ var fMin = 0, fGer = 0; zlBesuche(365).forEach(function(x){ if(x.typ === 'fl'){ fMin += x.min; fGer += x.ger; } }); if(fGer >= 20 && fMin > 0){ v = fMin / fGer; if(v < 1.5) v = 1.5; if(v > 15) v = 15; } }catch(e){}
+  window.__st6ProL = { t: Date.now(), v: v }; return v;
 }
 function st6RentDetail(i){
   var e = (window.__st6Rent || [])[i]; if(!e) return;
   var eh = Math.round(e.eh);
   var h = '<h2 style="margin-top:0;">' + escapeHtml(kundeAnzeigeName(e.k)) + '</h2>';
-  h += '<div class="st6Row"><span>Umsatz (Rechnungen)</span><b>' + eurText(e.x.umsatz) + '</b></div><div class="st6Row"><span>Zeit vor Ort</span><b>' + st6Std(e.x.besuch) + '</b></div><div class="st6Row"><span>Fahrzeit</span><b>' + st6Std(e.x.fahrt) + '</b></div><div class="st6Row"><span>€ pro Stunde</span><b>' + eh + ' €</b></div>';
-  if(eh < 87) h += '<div class="st6Info" style="background:#fbe2d8; color:#9a2a0a;">Liegt unter 87 €/h. Preis beim nächsten Angebot anpassen (nie senken).</div>';
+  h += '<div class="st6Row"><span>Umsatz netto (Rechnungen)</span><b>' + eurText(e.x.umsatz) + '</b></div><div class="st6Row"><span>Zeit vor Ort (Ankunft–Ende)</span><b>' + st6Std(e.x.besuch) + '</b></div><div class="st6Row"><span>Zeit aus QR-Scans</span><b>' + st6Std(e.x.scan) + '</b></div>' + (e.x.geschaetzt ? '<div class="st6Row"><span>dazugerechnet: ' + e.x.fl + ' Löscher &times; ' + String(Math.round(st6MinProLoescher() * 10) / 10).replace('.', ',') + ' Min.</span><b>' + st6Std(e.x.geschaetzt) + '</b></div>' : '') + '<div class="st6Row"><span>Arbeitstage beim Kunden</span><b>' + Object.keys(e.x.tage).length + '</b></div><div class="st6Row"><span>Fahrzeit</span><b>' + st6Std(e.x.fahrt) + '</b></div><div class="st6Row"><span>€ pro Stunde</span><b>' + eh + ' €</b></div>';
+  if(e.unpl) h += '<div class="st6Info" style="background:#fdf0c4; color:#7a5a00;">Über 300 €/h ist unrealistisch &ndash; hier fehlt wahrscheinlich Zeit (kein Ankunft/Ende erfasst) oder die Rechnung enthält viel Material/Neugeräte.</div>';
+  else if(eh < 87) h += '<div class="st6Info" style="background:#fbe2d8; color:#9a2a0a;">Liegt unter 87 €/h. Preis beim nächsten Angebot anpassen (nie senken).</div>';
   h += '<button class="btn block" id="st6ZumKunden" style="margin-top:12px;">Zum Kunden</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Schließen</button>';
   openModal(ST6_STIL + h);
   document.getElementById('st6ZumKunden').onclick = function(){ closeModal(); state.activeKundeId = e.k.id; state.tab = 'kundeDetail'; render(); };
