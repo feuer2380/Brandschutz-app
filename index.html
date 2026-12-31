@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-31 14:30';
-var APP_VERSION_TEXT = '31.12. 14:30';
+var APP_VERSION = '2026-12-31 18:30';
+var APP_VERSION_TEXT = '31.12. 18:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -15963,6 +15963,206 @@ function modalVkKunde(kid){
   openModal(h);
   document.getElementById('vkZumKunden').onclick = function(){ closeModal(); state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); try{ window.scrollTo(0, 0); }catch(eS){} };
 }
+// ===================== 6 neue Statistik-Kacheln (Rentabilitaet, Maengel, Mitarbeiter, Fahrten, Puenktlichkeit, Revision/Tausch) =====================
+var ST6_STIL = '<style>.st6Sec{color:#fff;font-weight:900;letter-spacing:.5px;font-size:16px;margin:14px 0 0;padding:10px 12px 18px;border-radius:14px 14px 0 0;background:linear-gradient(90deg,#c2410c,#7a2a0e 70%,rgba(122,42,14,0))}'
+ + '.st6Card{background:#fff;color:#2b2622;border-radius:12px;padding:11px 12px;margin:-10px 0 10px;position:relative}'
+ + '.st6Row{display:flex;justify-content:space-between;align-items:center;font-size:14px;padding:7px 0;border-bottom:1px solid #f0ebe5;gap:8px}.st6Row:last-child{border:0}'
+ + '.st6M{color:#6b625a;font-size:12px}.st6Pill{font-size:12px;font-weight:800;border-radius:10px;padding:2px 8px;white-space:nowrap}'
+ + '.st6G{background:#dff0e4;color:#1e5e37}.st6Y{background:#fdf0c4;color:#7a5a00}.st6R{background:#fbe2d8;color:#9a2a0a}'
+ + '.st6Big{display:flex;gap:8px;margin-bottom:8px}.st6Big>div{flex:1;background:#fff4ee;border:1px solid #f3c9b4;border-left:5px solid #e8541f;border-radius:9px;padding:6px 8px}.st6Big b{font-size:20px;display:block;color:#c2410c}.st6Big span{font-size:11px;color:#6b625a}'
+ + '.st6Big>div:nth-child(2){background:#eef7f0;border-color:#b9dcc3;border-left-color:#2f7a4f}.st6Big>div:nth-child(2) b{color:#1e5e37}.st6Big>div:nth-child(3){background:#fff3e6;border-color:#f6d2a8;border-left-color:#e8741f}.st6Big>div:nth-child(3) b{color:#d9480f}'
+ + '.st6Bar{height:10px;background:#eee;border-radius:5px;margin:3px 0 8px;overflow:hidden}.st6Bar i{display:block;height:100%}'
+ + '.st6Info{background:#e9f1fb;color:#2b3a4f;border-radius:9px;padding:7px 10px;font-size:13px;margin-top:8px}.st6Click{cursor:pointer}</style>';
+function st6NameKey(n){ return String(n || '').toLowerCase().replace(/[^a-zäöüß ]/g, ' ').split(/\s+/).filter(function(x){ return x && x !== 'ing' && x !== 'sen' && x !== 'jun'; }).sort().join(' ') + (/sen\.?$/i.test(String(n || '').trim()) ? ' sen' : ''); }
+function st6Bereich(zr){ var z = function(n){ return (n < 10 ? '0' : '') + n; }, k = function(d){ return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }; return { von: k(zr.von), bis: k(zr.bis) }; }
+function st6Im(b, iso){ var d = String(iso || '').substring(0, 10); return d && d >= b.von && d < b.bis; }
+function st6Std(min){ var h = Math.floor(min / 60), m = Math.round(min % 60); return h + ':' + ('0' + m).slice(-2) + ' h'; }
+function st6Kopf(){
+  var zr = lvZeitraum();
+  var h = '<div style="display:flex; gap:6px; margin-bottom:8px;">';
+  [['woche', 'Woche'], ['monat', 'Monat'], ['jahr', 'Jahr']].forEach(function(a){ h += '<button type="button" class="btn small ' + (zr.art === a[0] ? '' : 'secondary') + ' lvArt" data-art="' + a[0] + '" style="flex:1;">' + a[1] + '</button>'; });
+  h += '</div><div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;"><button type="button" class="btn small secondary" id="lvZurueck">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:800; color:#f5efe6;">' + escapeHtml(zr.titel) + '</div><button type="button" class="btn small secondary" id="lvVor">&rsaquo;</button></div>';
+  return h;
+}
+function st6Besuche(b){ return (state.objektbesuche || []).filter(function(x){ return x.ende && st6Im(b, x.start); }); }
+function st6FahrtMin(f){ if(f.startZeit && f.endeZeit){ var m = (new Date(f.endeZeit) - new Date(f.startZeit)) / 60000; return m > 0 && m < 600 ? m : 0; } return 0; }
+function st6FahrtKm(f){ return (f.kmStart !== null && f.kmStart !== undefined && f.kmEnde !== null && f.kmEnde !== undefined && f.kmEnde > f.kmStart && f.kmEnde - f.kmStart < 1500) ? f.kmEnde - f.kmStart : 0; }
+function st6Fahrten(b){ return (state.fahrten || []).filter(function(f){ return !f.privat && st6Im(b, f.datum || f.startZeit); }); }
+
+// 1) Rentabilitaet pro Kunde
+function st6RentHtml(){
+  var b = st6Bereich(lvZeitraum()), d = {};
+  var kd = function(id){ if(!d[id]) d[id] = { umsatz: 0, besuch: 0, fahrt: 0 }; return d[id]; };
+  (state.kunden || []).forEach(function(k){ (k.rechnungen || []).forEach(function(r){ if(st6Im(b, r.datum)) kd(k.id).umsatz += Number(r.betrag) || 0; }); });
+  st6Besuche(b).forEach(function(x){ if(x.kundeId) kd(x.kundeId).besuch += besuchDauerMin(x); });
+  st6Fahrten(b).forEach(function(f){ if(f.kundeId) kd(f.kundeId).fahrt += st6FahrtMin(f); });
+  var mit = [], ohneZeit = 0, ohneRe = 0;
+  Object.keys(d).forEach(function(id){
+    var k = kundeById(id); if(!k) return; var x = d[id], min = x.besuch + x.fahrt;
+    if(x.umsatz > 0 && min >= 5) mit.push({ k: k, x: x, min: min, eh: x.umsatz / (min / 60) });
+    else if(x.umsatz > 0) ohneZeit++; else if(min >= 5) ohneRe++;
+  });
+  mit.sort(function(a, c){ return a.eh - c.eh; });
+  window.__st6Rent = mit;
+  var h = '<div class="st6Sec">&#128182; RENTABILITÄT PRO KUNDE (Ziel 87 €/h)</div><div class="st6Card">';
+  if(!mit.length) h += '<div class="st6M">In diesem Zeitraum gibt es keinen Kunden, bei dem sowohl eine Rechnung als auch eine Zeit (Ankunft/Ende beim Objekt) eingetragen ist.</div>';
+  mit.forEach(function(e, i){
+    var eh = Math.round(e.eh), c = eh >= 95 ? 'st6G' : (eh >= 87 ? 'st6Y' : 'st6R');
+    h += '<div class="st6Row st6Click st6RentZ" data-i="' + i + '"><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">' + eurText(e.x.umsatz) + ' &middot; ' + st6Std(e.min) + (e.x.fahrt ? ' inkl. Fahrt' : '') + '</span></span><span class="st6Pill ' + c + '">' + eh + ' €/h' + (c === 'st6R' ? ' &#9888;' : '') + '</span></div>';
+  });
+  h += '<div class="st6Info">&#8505;&#65039; Umsatz = eingetragene Rechnungen beim Kunden &middot; Zeit = Ankunft bis Ende beim Objekt + Fahrten mit diesem Kunden. Rot = unter 87 €/h, schlechteste oben.' + (ohneZeit || ohneRe ? '<br>Nicht berechenbar: ' + (ohneZeit ? ohneZeit + ' Kunden mit Rechnung, aber ohne erfasste Zeit' : '') + (ohneZeit && ohneRe ? ' &middot; ' : '') + (ohneRe ? ohneRe + ' Kunden mit Zeit, aber ohne Rechnung' : '') : '') + '</div></div>';
+  return h;
+}
+function st6RentDetail(i){
+  var e = (window.__st6Rent || [])[i]; if(!e) return;
+  var eh = Math.round(e.eh);
+  var h = '<h2 style="margin-top:0;">' + escapeHtml(kundeAnzeigeName(e.k)) + '</h2>';
+  h += '<div class="st6Row"><span>Umsatz (Rechnungen)</span><b>' + eurText(e.x.umsatz) + '</b></div><div class="st6Row"><span>Zeit vor Ort</span><b>' + st6Std(e.x.besuch) + '</b></div><div class="st6Row"><span>Fahrzeit</span><b>' + st6Std(e.x.fahrt) + '</b></div><div class="st6Row"><span>€ pro Stunde</span><b>' + eh + ' €</b></div>';
+  if(eh < 87) h += '<div class="st6Info" style="background:#fbe2d8; color:#9a2a0a;">Liegt unter 87 €/h. Preis beim nächsten Angebot anpassen (nie senken).</div>';
+  h += '<button class="btn block" id="st6ZumKunden" style="margin-top:12px;">Zum Kunden</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Schließen</button>';
+  openModal(ST6_STIL + h);
+  document.getElementById('st6ZumKunden').onclick = function(){ closeModal(); state.activeKundeId = e.k.id; state.tab = 'kundeDetail'; render(); };
+}
+
+// 2) Maengel
+function st6MaengelHtml(){
+  var b = st6Bereich(lvZeitraum()), heute = heuteLokalIso(), alle = [], gruppen = {};
+  (state.kunden || []).forEach(function(k){
+    if(!kundeIstAktiv(k.id)) return;
+    kundeMaengelKurz(k.id).forEach(function(e){
+      var seit = String((e.p && (e.p.erledigtAm || e.p.datum)) || '').substring(0, 10);
+      alle.push({ k: k, e: e, seit: seit });
+      var t = String(e.text || '').trim(); t = t ? t.split(/[.;\n]/)[0].trim() : 'ohne Beschreibung';
+      var key = t.toLowerCase().substring(0, 40);
+      if(!gruppen[key]) gruppen[key] = { text: t.length > 45 ? t.substring(0, 45) + '…' : t, l: [] };
+      gruppen[key].l.push({ k: k, e: e });
+    });
+  });
+  var alt = alle.filter(function(a){ return a.seit && (new Date(heute) - new Date(a.seit)) / 86400000 > 91; }).length;
+  var beh = [];
+  (state.pruefungen || []).forEach(function(p){ if(p.behobenAm && st6Im(b, p.behobenAm)){ var s = String(p.erledigtAm || p.datum || '').substring(0, 10); if(s){ var t = (new Date(p.behobenAm) - new Date(s)) / 86400000; if(t >= 0 && t < 1000) beh.push(t); } } });
+  var avg = beh.length ? Math.round(beh.reduce(function(x, y){ return x + y; }, 0) / beh.length) : null;
+  var gl = Object.keys(gruppen).map(function(k){ return gruppen[k]; }).sort(function(a, c){ return c.l.length - a.l.length; });
+  window.__st6Mg = gl;
+  var h = '<div class="st6Sec">&#128295; MÄNGEL</div><div class="st6Card"><div class="st6Big"><div><b>' + alle.length + '</b><span>offen (jetzt)</span></div><div><b>' + (avg === null ? '–' : avg + ' Tage') + '</b><span>Ø bis behoben' + (beh.length ? ' (' + beh.length + ')' : '') + '</span></div><div><b>' + alt + '</b><span>älter 3 Mon.</span></div></div>';
+  var mx = gl.length ? gl[0].l.length : 1;
+  gl.slice(0, 10).forEach(function(g, i){ var pct = Math.round(g.l.length * 100 / mx); h += '<div class="st6Click st6MgZ" data-i="' + i + '"><div style="display:flex; justify-content:space-between; font-size:14px;"><span>' + escapeHtml(g.text) + ' <span style="color:#999;">&rsaquo;</span></span><b>' + g.l.length + '</b></div><div class="st6Bar"><i style="width:' + pct + '%; background:' + (pct > 70 ? '#c23f12' : '#c98a1c') + ';"></i></div></div>'; });
+  if(!gl.length) h += '<div class="st6M">Keine offenen Mängel.</div>';
+  h += '<div class="st6Info">&#8505;&#65039; Offene Mängel gelten immer für jetzt. „Ø bis behoben“ zählt Mängel, die im gewählten Zeitraum behoben wurden. Antippen &rarr; betroffene Kunden.</div></div>';
+  return h;
+}
+function st6MgDetail(i){
+  var g = (window.__st6Mg || [])[i]; if(!g) return;
+  var proK = {}; g.l.forEach(function(x){ if(!proK[x.k.id]) proK[x.k.id] = { k: x.k, n: 0 }; proK[x.k.id].n++; });
+  var h = '<h2 style="margin-top:0;">' + escapeHtml(g.text) + '</h2>';
+  Object.keys(proK).map(function(k){ return proK[k]; }).sort(function(a, c){ return c.n - a.n; }).forEach(function(x){ h += '<div class="st6Row st6Click st6MgK" data-kid="' + x.k.id + '"><span>' + escapeHtml(kundeAnzeigeName(x.k)) + ' <span style="color:#999;">&rsaquo;</span></span><b>' + x.n + '</b></div>'; });
+  h += '<div class="st6Info">Antippen öffnet die offenen Mängel des Kunden.</div><button class="btn secondary block" style="margin-top:10px;" onclick="closeModal()">Schließen</button>';
+  openModal(ST6_STIL + h);
+  document.querySelectorAll('.st6MgK').forEach(function(z){ z.onclick = function(){ closeModal(); maengelPopup(z.getAttribute('data-kid')); }; });
+}
+
+// 3) Mitarbeiter
+function st6MaHtml(){
+  var b = st6Bereich(lvZeitraum()), m = {};
+  var md = function(n){ var k = st6NameKey(n); if(!k) return null; if(!m[k]) m[k] = { name: n, fl: 0, besuch: 0, fahrt: 0, nach: 0, ber: 0 }; return m[k]; };
+  (state.sammelberichte || []).forEach(function(sb){
+    if(!st6Im(b, sb.datum)) return; var x = md(sb.erstelltVon); if(!x) return; x.ber++;
+    (sb.geraeteSnapshot || []).forEach(function(g){ if(String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher' && !g.nachgetragen) x.fl++; if(g.nachgetragen) x.nach++; });
+  });
+  st6Besuche(b).forEach(function(x){ var e = md(x.person); if(e) e.besuch += besuchDauerMin(x); });
+  st6Fahrten(b).forEach(function(f){ var e = md(f.fahrer || f.erstelltVon); if(e) e.fahrt += st6FahrtMin(f); });
+  var l = Object.keys(m).map(function(k){ return m[k]; }).filter(function(x){ return x.ber || x.besuch || x.fahrt; }).sort(function(a, c){ return c.fl - a.fl; });
+  var h = '<div class="st6Sec">&#128119; LEISTUNG PRO MITARBEITER</div><div class="st6Card">';
+  if(!l.length) h += '<div class="st6M">Keine Berichte, Objektbesuche oder Fahrten in diesem Zeitraum.</div>';
+  else h += '<div class="st6Row st6M"><span style="flex:2">Mitarbeiter</span><span style="flex:1; text-align:right;">Löscher/h</span><span style="flex:1; text-align:right;">vor Ort</span><span style="flex:1; text-align:right;">Nachträge</span></div>';
+  l.forEach(function(x){
+    var proH = null; if(x.besuch >= 15 && x.fl){ var ph = x.fl / (x.besuch / 60); proH = ph >= 10 ? String(Math.round(ph)) : ph.toFixed(1).replace('.', ','); }
+    var vo = (x.besuch + x.fahrt) > 0 ? Math.round(x.besuch * 100 / (x.besuch + x.fahrt)) + ' %' : '–';
+    h += '<div class="st6Row"><span style="flex:2">' + escapeHtml(x.name) + '<br><span class="st6M">' + x.fl + ' Löscher &middot; ' + st6Std(x.besuch) + ' vor Ort</span></span><b style="flex:1; text-align:right;">' + (proH === null ? '–' : proH) + '</b><span style="flex:1; text-align:right;">' + vo + '</span><span style="flex:1; text-align:right;"><span class="st6Pill ' + (x.nach === 0 ? 'st6G' : (x.nach < 3 ? 'st6Y' : 'st6R')) + '">' + x.nach + '</span></span></div>';
+  });
+  h += '<div class="st6Info">&#8505;&#65039; Löscher/h = geprüfte Löscher &divide; Zeit vor Ort (Ankunft bis Ende) &middot; vor Ort = Anteil Zeit beim Kunden statt Fahrt &middot; Nachträge = später nachgetragene, vergessene Geräte.</div></div>';
+  return h;
+}
+
+// 4) Fahrten
+function st6FahrtHtml(){
+  var b = st6Bereich(lvZeitraum()), l = st6Fahrten(b), km = 0, min = 0, proK = {}, ohneKm = 0;
+  l.forEach(function(f){ var k1 = st6FahrtKm(f); km += k1; if(!k1) ohneKm++; min += st6FahrtMin(f); if(f.kundeId){ if(!proK[f.kundeId]) proK[f.kundeId] = { n: 0, km: 0, tage: {} }; proK[f.kundeId].n++; proK[f.kundeId].km += k1; proK[f.kundeId].tage[String(f.datum || '').substring(0, 10)] = 1; } });
+  var mehr = Object.keys(proK).map(function(id){ return { k: kundeById(id), x: proK[id] }; }).filter(function(e){ return e.k && Object.keys(e.x.tage).length >= 2; }).sort(function(a, c){ return c.x.km - a.x.km; });
+  var h = '<div class="st6Sec">&#128663; FAHRTEN &amp; KILOMETER</div><div class="st6Card"><div class="st6Big"><div><b>' + Math.round(km).toLocaleString('de-AT') + ' km</b><span>gefahren</span></div><div><b>' + st6Std(min) + '</b><span>Fahrzeit</span></div><div><b>' + l.length + '</b><span>Fahrten</span></div></div>';
+  if(mehr.length){ h += '<div class="st6M" style="margin-bottom:2px;">An mehreren Tagen angefahren &ndash; zusammenlegen?</div>'; mehr.slice(0, 6).forEach(function(e){ h += '<div class="st6Row"><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">an ' + Object.keys(e.x.tage).length + ' Tagen &middot; ' + Math.round(e.x.km) + ' km</span></span><span class="st6Pill st6Y">zusammenlegen?</span></div>'; }); }
+  h += '<div class="st6Info">&#8505;&#65039; Nur Firmenfahrten (ohne privat).' + (ohneKm ? ' ' + ohneKm + ' Fahrt(en) ohne Kilometerstand sind bei den km nicht dabei.' : '') + ' Kunden-Zuordnung nur bei Fahrten, wo ein Kunde eingetragen ist.</div></div>';
+  return h;
+}
+
+// 5) Puenktlichkeit
+function st6PuenktDaten(){
+  var b = st6Bereich(lvZeitraum()), heute = heuteLokalIso(), erl = [], spaet = [], ueber = [];
+  (state.pruefungen || []).forEach(function(p){
+    if(!kundeIstAktiv(p.kundeId)) return;
+    var f = String(p.datum || '').substring(0, 10); if(!f) return;
+    if(p.erledigt){
+      var e = String(p.erledigtAm || '').substring(0, 10); if(!e || !st6Im(b, e)) return;
+      var monEnde = f.substring(0, 7) + '-31';
+      erl.push(p); if(e > monEnde){ spaet.push({ p: p, tage: Math.round((new Date(e) - new Date(f)) / 86400000) }); }
+    } else if(f.substring(0, 7) < heute.substring(0, 7)){ var g = geraetFuerPruefung(p); if(g && !g.ausgeschieden) ueber.push({ p: p, tage: Math.round((new Date(heute) - new Date(f)) / 86400000) }); }
+  });
+  ueber.sort(function(a, c){ return c.tage - a.tage; });
+  return { b: b, erl: erl, spaet: spaet, ueber: ueber };
+}
+function st6PuenktHtml(){
+  var d = st6PuenktDaten();
+  var quote = d.erl.length ? Math.round((d.erl.length - d.spaet.length) * 100 / d.erl.length) : null;
+  var avg = d.spaet.length ? Math.round(d.spaet.reduce(function(x, y){ return x + y.tage; }, 0) / d.spaet.length) : 0;
+  var proK = {}; d.ueber.forEach(function(u){ var id = u.p.kundeId; if(!proK[id]) proK[id] = { n: 0, tage: 0, f: u.p.datum }; proK[id].n++; if(u.tage > proK[id].tage){ proK[id].tage = u.tage; proK[id].f = u.p.datum; } });
+  var kl = Object.keys(proK).map(function(id){ return { k: kundeById(id), x: proK[id] }; }).filter(function(e){ return e.k; }).sort(function(a, c){ return c.x.tage - a.x.tage; });
+  var h = '<div class="st6Sec">&#9200; PÜNKTLICHKEIT</div><div class="st6Card"><div class="st6Big"><div style="background:#eef7f0; border-color:#b9dcc3; border-left-color:#2f7a4f;"><b style="color:#1e5e37;">' + (quote === null ? '–' : quote + ' %') + '</b><span>rechtzeitig</span></div><div style="background:#fff4ee; border-color:#f3c9b4; border-left-color:#e8541f;"><b style="color:#c2410c;">' + (d.spaet.length ? avg + ' Tage' : '–') + '</b><span>Ø zu spät</span></div><div><b>' + d.ueber.length + '</b><span>jetzt überfällig</span></div></div>';
+  kl.slice(0, 8).forEach(function(e){ h += '<div class="st6Row st6Click st6PkK" data-kid="' + e.k.id + '"><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">' + e.x.n + ' Gerät(e) &middot; fällig ' + escapeHtml(fmtDate(e.x.f)) + ' &middot; ' + e.x.tage + ' Tage</span></span><span class="st6Pill st6R">überfällig</span></div>'; });
+  if(kl.length > 8) h += '<div class="st6M">… und ' + (kl.length - 8) + ' weitere Kunden</div>';
+  h += '<button type="button" class="btn block" id="st6PkPdf" style="margin-top:10px;">PDF-Nachweis erstellen</button>';
+  h += '<div class="st6Info">&#8505;&#65039; ' + d.erl.length + ' Prüfungen im Zeitraum. Rechtzeitig = im Fälligkeitsmonat oder früher geprüft (Zeitraum oben). „Jetzt überfällig“ gilt immer für heute.</div></div>';
+  return h;
+}
+function st6PuenktPdf(){
+  var d = st6PuenktDaten(), zr = lvZeitraum();
+  var quote = d.erl.length ? Math.round((d.erl.length - d.spaet.length) * 100 / d.erl.length) : 0;
+  var h = '<div style="font-family:Arial,sans-serif; padding:20px; color:#222;"><h2 style="margin:0;">Prüfnachweis &ndash; ' + escapeHtml(zr.titel) + '</h2><div style="color:#666; margin-bottom:12px;">Wolfgang Janiba Brandschutztechnik GmbH &middot; erstellt ' + escapeHtml(fmtDate(new Date().toISOString())) + '</div>';
+  h += '<p><b>' + d.erl.length + '</b> Prüfungen durchgeführt, davon <b>' + quote + ' %</b> im Fälligkeitsmonat oder früher.</p>';
+  h += '<table style="width:100%; border-collapse:collapse; font-size:12px;"><tr style="background:#f1e4d6;"><th style="text-align:left; padding:4px;">Kunde</th><th style="text-align:left; padding:4px;">Gerät</th><th style="padding:4px;">fällig</th><th style="padding:4px;">geprüft</th></tr>';
+  d.erl.slice().sort(function(a, c){ return String(a.erledigtAm).localeCompare(String(c.erledigtAm)); }).forEach(function(p){ var k = kundeById(p.kundeId), g = geraetFuerPruefung(p); h += '<tr style="border-bottom:1px solid #eee;"><td style="padding:3px 4px;">' + escapeHtml(k ? kundeAnzeigeName(k) : '') + '</td><td style="padding:3px 4px;">' + escapeHtml(g ? (g.typ || g.kategorie || '') : '') + '</td><td style="text-align:center;">' + escapeHtml(fmtDate(p.datum)) + '</td><td style="text-align:center;">' + escapeHtml(fmtDate(p.erledigtAm)) + '</td></tr>'; });
+  h += '</table></div>';
+  bsvDruckenOderTeilen(h, 'Pruefnachweis ' + zr.titel + '.pdf');
+}
+
+// 6) Innenrevision & Tausch (immer Vorschau)
+function st6RevHtml(){
+  var J = new Date().getFullYear(), jahre = [J, J + 1, J + 2, J + 3], ir = {}, irUeber = 0, pfas = {}, pfasJetzt = 0, pfasGes = 0;
+  jahre.forEach(function(y){ ir[y] = 0; });
+  abAktiveGeraete().forEach(function(g){
+    if((g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return;
+    var bj = parseInt(g.baujahr, 10);
+    if(bj && istInnenrevisionspflichtig(g)){ var st = baujahrStatus(bj, g.letzteInnenrevision, g); if(st && st.faelligJahr){ if(st.faelligJahr < J) irUeber++; else if(ir[st.faelligJahr] !== undefined) ir[st.faelligJahr]++; } }
+    var pj = 0; try{ pj = pfasTauschJahr(g); }catch(eP){}
+    if(pj){ pfasGes++; if(pj === -1) pfasJetzt++; else pfas[pj] = (pfas[pj] || 0) + 1; }
+  });
+  var mx = Math.max(1, irUeber, Math.max.apply(null, jahre.map(function(y){ return ir[y]; })));
+  var spalte = function(wert, lab, farbe){ return '<div style="flex:1; text-align:center; font-size:12px; color:#6b625a;"><b style="font-size:15px; color:#2b2622;">' + wert + '</b><i style="display:block; height:' + Math.max(3, Math.round(wert / mx * 110)) + 'px; background:' + farbe + '; border-radius:5px 5px 0 0; margin:3px 0;"></i>' + lab + '</div>'; };
+  var h = '<div class="st6Sec">&#128302; INNENREVISION &amp; TAUSCH</div><div class="st6Card"><div class="st6M" style="margin-bottom:4px;">Innenrevisionen pro Jahr</div><div style="display:flex; align-items:flex-end; gap:10px; height:150px; padding:6px 4px 0;">';
+  if(irUeber) h += spalte(irUeber, 'überfällig', '#b3261e');
+  jahre.forEach(function(y, i){ h += spalte(ir[y], String(y), i % 2 ? '#e8541f' : '#2f6fb0'); });
+  h += '</div>';
+  h += '<div class="st6Row" style="margin-top:6px;"><span>&#129519; fluorhaltige Löscher (Tausch bis 31.12.' + BIO_FRIST_JAHR + ')</span><b>' + pfasGes + '</b></div>';
+  if(pfasJetzt) h += '<div class="st6Row"><span>&nbsp;&nbsp;davon jetzt fällig</span><b style="color:#b3261e;">' + pfasJetzt + '</b></div>';
+  Object.keys(pfas).sort().forEach(function(y){ h += '<div class="st6Row"><span>&nbsp;&nbsp;Tausch bei Innenrevision ' + (Number(y) === BIO_FRIST_JAHR ? 'bzw. spätestens ' : '') + y + '</span><b>' + pfas[y] + '</b></div>'; });
+  h += '<div class="st6Info">&#8505;&#65039; Diese Kachel zeigt immer die nächsten Jahre (aktive Löscher). Details pro Kunde: Kachel „Verkaufschancen“ bzw. „Ausblick“.</div></div>';
+  return h;
+}
+function st6Binden(){
+  document.querySelectorAll('.st6RentZ').forEach(function(z){ z.onclick = function(){ st6RentDetail(parseInt(z.getAttribute('data-i'), 10)); }; });
+  document.querySelectorAll('.st6MgZ').forEach(function(z){ z.onclick = function(){ st6MgDetail(parseInt(z.getAttribute('data-i'), 10)); }; });
+  document.querySelectorAll('.st6PkK').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
+  if(document.getElementById('st6PkPdf')) document.getElementById('st6PkPdf').onclick = st6PuenktPdf;
+}
 function renderStatistik(){
   var html = '';
   var subTab = state.statSubTab || 'pruefungen';
@@ -16017,6 +16217,7 @@ function renderStatistik(){
   if(istVollsicht()) subTabs.splice(3, 0, {key:'chancen', label:'&#129309; Verkaufschancen'});
   if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'&#128201; Lager-Verbrauch'});
   subTabs.push({key:'getraenke', label:'&#127866; Soda / Bier / CO2'});
+  if(istVollsicht()) subTabs.push({key:'st6rent', label:'&#128182; Rentabilität'}, {key:'st6maengel', label:'&#128295; Mängel'}, {key:'st6ma', label:'&#128119; Mitarbeiter'}, {key:'st6fahrt', label:'&#128663; Fahrten'}, {key:'st6puenkt', label:'&#9200; Pünktlichkeit'}, {key:'st6rev', label:'&#128302; Revision/Tausch'});
   html += '<div class="statTabs">';
   subTabs.forEach(function(t){
     var tm = String(t.label).match(/^(&#\d+;(?:&#65039;)?)\s*(.*)$/);
@@ -16345,6 +16546,13 @@ function renderStatistik(){
     gvJahre.forEach(function(j){ html += '<button type="button" class="btn small ' + (j === gvJ ? '' : 'secondary') + '" onclick="state.gvJahr=\'' + j + '\'; render();" style="width:auto;">' + j + '</button>'; });
     html += '<button type="button" class="btn small secondary" onclick="bsvDruckenOderTeilen(pzVerbrauchHtml(\'' + gvJ + '\', true), \'Verbrauch ' + gvJ + '.pdf\');" style="width:auto;">&#128424;&#65039; Drucken / PDF</button></div>';
     html += '<div class="card">' + pzVerbrauchHtml(gvJ, false) + '</div>';
+  }
+  if(/^st6/.test(subTab) && istVollsicht()){
+    try{
+      html += ST6_STIL;
+      if(subTab !== 'st6rev') html += st6Kopf();
+      html += ({ st6rent: st6RentHtml, st6maengel: st6MaengelHtml, st6ma: st6MaHtml, st6fahrt: st6FahrtHtml, st6puenkt: st6PuenktHtml, st6rev: st6RevHtml })[subTab]();
+    }catch(eS6){ html += '<div class="empty">Fehler: ' + escapeHtml(eS6.message) + '</div>'; }
   }
   if(subTab === 'lagerverbrauch' && istVollsicht()){
     try{ html += lagerVerbrauchHtml(); }catch(eLv){ html += '<div class="empty">Fehler: ' + escapeHtml(eLv.message) + '</div>'; }
@@ -30524,6 +30732,63 @@ function lvZeitraum(){
   }
   return { art: art, von: von, bis: bis, titel: titel };
 }
+// Soll-Ist: was laut Pruefberichten verbraucht sein muesste vs. was abgebucht wurde
+function lvSollIstHtml(zr, proArt, artNamen){
+  var vonK = heuteLokalIsoAus(zr.von), bisK = heuteLokalIsoAus(zr.bis);
+  var fl = 0, soll = { plak: 0, ventil: 0, co2: 0, dicht: 0, wart: 0 };
+  var geraeteFL = [];
+  (state.sammelberichte || []).forEach(function(sb){
+    var d = String(sb.datum || '').substring(0, 10);
+    if(d < vonK || d >= bisK) return;
+    var rwaSb = false;
+    (sb.geraeteSnapshot || []).forEach(function(g){
+      var kat = String(g.kategorie || 'Feuerlöscher').trim(), e = String(g.ergebnis || 'In Ordnung');
+      if(/aussch|ausgesch/i.test(e)) return;
+      if(kat === 'Feuerlöscher'){
+        var neu = false; try{ neu = lsSnapIstNeukauf(g, sb); }catch(eN){}
+        if(neu) return;
+        fl++; if(e !== 'Reparatur nötig') soll.plak++;
+        geraeteFL.push(g);
+        var ml = g.flMaterial || (d >= '2026-12-30' ? flMaterialStandard((g.geraetId ? geraetById(g.geraetId) : null) || g) : null);
+        if(ml && ml.indexOf('Dichtsatz') > -1) soll.dicht++;
+      } else if(e === 'In Ordnung' && kat === 'RWA-Anlage'){ rwaSb = true;
+      } else if(e === 'In Ordnung' && TB_ANLAGEN_PLAKETTE_KAT.indexOf(kat) > -1) soll.wart++;
+    });
+    if(rwaSb) soll.wart++; // RWA: eine Plakette je Anlage
+  });
+  var vs = lsVerschleissZaehlen(geraeteFL); soll.ventil = vs.ventilkappen; soll.co2 = vs.co2dichtung;
+  var ist = function(re, nicht){ var n = 0; Object.keys(proArt).forEach(function(id){ var nm = String(artNamen[id] || '').toLowerCase(); if(re.test(nm) && !(nicht && nicht.test(nm))) n += proArt[id]; }); return n; };
+  var zeilen = [
+    ['Prüfplaketten (Feuerlöscher)', soll.plak, ist(/pr[üu]fplakett|überpr[üu]fungsplakett/, /anlag|wartung/)],
+    ['Ventilkappen', soll.ventil, ist(/ventilkapp/)],
+    ['CO2-Dichtungen', soll.co2, ist(/co2.?dicht/)],
+    ['Dichtsätze', soll.dicht, ist(/dichtsatz|dichts[äa]tze/)],
+    ['Wartungsplaketten (Türen/RWA/Notlicht)', soll.wart, ist(/wartungsplak|plakett.*anlag/)]
+  ].filter(function(z){ return z[1] || z[2]; });
+  var h = '<div class="section-title" style="margin-top:16px;">&#9878; Soll-Ist-Abgleich</div><div class="card">';
+  h += '<div class="meta" style="margin-bottom:6px;">' + fl + ' Feuerlöscher laut Prüfberichten im Zeitraum geprüft. Vergleich: was laut Berichten verbraucht sein müsste &harr; was vom Lager abgebucht wurde.</div>';
+  if(!zeilen.length) return h + '<div class="meta">Keine Prüfberichte und keine passenden Abbuchungen in diesem Zeitraum.</div></div>';
+  h += '<table style="width:100%; border-collapse:collapse; font-size:14px;"><tr style="color:#6b625a; font-size:12px;"><td>Artikel</td><td style="text-align:right;">laut Berichten</td><td style="text-align:right;">abgebucht</td><td style="text-align:right;">Differenz</td></tr>';
+  zeilen.forEach(function(z){
+    var diff = z[2] - z[1], schlimm = Math.abs(diff) > Math.max(2, Math.round(z[1] * 0.05));
+    var farbe = !schlimm ? '#1e5e37' : (diff < 0 ? '#9a2a0a' : '#7a5a00'), bg = !schlimm ? '#dff0e4' : (diff < 0 ? '#fbe2d8' : '#fdf0c4');
+    h += '<tr style="border-top:1px solid #f0ebe5;"><td style="padding:6px 0;">' + escapeHtml(z[0]) + '</td><td style="text-align:right;">' + z[1] + '</td><td style="text-align:right;">' + z[2] + '</td><td style="text-align:right;"><span style="background:' + bg + '; color:' + farbe + '; font-weight:800; border-radius:9px; padding:1px 7px;">' + (diff > 0 ? '+' : '') + diff + '</span></td></tr>';
+  });
+  h += '</table><div class="meta" style="margin-top:6px;"><b style="color:#9a2a0a;">Rot (minus)</b> = weniger abgebucht als verbraucht &rarr; Buchung vergessen? &nbsp; <b style="color:#7a5a00;">Gelb (plus)</b> = mehr abgebucht &rarr; doppelt gebucht oder ohne Bericht verwendet?</div></div>';
+  return h;
+}
+function heuteLokalIsoAus(d){ var z = function(n){ return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+function lvDetailZeigen(aid){
+  var l = ((window.__lvDet || {})[aid] || []).slice().sort(function(a, b){ return a.datum < b.datum ? 1 : -1; });
+  var h = '<h2 style="margin-top:0;">' + escapeHtml((window.__lvNamen || {})[aid] || 'Artikel') + '</h2>';
+  var sum = 0; l.forEach(function(x){ sum += x.menge; });
+  h += '<div class="meta" style="margin-bottom:8px;">' + l.length + ' Buchungen &middot; zusammen ' + sum + '</div>';
+  l.forEach(function(x){
+    h += '<div style="display:flex; justify-content:space-between; gap:8px; padding:7px 0; border-bottom:1px solid #eee;"><div><b>' + escapeHtml(x.kunde || (x.hand ? 'von Hand ausgebucht' : 'Tagesbericht')) + '</b><div class="meta">' + escapeHtml(fmtDate(x.datum)) + ' &middot; ' + escapeHtml(x.wer) + (x.hand && x.notiz ? ' &middot; ' + escapeHtml(x.notiz) : '') + '</div></div><b style="white-space:nowrap;' + (x.hand ? ' color:#b5560f;' : '') + '">' + x.menge + (x.hand ? ' &#9997;' : '') + '</b></div>';
+  });
+  h += '<button type="button" class="btn block secondary" onclick="closeModal()" style="margin-top:12px;">Schließen</button>';
+  openModal(h);
+}
 function lagerVerbrauchHtml(){
   var zr = lvZeitraum();
   var html = '';
@@ -30536,7 +30801,7 @@ function lagerVerbrauchHtml(){
 
   var vonT = zr.von.getTime(), bisT = zr.bis.getTime();
   var tbById = {}; (state.tagesberichte || []).forEach(function(tb){ tbById[tb.id] = tb; });
-  var proArt = {}, proMonteur = {}, artNamen = {}, handGes = {};
+  var proArt = {}, proMonteur = {}, artNamen = {}, handGes = {}, lvDet = {};
   (state.lagerartikel || []).forEach(function(a){
     (a.bewegungen || []).forEach(function(b){
       // Tagesbericht-Abbuchungen UND von Hand ausgebuchte Abgaenge (Inventur/Wareneingang zaehlen nicht)
@@ -30553,8 +30818,11 @@ function lagerVerbrauchHtml(){
       proArt[a.id] = (proArt[a.id] || 0) + menge;
       if(!proMonteur[wer]) proMonteur[wer] = {};
       proMonteur[wer][a.id] = (proMonteur[wer][a.id] || 0) + menge;
+      var kN = ''; try{ var kO = tb ? kundeById(tb.kundeId) : null; kN = kO ? kO.name : ''; }catch(eK){}
+      (lvDet[a.id] = lvDet[a.id] || []).push({ datum: String(b.datum || ''), menge: menge, hand: vonHand, wer: wer, kunde: kN, notiz: b.notiz || '' });
     });
   });
+  window.__lvDet = lvDet; window.__lvNamen = artNamen;
   var artIds = Object.keys(proArt).filter(function(id){ return proArt[id]; }).sort(function(a, b){ return proArt[b] - proArt[a]; });
 
   html += '<div class="section-title">&#128230; Abgebucht gesamt</div><div class="card">';
@@ -30562,10 +30830,17 @@ function lagerVerbrauchHtml(){
   if(handIds.length) html += '<div class="meta" style="margin-bottom:6px;">inkl. von Hand ausgebucht: ' + handIds.map(function(id){ return escapeHtml(artNamen[id]) + ' ' + handGes[id]; }).join(', ') + '</div>';
   if(!artIds.length) html += '<div class="meta">In diesem Zeitraum wurde nichts vom Lager abgebucht.</div>';
   var maxA = artIds.length ? proArt[artIds[0]] : 1;
+  if(artIds.length){
+    var sumAuto = 0, sumHand = 0; artIds.forEach(function(id){ sumHand += (handGes[id] || 0); sumAuto += proArt[id] - (handGes[id] || 0); });
+    html += '<div style="display:flex; gap:8px; margin-bottom:8px;"><div style="flex:1; background:#eef6f0; border-radius:8px; padding:6px 8px;"><b style="font-size:18px;">' + sumAuto + '</b><div class="meta">automatisch (Tagesbericht)</div></div><div style="flex:1; background:#fff4e8; border-radius:8px; padding:6px 8px;"><b style="font-size:18px; color:#b5560f;">' + sumHand + '</b><div class="meta">von Hand ausgebucht</div></div></div>';
+  }
   artIds.forEach(function(id, i){
-    html += '<div style="' + (i ? 'margin-top:7px;' : '') + '"><div style="display:flex; justify-content:space-between; gap:8px;"><span>' + escapeHtml(artNamen[id]) + '</span><b>' + proArt[id] + '</b></div>' + awBalken(Math.round(proArt[id] * 100 / maxA), '#c98a1c') + '</div>';
+    var h0 = handGes[id] || 0;
+    html += '<div class="lvArtZeile" data-aid="' + escapeHtml(id) + '" style="cursor:pointer;' + (i ? ' margin-top:7px;' : '') + '"><div style="display:flex; justify-content:space-between; gap:8px;"><span>' + escapeHtml(artNamen[id]) + ' <span style="color:#999;">&rsaquo;</span></span><b>' + proArt[id] + '</b></div>' + awBalken(Math.round(proArt[id] * 100 / maxA), '#c98a1c') + (h0 ? '<div class="meta" style="margin-top:-2px; color:#b5560f;">davon ' + h0 + ' von Hand ausgebucht</div>' : '') + '</div>';
   });
+  if(artIds.length) html += '<div class="meta" style="margin-top:8px;">Balken = im Vergleich zum meistverbrauchten Artikel. Antippen zeigt, von welchen Kunden/Buchungen die Menge kommt.</div>';
   html += '</div>';
+  try{ html += lvSollIstHtml(zr, proArt, artNamen); }catch(eSi){}
 
   var monteure = Object.keys(proMonteur).sort();
   if(monteure.length){
@@ -31885,6 +32160,8 @@ function bindDynamic(){
   });
 
   var awZA = document.getElementById('awZeitAlle'); if(awZA) awZA.onclick = function(){ state.awZeitAlle = true; render(); };
+  try{ st6Binden(); }catch(eB6){}
+  document.querySelectorAll('.lvArtZeile').forEach(function(z){ z.onclick = function(){ lvDetailZeigen(z.getAttribute('data-aid')); }; });
   document.querySelectorAll('.lvArt').forEach(function(b){ b.onclick = function(){ state.lvZeitraum = b.getAttribute('data-art'); state.lvOffset = 0; render(); }; });
   if(document.getElementById('lvZurueck')) document.getElementById('lvZurueck').onclick = function(){ state.lvOffset = (state.lvOffset || 0) - 1; render(); };
   if(document.getElementById('lvVor')) document.getElementById('lvVor').onclick = function(){ if((state.lvOffset || 0) < 0){ state.lvOffset++; render(); } };
