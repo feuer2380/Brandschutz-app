@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-31 19:55';
-var APP_VERSION_TEXT = '31.12. 19:55';
+var APP_VERSION = '2026-12-31 20:15';
+var APP_VERSION_TEXT = '31.12. 20:15';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16099,23 +16099,25 @@ function st6MgDetail(i){
 // 3) Mitarbeiter
 function st6MaHtml(){
   var b = st6Bereich(lvZeitraum()), m = {};
-  var md = function(n){ var k = st6NameKey(n); if(!k) return null; if(!m[k]) m[k] = { name: n, fl: 0, besuch: 0, fahrt: 0, nach: 0, ber: 0 }; return m[k]; };
+  var md = function(n){ if(/^chef$/i.test(String(n || '').trim())) n = 'Wolfgang Janiba'; var k = st6NameKey(n); if(!k) return null; if(!m[k]) m[k] = { name: n, fl: 0, besuch: 0, fahrt: 0, nach: 0, ber: 0 }; return m[k]; };
+  // Loescher + Zeit wie in der Preisanalyse: aus den QR-Scans je Besuch (erster bis letzter Scan), nicht aus Ankunft/Ende
+  try{ zlBesuche(800).forEach(function(v){ if(v.typ !== 'fl' || !st6Im(b, v.von)) return; var e = md(v.wer); if(!e) return; e.fl += v.ger; e.besuch += v.min; e.ber++; }); }catch(eZl){}
   (state.sammelberichte || []).forEach(function(sb){
-    if(!st6Im(b, sb.datum)) return; var x = md(sb.erstelltVon); if(!x) return; x.ber++;
-    (sb.geraeteSnapshot || []).forEach(function(g){ if(String(g.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher' && !g.nachgetragen) x.fl++; if(g.nachgetragen) x.nach++; });
+    if(!st6Im(b, sb.datum)) return; var x = md(sb.erstelltVon); if(!x) return;
+    (sb.geraeteSnapshot || []).forEach(function(g){ if(g.nachgetragen) x.nach++; });
+    x.ber++;
   });
-  st6Besuche(b).forEach(function(x){ var e = md(x.person); if(e) e.besuch += besuchDauerMin(x); });
   st6Fahrten(b).forEach(function(f){ var e = md(f.fahrer || f.erstelltVon); if(e) e.fahrt += st6FahrtMin(f); });
   var l = Object.keys(m).map(function(k){ return m[k]; }).filter(function(x){ return x.ber || x.besuch || x.fahrt; }).sort(function(a, c){ return c.fl - a.fl; });
   var h = '<div class="st6Sec">&#128119; LEISTUNG PRO MITARBEITER</div><div class="st6Card">';
   if(!l.length) h += '<div class="st6M">Keine Berichte, Objektbesuche oder Fahrten in diesem Zeitraum.</div>';
   else h += '<div class="st6Row st6M"><span style="flex:2">Mitarbeiter</span><span style="flex:1; text-align:right;">Löscher/h</span><span style="flex:1; text-align:right;">vor Ort</span><span style="flex:1; text-align:right;">Nachträge</span></div>';
   l.forEach(function(x){
-    var proH = null; if(x.besuch >= 15 && x.fl){ var ph = x.fl / (x.besuch / 60); proH = ph >= 10 ? String(Math.round(ph)) : ph.toFixed(1).replace('.', ','); }
+    var proH = null; if(x.besuch >= 10 && x.fl){ var ph = x.fl / (x.besuch / 60); proH = ph >= 10 ? String(Math.round(ph)) : ph.toFixed(1).replace('.', ','); }
     var vo = (x.besuch + x.fahrt) > 0 ? Math.round(x.besuch * 100 / (x.besuch + x.fahrt)) + ' %' : '–';
-    h += '<div class="st6Row"><span style="flex:2">' + escapeHtml(x.name) + '<br><span class="st6M">' + x.fl + ' Löscher &middot; ' + st6Std(x.besuch) + ' vor Ort</span></span><b style="flex:1; text-align:right;">' + (proH === null ? '–' : proH) + '</b><span style="flex:1; text-align:right;">' + vo + '</span><span style="flex:1; text-align:right;"><span class="st6Pill ' + (x.nach === 0 ? 'st6G' : (x.nach < 3 ? 'st6Y' : 'st6R')) + '">' + x.nach + '</span></span></div>';
+    h += '<div class="st6Row"><span style="flex:2">' + escapeHtml(x.name) + '<br><span class="st6M">' + x.fl + ' Löscher gescannt &middot; ' + st6Std(x.besuch) + ' Prüfzeit</span></span><b style="flex:1; text-align:right;">' + (proH === null ? '–' : proH) + '</b><span style="flex:1; text-align:right;">' + vo + '</span><span style="flex:1; text-align:right;"><span class="st6Pill ' + (x.nach === 0 ? 'st6G' : (x.nach < 3 ? 'st6Y' : 'st6R')) + '">' + x.nach + '</span></span></div>';
   });
-  h += '<div class="st6Info">&#8505;&#65039; Löscher/h = geprüfte Löscher &divide; Zeit vor Ort (Ankunft bis Ende) &middot; vor Ort = Anteil Zeit beim Kunden statt Fahrt &middot; Nachträge = später nachgetragene, vergessene Geräte.</div></div>';
+  h += '<div class="st6Info">&#8505;&#65039; Löscher/h = per QR gescannte Löscher &divide; Prüfzeit (erster bis letzter Scan je Kunde, wie in der Preisanalyse) &middot; vor Ort = Prüfzeit im Verhältnis zur Fahrzeit (nur wenn Fahrten mit Start/Ende erfasst sind) &middot; Nachträge = später nachgetragene, vergessene Geräte.</div></div>';
   return h;
 }
 
