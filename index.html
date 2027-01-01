@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2027-01-01 12:30';
-var APP_VERSION_TEXT = '01.01. 12:30';
+var APP_VERSION = '2027-01-01 14:30';
+var APP_VERSION_TEXT = '01.01. 14:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16280,24 +16280,64 @@ function st6JahrHtml(){
   };
   var d = daten(J), v = daten(J - 1);
   var zahl = function(n){ return Math.round(n).toLocaleString('de-AT'); };
-  var vergl = function(a, b, einheit){ if(!b) return ''; var p = Math.round((a - b) * 100 / b); return ' <span style="color:' + (p >= 0 ? '#1e7a3c' : '#c62828') + ';">(' + (p >= 0 ? '+' : '') + p + ' % zu ' + (J - 1) + ')</span>'; };
+  // Vorjahr nur vergleichen, wenn es ganz erfasst ist (sonst z.B. +2142 %, weil die App erst im Herbst begonnen hat)
+  var erstes = ''; (state.pruefungen || []).forEach(function(p){ if(zaehltAlsGeprueft(p)){ var x = String(p.erledigtAm || '').substring(0, 7); if(x && (!erstes || x < erstes)) erstes = x; } });
+  var vjVoll = erstes && erstes <= (J - 1) + '-01';
   var MON = ['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  var vergl = function(a, b){ if(!vjVoll || !b) return ''; var p = Math.round((a - b) * 100 / b); return '<div style="font-size:14px; font-weight:800; color:' + (p >= 0 ? '#1e7a3c' : '#c62828') + ';">' + (p >= 0 ? '&#9650; +' : '&#9660; ') + p + ' %</div>'; };
   var bestM = 0; d.proMon.forEach(function(n, i){ if(n > d.proMon[bestM]) bestM = i; });
-  var bestU = 0; d.umMon.forEach(function(n, i){ if(n > d.umMon[bestU]) bestU = i; });
-  var z = function(t){ return '<div style="margin-top:7px;">' + t + '</div>'; };
-  var h = '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;"><button type="button" class="btn small secondary" id="jrZurueck">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:900; font-size:20px; color:#f5efe6;">Jahr ' + J + '</div><button type="button" class="btn small secondary" id="jrVor"' + (J >= J0 ? ' disabled' : '') + '>&rsaquo;</button></div>';
-  h += '<div class="st6Sec">&#127881; JAHRESRÜCKBLICK ' + J + '</div><div class="st6Card"><div style="font-size:15px; line-height:1.5;">';
-  if(!d.pr && !d.umsatz){ h += 'Für ' + J + ' gibt es noch keine Daten.</div></div>'; return h; }
+  var h = '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;"><button type="button" class="btn small secondary" id="jrZurueck">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:900; font-size:22px; color:#f5efe6;">&#128197; Jahr ' + J + '</div><button type="button" class="btn small secondary" id="jrVor"' + (J >= J0 ? ' disabled' : '') + '>&rsaquo;</button></div>';
+  h += '<div class="st6Sec">&#128202; JAHRESRÜCKBLICK ' + J + '</div><div class="st6Card">';
+  if(!d.pr && !d.umsatz) return h + '<div style="font-size:15px;">Für ' + J + ' gibt es noch keine Daten.</div></div>';
+  // 4 farbige Kacheln
   var kats = Object.keys(d.proKat).sort(function(a, b){ return d.proKat[b] - d.proKat[a]; });
-  h += z('&#9989; ' + J + ' wurden <b>' + st6Pl(d.pr, 'Prüfung', 'Prüfungen').replace(/^\d+/, zahl(d.pr)) + '</b> gemacht' + vergl(d.pr, v.pr) + ' &ndash; davon ' + kats.slice(0, 4).map(function(k){ return '<b>' + zahl(d.proKat[k]) + '</b> ' + escapeHtml(k); }).join(', ') + '.');
-  h += z('&#128101; Dabei ' + (Object.keys(d.kunden).length === 1 ? 'wurde' : 'wurden') + ' <b>' + st6Pl(Object.keys(d.kunden).length, 'Kunde', 'Kunden') + '</b> betreut' + (d.neuK ? ', <b>' + d.neuK + '</b> davon sind neu dazugekommen' : '') + '.');
-  if(d.umsatz) h += z('&#128176; Umsatz laut eingetragenen Rechnungen: <b>' + eurText(d.umsatz) + ' netto</b>' + vergl(d.umsatz, v.umsatz) + '.');
-  if(d.proMon[bestM]) h += z('&#127942; Bester Monat war der <b>' + MON[bestM] + '</b> mit ' + zahl(d.proMon[bestM]) + ' Prüfungen' + (d.umsatz && bestU !== bestM ? ', am meisten verrechnet im <b>' + MON[bestU] + '</b>' : '') + '.');
-  h += z('&#128203; Es ' + (d.berichte === 1 ? 'wurde' : 'wurden') + ' <b>' + st6Pl(d.berichte, 'Sammelbericht', 'Sammelberichte') + '</b> erstellt' + (d.neu ? ' und <b>' + zahl(d.neu) + ' Neugeräte</b> ausgeliefert' : '') + '.');
-  if(d.maengel){ var mt = Object.keys(d.mTexte).map(function(k){ return d.mTexte[k]; }).sort(function(a, b){ return b.n - a.n; }).slice(0, 3); h += z('&#128295; <b>' + st6Pl(d.maengel, 'Mangel', 'Mängel') + '</b> ' + (d.maengel === 1 ? 'wurde' : 'wurden') + ' gefunden' + (mt.length ? ', am häufigsten: ' + mt.map(function(m){ return escapeHtml(m.t) + ' (' + m.n + '×)'; }).join(', ') : '') + '.'); }
-  if(d.aussch) h += z('&#128465; <b>' + st6Pl(d.aussch, 'Gerät', 'Geräte') + '</b> ' + (d.aussch === 1 ? 'wurde' : 'wurden') + ' ausgeschieden.');
-  if(d.km) h += z('&#128663; Für die Firma wurden <b>' + zahl(d.km) + ' km</b> gefahren' + vergl(d.km, v.km) + '.');
-  h += '</div><div class="st6Info">&#8505;&#65039; Prozent in Klammern = Vergleich zum Vorjahr. Umsatz nur aus Rechnungen, die beim Kunden eingetragen sind.</div></div>';
+  var kFarbe = function(k){ return /feuerl/i.test(k) ? ['#fde4e4', '&#129519;'] : (/t[üu]r/i.test(k) ? ['#dcecfb', '&#128682;'] : (/begeh/i.test(k) ? ['#ece3fb', '&#128269;'] : (/rauchmeld/i.test(k) ? ['#eeeeee', '&#128680;'] : /klappe/i.test(k) ? ['#eeeeee', '&#128683;'] : /rwa|rauch/i.test(k) ? ['#fff0d6', '&#128168;'] : (/notl|notbel/i.test(k) ? ['#fff9cf', '&#128161;'] : ['#eeeeee', '&#128295;'])))); };
+  var kach = function(bg, ic, z, t, extra){ return '<div style="flex:1 1 0; min-width:0; box-sizing:border-box; background:' + bg + '; border-radius:12px; padding:7px 2px; text-align:center;"><div style="font-size:22px;">' + ic + '</div><div style="font-size:20px; font-weight:900; line-height:1.1;">' + z + '</div><div style="font-size:11.5px; font-weight:700; line-height:1.2; hyphens:auto; -webkit-hyphens:auto; overflow-wrap:anywhere;" lang="de">' + t + '</div>' + (extra || '') + '</div>'; };
+  h += '<div style="display:flex; gap:6px;">' + kach('#e3f5dc', '&#128203;', zahl(d.pr), 'Prüfungen', vergl(d.pr, v.pr));
+  kats.slice(0, 3).forEach(function(k){ var f = kFarbe(k); h += kach(f[0], f[1], zahl(d.proKat[k]), escapeHtml(k)); });
+  h += '</div>';
+  // alle Geraete-Arten als Auflistung
+  if(kats.length){
+    var kmx = d.proKat[kats[0]] || 1;
+    h += '<div style="margin-top:12px; font-weight:800; font-size:14px;">&#128203; Geprüft nach Geräte-Art</div>';
+    kats.forEach(function(k){ var f = kFarbe(k), n = d.proKat[k], vn = v.proKat[k] || 0;
+      h += '<div style="display:flex; align-items:center; gap:8px; padding:5px 0; border-bottom:1px solid #f3eee8;"><span style="font-size:18px; width:24px; text-align:center;">' + f[1] + '</span><div style="flex:1; min-width:0;"><div style="display:flex; justify-content:space-between; gap:6px; font-size:14px;"><span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHtml(k) + '</span><b>' + zahl(n) + (vjVoll && vn ? ' <span style="font-weight:600; font-size:12px; color:' + (n >= vn ? '#1e7a3c' : '#c62828') + ';">(' + (n >= vn ? '+' : '') + Math.round((n - vn) * 100 / vn) + ' %)</span>' : '') + '</b></div><div style="height:7px; background:#f1ece6; border-radius:4px; margin-top:2px; overflow:hidden;"><i style="display:block; height:100%; width:' + Math.max(2, Math.round(n * 100 / kmx)) + '%; background:' + f[0].replace('#fde4e4', '#e57373').replace('#dcecfb', '#64a5e0').replace('#ece3fb', '#9c7ad6').replace('#fff0d6', '#f0a040').replace('#fff9cf', '#e0c030').replace('#eeeeee', '#9e9e9e') + ';"></i></div></div></div>';
+    });
+    h += '<div style="text-align:right; font-size:13px; margin-top:3px;">Gesamt: <b>' + zahl(d.pr) + '</b> Prüfungen</div>';
+  }
+  // Liste
+  var zl = function(ic, t){ return '<div style="display:flex; align-items:center; gap:7px; padding:7px 8px; margin-bottom:7px; background:#fbf8f3; border:1px solid #ece3d8; border-radius:12px;"><span style="font-size:24px; width:30px; text-align:center; flex-shrink:0;">' + ic + '</span><div style="font-size:13px; line-height:1.3; min-width:0;">' + t + '</div></div>'; };
+  h += '<div style="display:flex; gap:8px; margin-top:12px; align-items:flex-start;"><div style="flex:1 1 0; min-width:0;">';
+  h += zl('&#128101;', 'Kunden betreut:<br><b style="font-size:16px;">' + zahl(Object.keys(d.kunden).length) + '</b>' + (d.neuK ? ' (davon ' + d.neuK + ' Neukunden)' : ''));
+  if(d.umsatz) h += zl('&#128176;', 'Umsatz (netto):<br><b style="white-space:nowrap; font-size:16px;">' + eurText(d.umsatz) + '</b>' + (vjVoll && v.umsatz ? ' <span style="color:' + (d.umsatz >= v.umsatz ? '#1e7a3c' : '#c62828') + '; font-weight:700;">(' + (d.umsatz >= v.umsatz ? '+' : '') + Math.round((d.umsatz - v.umsatz) * 100 / v.umsatz) + ' %)</span>' : ''));
+  if(d.proMon[bestM]) h += zl('&#127942;', 'Bester Monat:<br><b style="font-size:16px;">' + MON[bestM] + '</b><br>mit <b>' + zahl(d.proMon[bestM]) + '</b> Prüfungen');
+  h += zl('&#128203;', 'Sammelberichte: <b>' + zahl(d.berichte) + '</b>' + (d.neu ? '<br>Neugeräte ausgeliefert: <b>' + zahl(d.neu) + '</b>' : ''));
+  if(d.maengel){ var mt = Object.keys(d.mTexte).map(function(k){ return d.mTexte[k]; }).sort(function(a, b){ return b.n - a.n; }).slice(0, 2); h += zl('&#128295;', 'Mängel gefunden: <b>' + zahl(d.maengel) + '</b>' + (mt.length ? '<br><span class="st6M">am häufigsten: ' + mt.map(function(m){ return escapeHtml(m.t) + ' (' + m.n + '&times;)'; }).join(', ') + '</span>' : '')); }
+  if(d.aussch) h += zl('&#128465;', 'Geräte ausgeschieden: <b>' + zahl(d.aussch) + '</b>');
+  if(d.km) h += zl('&#128663;', 'Gefahrene Kilometer:<br><b style="font-size:16px;">' + zahl(d.km) + ' km</b>');
+  h += '</div><div style="flex:1 1 0; min-width:0;">';
+  // Saeulen pro Monat
+  var mxRoh = Math.max.apply(null, d.proMon) || 1, stufen = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000], schritt = 1;
+  for(var si = 0; si < stufen.length; si++){ if(mxRoh / stufen[si] <= 6){ schritt = stufen[si]; break; } }
+  var mx = Math.ceil(mxRoh / schritt) * schritt, HH = 120;
+  h += '<div style="border:1px solid #ece3d8; border-radius:12px; padding:8px 6px 6px; margin-bottom:8px;"><div style="font-weight:800; font-size:13px; margin-bottom:6px;">&#128202; Prüfungen pro Monat</div>';
+  h += '<div style="display:flex; gap:3px;"><div style="position:relative; width:22px; height:' + (HH + 14) + 'px; font-size:9px; color:#6b625a;">';
+  for(var yv = 0; yv <= mx; yv += schritt) h += '<span style="position:absolute; right:2px; bottom:' + Math.round(yv / mx * HH - 5) + 'px;">' + yv + '</span>';
+  h += '</div><div style="flex:1; position:relative; height:' + (HH + 14) + 'px;">';
+  for(var yg = 0; yg <= mx; yg += schritt) h += '<i style="position:absolute; left:0; right:0; bottom:' + Math.round(yg / mx * HH) + 'px; border-top:1px solid ' + (yg ? '#eee' : '#bbb') + ';"></i>';
+  h += '<div style="position:absolute; left:0; right:0; bottom:0; height:' + (HH + 14) + 'px; display:flex; align-items:flex-end; gap:2px;">';
+  d.proMon.forEach(function(n, i){ var best = i === bestM && n; h += '<div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%;">' + (best ? '<span style="font-size:10px; font-weight:900; background:#c62828; color:#fff; border-radius:4px; padding:0 2px; margin-bottom:2px;">' + n + '</span>' : '') + '<i style="display:block; width:100%; height:' + Math.round(n / mx * HH) + 'px; background:' + (best ? '#d32f2f' : '#f0922b') + '; border-radius:3px 3px 0 0;"></i></div>'; });
+  h += '</div></div></div><div style="display:flex; gap:2px; font-size:10px; font-weight:700; color:#4a423b; text-align:center; padding-left:25px;">' + 'JFMAMJJASOND'.split('').map(function(c){ return '<span style="flex:1;">' + c + '</span>'; }).join('') + '</div></div>';
+  // Vergleich Vorjahr
+  h += '<div style="border:1px solid #ece3d8; border-radius:12px; padding:8px 6px;"><div style="font-weight:800; font-size:13px;">&#128200; Prüfungen (Vergleich)</div>';
+  if(vjVoll && v.pr){
+    var pz = Math.round((d.pr - v.pr) * 100 / v.pr), anteil = Math.min(100, Math.round(Math.min(d.pr, v.pr) * 100 / Math.max(d.pr, v.pr)));
+    h += '<div style="display:flex; align-items:center; gap:6px; margin-top:6px;"><div style="flex-shrink:0; width:84px; height:84px; border-radius:50%; background:conic-gradient(' + (pz >= 0 ? '#2f8a4f' : '#c62828') + ' ' + (100 - anteil) + '%, #e6e0d8 0); display:flex; align-items:center; justify-content:center;"><div style="width:64px; height:64px; border-radius:50%; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center;"><b style="font-size:16px; color:' + (pz >= 0 ? '#1e7a3c' : '#c62828') + ';">' + (pz >= 0 ? '+' : '') + pz + ' %</b><span style="font-size:10px; color:#6b625a;">zu ' + (J - 1) + '</span></div></div><div style="font-size:13px; line-height:1.8; border-left:1.5px solid #ccc; padding-left:6px;">' + J + ': <b style="font-size:15px;">' + zahl(d.pr) + '</b><br>' + (J - 1) + ': <b style="font-size:15px;">' + zahl(v.pr) + '</b></div></div></div>';
+  } else {
+    h += '<div style="font-size:14px; line-height:1.6; margin-top:4px;">' + J + ': <b>' + zahl(d.pr) + '</b><br>' + (J - 1) + ': <b>' + zahl(v.pr) + '</b></div><div class="st6M" style="font-size:12px; margin-top:4px;">Kein %-Vergleich: die App wurde ' + (erstes ? 'erst ab ' + MON[parseInt(erstes.substring(5, 7), 10) - 1] + ' ' + erstes.substring(0, 4) + ' ' : '') + 'verwendet, ' + (J - 1) + ' ist also nicht vollständig erfasst.</div></div>';
+  }
+  h += '</div></div>';
+  h += '<div class="st6Info">&#8505;&#65039; Umsatz nur aus Rechnungen, die beim Kunden eingetragen sind (netto). Vergleich mit dem Vorjahr nur, wenn das ganze Vorjahr in der App erfasst ist.</div></div>';
   return h;
 }
 function renderStatistik(){
