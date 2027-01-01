@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2027-01-01 14:30';
-var APP_VERSION_TEXT = '01.01. 14:30';
+var APP_VERSION = '2027-01-01 20:00';
+var APP_VERSION_TEXT = '01.01. 20:00';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -3435,6 +3435,22 @@ function flLoeschmittel(g){
   return '';
 }
 var FL_MATERIAL_EINMALIG = ['Instandsetzungsplakette', 'Stickstoff-Füllung'];
+// Maengel-Textbausteine je Geraete-Art (antippen = in Notiz uebernehmen)
+var MANGEL_BAUSTEINE = {
+  'Feuerlöscher': ['Manometer defekt', 'Plombe fehlt', 'Sicherungsstift fehlt', 'Schlauch rissig', 'Schneerohr rissig', 'Druck zu gering', 'Halterung fehlt/defekt', 'Beschilderung fehlt', 'Standort nicht zugänglich', 'Behälter korrodiert/beschädigt'],
+  'Brandschutztüren': ['Türschließer defekt', 'Tür schließt nicht selbsttätig', 'Tür verkeilt/blockiert', 'Feststellanlage defekt', 'Schließfolgeregler defekt', 'Dichtung beschädigt', 'Bänder/Beschläge lose', 'Kennzeichnung fehlt'],
+  'Notbeleuchtung': ['Leuchtmittel defekt', 'Akku schwach', 'Betriebsdauer nicht erreicht', 'Piktogramm fehlt/falsch', 'Leuchte beschädigt', 'Kontrollanzeige aus'],
+  'RWA-Anlage': ['Akku schwach', 'Antrieb/Motor defekt', 'Fenster öffnet nicht', 'Taster beschädigt', 'Rauchmelder defekt', 'Zentrale Störung'],
+  'Brandschutzklappen': ['Klappe schließt nicht', 'Auslöseelement defekt', 'Revisionsöffnung nicht zugänglich', 'Verschmutzung', 'Endschalter defekt'],
+  'Rauchmelder': ['Batterie schwach', 'Melder verschmutzt', 'Melder fehlt', 'Signal zu leise', 'Melder abgelaufen']
+};
+function mangelBausteineHtml(g){
+  var kat = String(g.kategorie || 'Feuerlöscher').trim(), l = MANGEL_BAUSTEINE[kat];
+  if(!l) return '';
+  var h = '<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;">';
+  l.forEach(function(t){ h += '<button type="button" class="btn small secondary sbMgBs" data-gid="' + g.id + '" data-t="' + escapeHtml(t) + '" style="margin:0; padding:4px 9px; font-size:12.5px;">+ ' + escapeHtml(t) + '</button>'; });
+  return h + '</div>';
+}
 function flMaterialSbHtml(g){
   var wieLetzt = !!(g.flMaterialLetzt && g.flMaterialLetzt.length);
   var akt = wieLetzt ? g.flMaterialLetzt.slice() : flMaterialStandard(g);
@@ -3449,9 +3465,10 @@ function flMaterialAusSb(gid){
 }
 // Pruefpunkte je Art - VORLAEUFIG, werden durch die Listen von Wolfgang ersetzt (Tueren nach Vorlage Pruefergebnisbericht)
 var PL_PRUEFPUNKTE = {
-  'Brandschutzklappen': ['Jährliche Wartung Brandschutzklappe', 'Wartungsplakette'],
-  'Notbeleuchtung': ['Jährliche Wartung Notbeleuchtung', 'Funktionsprüfung', 'Wartungsplakette'],
-  'Rauchmelder': ['Jährliche Wartung Rauchmelder', 'Funktionsprüfung']
+  // VORSCHLAG (vom Chef noch zu bestaetigen)
+  'Brandschutzklappen': ['Sichtprüfung Klappe, Einbau und Zugänglichkeit', 'Funktionsprüfung: Auslösen und Wiederöffnen', 'Prüfung Auslöseeinrichtung (Schmelzlot / Antrieb) und Endschalter', 'Reinigung bei Bedarf', 'Wartungsplakette'],
+  'Notbeleuchtung': ['Sichtprüfung Leuchte und Piktogramm', 'Funktionsprüfung Umschaltung auf Notbetrieb', 'Prüfung Betriebsdauer im Notbetrieb', 'Wartungsplakette'],
+  'Rauchmelder': ['Sichtprüfung (Verschmutzung, Beschädigung, Montage)', 'Funktionsprüfung (Prüftaste / Prüfgas)', 'Prüfung Batterie / Energieversorgung']
 };
 // Tuerart wie im Pruefergebnisbericht: BSTü einfluegelig, BSTüD doppelfluegelig, BSTüDmF doppelfluegelig mit Feststellanlage
 var TUER_ARTEN = [
@@ -3478,10 +3495,13 @@ function tuerPruefpunkte(typ){
   var doppel = /doppel|2-?fl|zweifl/.test(t), fest = /feststell|bstudmf|fsa\b/.test(t);
   return [doppel ? (fest ? 'Jährliche Wartung doppelflügelige Brandschutztür mit Feststellanlage' : 'Jährliche Wartung doppelflügelige Brandschutztür') : (fest ? 'Jährliche Wartung Brandschutztür mit Feststellanlage' : 'Jährliche Wartung Brandschutztür'), 'Wartungsplakette'];
 }
+// Funk-/vernetzte Rauchwarnmelder (z.B. X-Sense): zusaetzlicher Pruefpunkt Vernetzung (TRVB 122 S: Weiterleitung von Warnungen)
+function rauchmelderVernetzt(typ){ return /x-?sense|vernetz|funk|wireless|link|\bhub\b|fm[- ]?\d/i.test(String(typ || '')); }
 function dienstleistungenFuerGeraet(kategorie, typ){
   var kt = String(kategorie || '').trim();
   if(kt === 'RWA-Anlage') return RWA_PRUEFPUNKTE[rwaBauteilArt(typ)].slice();
   if(kt === 'Brandschutztüren' || kt === 'Brandschutztür') return tuerPruefpunkte(typ);
+  if(kt === 'Rauchmelder'){ var rl = PL_PRUEFPUNKTE[kt].slice(); if(rauchmelderVernetzt(typ)) rl.push('Prüfung Vernetzung (Alarm wird an alle verbundenen Melder weitergeleitet)'); return rl; }
   if(PL_PRUEFPUNKTE[kt]) return PL_PRUEFPUNKTE[kt].slice();
   return dienstleistungenFuer(kategorie);
 }
@@ -3497,10 +3517,10 @@ function normFuerKategorie(kategorie){
   var karte = {
     'Feuerlöscher': 'gemäß ÖNORM F1053',
     'Brandschutztüren': 'gemäß ÖNORM B1205, ÖNORM B3850, TRVB 148',
-    'Brandschutzklappen': 'gemäß ÖNORM H6031, TRVB 108',
+    'Brandschutzklappen': 'gemäß ÖNORM H 6031, ÖNORM EN 15650',
     'RWA-Anlage': 'gemäß ÖNORM F 3075',
-    'Notbeleuchtung': 'gemäß ÖNORM EN 1838, ÖVE/ÖNORM E 8002',
-    'Rauchmelder': 'gemäß TRVB S 123, ÖNORM EN 14604'
+    'Notbeleuchtung': 'gemäß TRVB E 102, OVE EN 50172, ÖNORM EN 1838, OVE E 8101',
+    'Rauchmelder': 'gemäß TRVB 122 S, ÖNORM EN 14604'
   };
   return karte[kategorie] || null;
 }
@@ -8953,6 +8973,12 @@ function verarbeiteScan(text){
       if(tr.length === 1){
         var kat0 = String(tr[0].kategorie || '').trim();
         if(kat0 === 'Brandschutzbegehung' || kat0 === 'RWA-Anlage'){ kid0 = tr[0].kundeId; was = kat0 === 'RWA-Anlage' ? 'RWA-Anlage' : 'Begehung'; }
+        else {
+          // Erinnerung "Ankunft": beim ersten Scan bei einem Kunden (pro Tag einmal), wenn dort noch kein Besuch laeuft
+          var lf0 = besuchLaufend(), tagK = tr[0].kundeId + '|' + heuteLokalIso();
+          state.besuchGefragt = state.besuchGefragt || {};
+          if(!(lf0 && lf0.kundeId === tr[0].kundeId) && !state.besuchGefragt[tagK]){ state.besuchGefragt[tagK] = 1; kid0 = tr[0].kundeId; was = 'Prüfung'; }
+        }
       }
     }
     if(kid0 && kundeById(kid0)){
@@ -15951,6 +15977,74 @@ function statChancenHtml(){
   h += '<div class="card" style="padding:10px;"><div style="font-size:12.5px; color:#efe7dd; line-height:1.45;">&#9432;&#65039; Antippen: alle betroffenen Löscher mit Standort und Seriennummer. Ausgeschiedene Löscher und stillgelegte Kunden fallen automatisch weg. Jeder Löscher zählt nur einmal. Sortiert nach größter Chance.</div></div>';
   return h;
 }
+// ===== PFAS-Tauschangebot (fluorhaltige Loescher -> fluorfreie Geraete) =====
+function pfasPreisArtikel(id){ var t = null; (treuePreisliste() || []).forEach(function(gr){ (gr.artikel || []).forEach(function(a){ if(a.id === id) t = a; }); }); return t; }
+function pfasErsatzFuer(g){
+  var t = String(g.typ || '').toLowerCase(), m = t.match(/(\d{1,2})\s*(?:l|kg)?\b/), gr = m ? parseInt(m[1], 10) : 6;
+  if(/fett|\bf\s?\d|wkl/.test(t)) return { id: '', name: 'Fettbrandlöscher fluorfrei (' + (gr || 6) + ' l)', netto: 0 };
+  var a = pfasPreisArtikel(gr >= 9 ? '1010' : '1009');
+  return a ? { id: a.id, name: a.name, netto: a.netto } : { id: '', name: 'Schaumlöscher fluorfrei ' + gr + ' l', netto: 0 };
+}
+function pfasLoescherVonKunde(kid){
+  return (state.geraete || []).filter(function(g){ if(!g || g.geloescht || g.ausgeschieden || g.kundeId !== kid) return false; if(String(g.kategorie || 'Feuerlöscher').trim() !== 'Feuerlöscher') return false; try{ return !!bioStufe(g); }catch(e){ return false; } })
+    .sort(function(a, b){ return geraeteNummerWert(a) - geraeteNummerWert(b); });
+}
+function modalPfasAngebot(kid){
+  var k = kundeById(kid); if(!k) return;
+  var liste = pfasLoescherVonKunde(kid);
+  if(!liste.length){ toast('Dieser Kunde hat keine fluorhaltigen Löscher'); return; }
+  var pos = liste.map(function(g){ var e = pfasErsatzFuer(g); return { g: g, an: true, name: e.name, netto: e.netto }; });
+  var entsArt = null; (treuePreisliste() || []).forEach(function(gr){ (gr.artikel || []).forEach(function(a){ if(!entsArt && /entsorg/i.test(a.name)) entsArt = a; }); });
+  var st = { ents: !!entsArt, entsPreis: entsArt ? entsArt.netto : 0 };
+  var zeichnen = function(){
+    var h = '<div class="modal-head"><h3>&#129519; Angebot fluorfreie Löscher</h3><button class="close" id="mClose">&times;</button></div>';
+    h += '<div class="meta" style="margin-bottom:8px;">' + escapeHtml(kundeAnzeigeName(k)) + ' &middot; ' + liste.length + ' fluorhaltige Löscher. Preise aus deiner Preisliste (netto) &ndash; hier änderbar.</div>';
+    pos.forEach(function(p, i){
+      h += '<div style="border:1px solid var(--line); border-radius:10px; padding:8px; margin-bottom:6px; background:#fff;"><label style="display:flex; gap:8px; align-items:center; margin:0; font-weight:700;"><input type="checkbox" class="pfAn" data-i="' + i + '"' + (p.an ? ' checked' : '') + '> Nr. ' + escapeHtml(String(geraeteNummerWert(p.g))) + ' ' + escapeHtml(p.g.typ || '') + '</label><div class="meta">' + escapeHtml(p.g.standort || '') + (p.g.baujahr ? ' &middot; Bj. ' + escapeHtml(String(p.g.baujahr)) : '') + '</div>';
+      h += '<div style="display:flex; gap:6px; margin-top:4px;"><input type="text" class="pfName" data-i="' + i + '" value="' + escapeHtml(p.name) + '" style="flex:2; min-width:0;"><input type="text" inputmode="decimal" class="pfPreis" data-i="' + i + '" value="' + (p.netto ? String(p.netto.toFixed(2)).replace('.', ',') : '') + '" placeholder="€ netto" style="flex:1; min-width:0;"></div></div>';
+    });
+    h += '<label style="display:flex; gap:8px; align-items:center; font-weight:400;"><input type="checkbox" id="pfEnts"' + (st.ents ? ' checked' : '') + '> Entsorgung Altgeräte je Stück <input type="text" inputmode="decimal" id="pfEntsPreis" value="' + (st.entsPreis ? String(st.entsPreis.toFixed(2)).replace('.', ',') : '') + '" placeholder="€ netto" style="width:90px;"></label>';
+    h += '<button class="btn block" id="pfDruck" style="margin-top:10px;">&#128196; Angebot als PDF / Teilen</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Abbrechen</button>';
+    openModal(h);
+    document.getElementById('mClose').onclick = closeModal;
+    document.getElementById('pfDruck').onclick = function(){
+      var zahl = function(v){ var n = parseFloat(String(v || '').replace(/\./g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+      document.querySelectorAll('.pfAn').forEach(function(c){ pos[+c.getAttribute('data-i')].an = c.checked; });
+      document.querySelectorAll('.pfName').forEach(function(c){ pos[+c.getAttribute('data-i')].name = c.value; });
+      document.querySelectorAll('.pfPreis').forEach(function(c){ pos[+c.getAttribute('data-i')].netto = zahl(c.value); });
+      st.ents = document.getElementById('pfEnts').checked; st.entsPreis = zahl(document.getElementById('pfEntsPreis').value);
+      var aktiv = pos.filter(function(p){ return p.an; });
+      if(!aktiv.length){ toast('Bitte mindestens einen Löscher auswählen'); return; }
+      if(aktiv.some(function(p){ return !p.netto; }) && !confirm('Bei mindestens einer Position fehlt der Preis. Trotzdem erstellen?')) return;
+      bsvDruckenOderTeilen(pfasAngebotHtml(k, aktiv, st), 'Angebot fluorfreie Loescher ' + kundeAnzeigeName(k) + '.pdf');
+    };
+  };
+  zeichnen();
+}
+function pfasAngebotHtml(k, pos, st){
+  var eur = function(n){ return n.toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; };
+  var heute = new Date(), gueltig = new Date(heute.getTime() + 30 * 86400000);
+  var nr = 'AN-' + heute.getFullYear() + ('0' + (heute.getMonth() + 1)).slice(-2) + ('0' + heute.getDate()).slice(-2) + '-' + String(k.id).slice(-4).toUpperCase();
+  var td = 'border-bottom:1px solid #ccc; padding:6px 5px; font-size:11.5px; vertical-align:top;';
+  var adr = [k.strasse || k.adresse || '', [k.plz, k.ort].filter(function(x){ return x; }).join(' ')].filter(function(x){ return x; }).join('<br>');
+  var h = '<div class="bericht-brief nur-hochformat" style="font-family:Arial,Helvetica,sans-serif; color:#000; font-size:12px;">';
+  h += '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px;"><div style="font-size:11px; line-height:1.5; margin-top:30px;"><b>' + escapeHtml(kundeAnzeigeName(k)) + '</b><br>' + adr + '</div>';
+  h += '<div style="text-align:right; font-size:10.5px; line-height:1.45;"><img src="' + LOGO_DATA + '" style="height:46px;"><br><b>Wolfgang Janiba Brandschutztechnik GmbH</b><br>Ketzergasse 299 &middot; 2380 Perchtoldsdorf<br>Tel. 0676 / 305 83 98 &middot; info@loeschtechnik.at</div></div>';
+  h += '<div style="margin-top:18px; font-size:19px; font-weight:800;">Angebot &ndash; Umstellung auf fluorfreie Feuerlöscher</div>';
+  h += '<div style="font-size:11px; color:#444; margin-top:2px;">Angebot Nr. ' + nr + ' &middot; Datum ' + fmtDate(heute.toISOString()) + ' &middot; gültig bis ' + fmtDate(gueltig.toISOString()) + '</div>';
+  h += '<p style="margin:12px 0; line-height:1.5;">Sehr geehrte Damen und Herren,<br>bei Ihnen sind Schaumlöscher mit fluorhaltigem Löschmittel (PFAS) im Einsatz. Laut EU-Verordnung Nr. 2025/1988 dürfen tragbare Feuerlöscher mit PFAS-haltigem Löschschaum <b>ab 1.1.' + (BIO_FRIST_JAHR + 1) + ' nicht mehr verwendet</b> werden. Wir bieten Ihnen den Tausch gegen gleichwertige fluorfreie Geräte an:</p>';
+  h += '<table style="width:100%; border-collapse:collapse;"><tr style="background:#f1e4d6; font-weight:700;"><td style="' + td + '">Pos.</td><td style="' + td + '">Bisheriges Gerät / Standort</td><td style="' + td + '">Neu (fluorfrei)</td><td style="' + td + ' text-align:right;">Menge</td><td style="' + td + ' text-align:right;">Preis netto</td></tr>';
+  var summe = 0, n = 0;
+  pos.forEach(function(p, i){ summe += p.netto; n++; h += '<tr><td style="' + td + '">' + (i + 1) + '</td><td style="' + td + '">Nr. ' + escapeHtml(String(geraeteNummerWert(p.g))) + ' ' + escapeHtml(p.g.typ || '') + (p.g.standort ? '<br><span style="color:#555;">' + escapeHtml(p.g.standort) + '</span>' : '') + '</td><td style="' + td + '">' + escapeHtml(p.name) + '</td><td style="' + td + ' text-align:right;">1</td><td style="' + td + ' text-align:right;">' + (p.netto ? eur(p.netto) : '–') + '</td></tr>'; });
+  if(st.ents && st.entsPreis){ var es = st.entsPreis * n; summe += es; h += '<tr><td style="' + td + '">' + (n + 1) + '</td><td style="' + td + '" colspan="2">Fachgerechte Entsorgung der Altgeräte inkl. Löschmittel (' + eur(st.entsPreis) + ' je Stück)</td><td style="' + td + ' text-align:right;">' + n + '</td><td style="' + td + ' text-align:right;">' + eur(es) + '</td></tr>'; }
+  var ust = Math.round(summe * 20) / 100;
+  h += '<tr><td colspan="4" style="' + td + ' text-align:right; font-weight:700;">Summe netto</td><td style="' + td + ' text-align:right; font-weight:700;">' + eur(summe) + '</td></tr>';
+  h += '<tr><td colspan="4" style="' + td + ' text-align:right;">zzgl. 20 % USt.</td><td style="' + td + ' text-align:right;">' + eur(ust) + '</td></tr>';
+  h += '<tr><td colspan="4" style="' + td + ' text-align:right; font-weight:800; font-size:13px;">Gesamt brutto</td><td style="' + td + ' text-align:right; font-weight:800; font-size:13px;">' + eur(summe + ust) + '</td></tr></table>';
+  h += '<p style="margin:14px 0 4px; line-height:1.5;">Die neuen Geräte werden von uns geliefert, am bisherigen Standort montiert und in die Prüfliste übernommen. Gerne tauschen wir die Geräte bei der nächsten Überprüfung, damit keine zusätzliche Anfahrt entsteht.</p>';
+  h += '<p style="margin:8px 0; line-height:1.5;">Wir freuen uns auf Ihren Auftrag.<br>Mit freundlichen Grüßen<br><br><b>Wolfgang Janiba Brandschutztechnik GmbH</b></p></div>';
+  return h;
+}
 function modalVkKunde(kid){
   var e = vkDaten().filter(function(x){ return x.k.id === kid; })[0]; if(!e) return;
   var J = new Date().getFullYear();
@@ -15959,8 +16053,11 @@ function modalVkKunde(kid){
   e.jetzt.forEach(function(x){ h += zeile(x, '&#8987; 20 Jahre ' + (x.jahr < J ? '(überfällig seit ' + x.jahr + ')' : x.jahr)); });
   e.bald.forEach(function(x){ h += zeile(x, '&#128197; auszuscheiden ' + x.jahr); });
   e.fluor.forEach(function(x){ h += zeile(x, '&#129514; fluorhaltig &ndash; umstellen ' + (x.jahr <= J ? 'jetzt' : x.jahr)); });
-  h += '<button class="btn block" id="vkZumKunden" style="margin-top:12px;">Zum Kunden</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Schließen</button>';
+  var pfN = pfasLoescherVonKunde(kid).length;
+  if(pfN) h += '<button class="btn block" id="vkPfas" style="margin-top:12px; background:#2f7a4f;">&#129519; Angebot fluorfreie Löscher (' + pfN + ' Stk.)</button>';
+  h += '<button class="btn block" id="vkZumKunden" style="margin-top:' + (pfN ? 8 : 12) + 'px;">Zum Kunden</button><button class="btn secondary block" style="margin-top:8px;" onclick="closeModal()">Schließen</button>';
   openModal(h);
+  if(document.getElementById('vkPfas')) document.getElementById('vkPfas').onclick = function(){ closeModal(); modalPfasAngebot(kid); };
   document.getElementById('vkZumKunden').onclick = function(){ closeModal(); state.activeKundeId = kid; state.tab = 'kundeDetail'; render(); try{ window.scrollTo(0, 0); }catch(eS){} };
 }
 // ===================== 6 neue Statistik-Kacheln (Rentabilitaet, Maengel, Mitarbeiter, Fahrten, Puenktlichkeit, Revision/Tausch) =====================
@@ -26534,6 +26631,7 @@ function modalSammelbericht(kundeId, nurIds){
       var mpSb = mangelPruefungFuer(g);
       var notizVor = (letzte && letzte.bemerkung) ? letzte.bemerkung : (mpSb && mpSb.bemerkung ? mpSb.bemerkung : '');
       html += '<textarea id="sbNotiz_' + g.id + '" rows="2" placeholder="Notiz / Mangel zu diesem Gerät (optional)" style="margin-top:8px;">' + escapeHtml(notizVor) + '</textarea>';
+      html += mangelBausteineHtml(g);
       var fotosSb = mangelFotosZurPruefung(g, new Date().toISOString());
       if(fotosSb.length) html += '<div class="meta" style="margin-top:4px;">&#128247; ' + fotosSb.length + ' Foto' + (fotosSb.length === 1 ? '' : 's') + ' &ndash; kommt bei Mangel/Notiz in den Bericht (Anhang &bdquo;Fotos zu den Mängeln&ldquo;)</div>' + fotoThumbsHtml({ mangelFotos: (g.mangelFotos || []).filter(function(f){ return fotosSb.some(function(x){ return x.dateiId === (f.dateiId || ('foto_' + f.id)); }); }) });
       html += '</div>';
@@ -26585,6 +26683,17 @@ function modalSammelbericht(kundeId, nurIds){
     sigTechniker.getContext('2d').clearRect(0,0,sigTechniker.width,sigTechniker.height);
   };
 
+  document.querySelectorAll('.sbMgBs').forEach(function(b){ b.onclick = function(){
+    var gid = b.getAttribute('data-gid'), t = b.getAttribute('data-t'), ta = document.getElementById('sbNotiz_' + gid);
+    if(!ta) return;
+    var alt = String(ta.value || '').trim();
+    if(alt.toLowerCase().indexOf(t.toLowerCase()) > -1) return;
+    ta.value = alt ? alt.replace(/[\s,;.]+$/, '') + ', ' + t : t;
+    b.style.background = '#fbe2d8'; b.style.borderColor = '#e8541f';
+    // Mangel eingetragen, aber Ergebnis noch "In Ordnung"? -> auf Reparatur stellen
+    var rep = document.querySelector('.sbErgBtn[data-gid="' + gid + '"][data-erg="reparatur"]');
+    var gK = geraetById(gid); if(rep && gK && String(gK.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher' && (!auswahl[gid] || auswahl[gid] === 'in_ordnung')){ rep.click(); toast('Ergebnis auf „Reparatur nötig“ gestellt'); }
+  }; });
   document.querySelectorAll('.sbFlMat').forEach(function(b){ b.onclick = function(){
     var an = b.getAttribute('data-an') !== '1', m = b.getAttribute('data-mat');
     b.setAttribute('data-an', an ? '1' : '0'); b.className = 'btn small sbFlMat' + (an ? ' active' : ' secondary');
@@ -27054,7 +27163,7 @@ function buildRwaBerichtHtml(sb, k){
     if(!akL && g.geraetId){ var gAk = geraetById(g.geraetId); if(gAk && istAkkuTeil(gAk)) akL = akkuLetzter(gAk); }
     // Akku: nur Datum des letzten Tauschs - KEIN zugesagtes Tauschdatum (Haltbarkeit kann nicht garantiert werden),
     // Zustand wird bei jeder Wartung gemessen, Tausch nur bei Bedarf
-    if(akL || /notstrom|akku|batter/i.test(String(g.typ || ''))){
+    if(istRwaB && (akL || /notstrom|akku|batter/i.test(String(g.typ || '')))){ // Akku-Zeilen nur bei RWA (Notbeleuchtung: Akku wird nicht gemessen)
       var akM = g.akkuMessung || null;
       if(!akM && g.geraetId){ var gM = geraetById(g.geraetId); if(gM && gM.akkuMessung && Math.abs(new Date(gM.akkuMessung.datum) - new Date(String(sb.datum || '').substring(0, 10))) < 15 * 86400000) akM = gM.akkuMessung; }
       if(akM) h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#eef6ee; width:110px;">Akku-Messung:</td><td>' + akkuMessungText(akM) + '</td></tr></table></td></tr>';
@@ -27062,6 +27171,14 @@ function buildRwaBerichtHtml(sb, k){
     }
     if(g.akkuTausch){
       h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:#f4ebe0; width:110px;">Ersatzteil:</td><td>' + (g.akkuAnzahl || 1) + ' &nbsp; Akku' + ((g.akkuAnzahl || 1) > 1 ? 's' : '') + ' getauscht am ' + fmtDate(g.akkuTausch) + '</td></tr></table></td></tr>';
+    }
+    // Rauchmelder: Betriebsdauer meist 10 Jahre (Herstellerangabe) -> Hinweis auf Tausch
+    if(plKat === 'Rauchmelder'){
+      var rmBj = parseInt(g.baujahr, 10), rmJ = new Date(sb.datum || Date.now()).getFullYear();
+      if(rmBj && rmJ >= rmBj + 9){
+        var rmJetzt = rmJ >= rmBj + 10;
+        h += '<tr class="rd"><td></td><td colspan="7" style="padding:0;"><table><tr><td style="background:' + (rmJetzt ? '#fbe2d8' : '#fdf0c4') + '; width:110px; font-weight:700;">&#9888; Hinweis:</td><td style="background:' + (rmJetzt ? '#fbe2d8' : '#fdf0c4') + '; color:' + (rmJetzt ? '#9a2a0a' : '#7a5a00') + ';">Rauchmelder Baujahr ' + rmBj + ' &ndash; ' + (rmJetzt ? 'älter als 10 Jahre, <b>Tausch empfohlen</b>' : 'erreicht ' + (rmBj + 10) + ' die übliche Betriebsdauer von 10 Jahren, Tausch einplanen') + ' (Herstellerangabe beachten).</td></tr></table></td></tr>';
+      }
     }
     if(istFlB && !/aussch|ausgesch/i.test(String(g.ergebnis || ''))){
       var gBio = (g.geraetId ? geraetById(g.geraetId) : null) || g, bioJ = 0;
@@ -28682,6 +28799,7 @@ function tbPaketErstellen(liste, f, statusEl, fertig){
   var betreff = artName + ' ' + tbMonatText(f.monat || 'alle') + ' (' + liste.length + ' Stk.)';
   if(f.status && f.status !== 'alle') betreff += ' - ' + ({ offen: 'Rechnung offen', sekretariat: 'beim Sekretariat', erledigt: 'erledigt' })[f.status];
   if(f.such) betreff += ' - Suche ' + f.such;
+  if(f.betreff) betreff = f.betreff;
   var dateiname = lsDateinameAusBetreff(betreff);
   meld('PDF-Bibliothek wird geladen...');
   lsPdfLibLaden(function(err){
@@ -29155,7 +29273,8 @@ function modalSammelberichtAnsicht(sbId){
   html += '<div class="no-print" style="margin-top:16px;">';
   html += querSchalterHtml();
   html += '<button class="btn block" id="druckBtnSb">Drucken / Als PDF teilen</button>';
-  html += '<button class="btn block secondary" id="mailBtnSb" style="margin-top:10px;">Per E-Mail senden</button>';
+  html += '<button class="btn block" id="sbKundeSenden" style="margin-top:10px; background:#2f7a4f;">&#9993; An Kunden senden: Bericht' + (sb.lsOpt ? ' + Lieferschein' : '') + ' (PDF)</button><div id="sbKundeSendenStatus" class="meta" style="margin-top:4px;"></div>';
+  html += '<button class="btn block secondary" id="mailBtnSb" style="margin-top:10px;">Per E-Mail senden (nur Text)</button>';
   if((sb.geraeteSnapshot || []).some(function(x){ return x.kategorie === 'RWA-Anlage' || x.akkuTausch || (x.ersatzteile && x.ersatzteile.length); })) html += '<button class="btn block secondary" id="sbErsatzBtn" style="margin-top:10px;">&#9999;&#65039; Ersatzteile / Akkus / Bemerkung ändern</button>';
   if((sb.geraeteSnapshot || []).some(function(x){ return String(x.kategorie || 'Feuerlöscher').trim() === 'Feuerlöscher'; })) html += '<button class="btn block secondary" id="sbArtBtn" style="margin-top:10px;">&#9999;&#65039; Überprüfung / Neukauf ändern</button>';
   html += '<button class="btn block secondary" id="lsBtnSb" style="margin-top:10px;">' + (sb.lsOpt ? 'Lieferschein öffnen (gespeichert ' + fmtDate(sb.lsOpt.am || sb.datum) + ')' : 'Lieferschein erstellen') + '</button>';
@@ -29192,6 +29311,14 @@ function modalSammelberichtAnsicht(sbId){
     dbPut('sammelberichte', sb, function(){
       loadAll(function(){ toast('Nummer gespeichert'); modalSammelberichtAnsicht(sbId); });
     });
+  };
+  if(document.getElementById('sbKundeSenden')) document.getElementById('sbKundeSenden').onclick = function(){
+    var bt = this; bt.disabled = true;
+    var betr = 'Prüfbericht ' + (sb.berichtNr || '') + ' ' + (k ? kundeAnzeigeName(k) : '') + ' ' + fmtDate(sb.datum);
+    try{ lsBetreffKopieren(betr); }catch(eBk){}
+    if(k && (k.rechnungMail || k.email)) toast('Betreff kopiert · Mail an: ' + (k.rechnungMail || k.email));
+    else toast('Betreff kopiert (beim Kunden ist keine E-Mail-Adresse eingetragen)');
+    tbPaketErstellen([{ art: 'sb', o: sb }], { art: 'sb', betreff: betr }, document.getElementById('sbKundeSendenStatus'), function(){ bt.disabled = false; });
   };
   document.getElementById('druckBtnSb').onclick = function(){
     var druckBtnSbEl = document.getElementById('druckBtnSb');
@@ -30242,6 +30369,21 @@ function modalLieferschein(berichte, k){
     o.positionen.forEach(function(pz){ var a = lsNum(pz.anz), pr = lsNum(pz.preis); netto += pr > 0 ? (a > 0 ? a * pr : pr) : 0; });
     return netto;
   };
+  // Aufteilung netto: Arbeit (Pruefung, Innenrevision, Arbeitszeit, Dienstleistungen) / Material & Geraete / Fahrt
+  var nettoAufteilen = function(o){
+    var t = { leistung: 0, material: 0, fahrt: 0 };
+    for(var i = 0; i < anzeigen; i++) t.leistung += lsNum(o.gpreise[i]) * g[i].anz;
+    t.leistung += zeileNetto(o.innen) + zeileNetto(o.arbeitszeit);
+    t.material += zeileNetto(o.plakette) + zeileNetto(o.fuellung);
+    t.fahrt += zeileNetto(o.fahrtkosten);
+    o.positionen.forEach(function(pz){ var a = lsNum(pz.anz), pr = lsNum(pz.preis), n = pr > 0 ? (a > 0 ? a * pr : pr) : 0; if(!n) return;
+      var b = String(pz.bez || '').toLowerCase();
+      if(/fahrt|anfahrt|km-?geld|kilometer/.test(b)) t.fahrt += n;
+      else if(/überpr|uberpr|prüfung|pruefung|wartung|begehung|arbeit|montage|stunde|dienstleist|instandsetz|revision|brandschutzbeauftr|schulung|unterweisung/.test(b)) t.leistung += n;
+      else t.material += n; });
+    Object.keys(t).forEach(function(x){ t[x] = Math.round(t[x] * 100) / 100; });
+    return t;
+  };
   // Rechnung automatisch beim Kunden unter "Rechnungen" eintragen (einmal je Pruefbericht-Nr., spaeter nur aktualisiert)
   var rechnungBeimKundenEintragen = function(){
     var o = opt();
@@ -30256,12 +30398,13 @@ function modalLieferschein(berichte, k){
     if(!k.rechnungen) k.rechnungen = [];
     var vorh = null;
     k.rechnungen.forEach(function(r){ if(r.quelle === schluessel) vorh = r; });
+    var aufT = nettoAufteilen(o);
     if(vorh){
-      vorh.betrag = brutto;
+      vorh.betrag = brutto; vorh.nettoLeistung = aufT.leistung; vorh.nettoMaterial = aufT.material; vorh.nettoFahrt = aufT.fahrt;
       if(bez && !vorh.bezahlt){ vorh.bezahlt = true; vorh.bezahltAm = heute; }
       if(!bez && o.bezahlt === 'nein'){ vorh.bezahlt = false; vorh.bezahltAm = null; }
     } else {
-      k.rechnungen.push({ id: uid(), datum: heute, betrag: brutto, notiz: 'Rechnung' + (nrR ? ' lt. Prüfbericht Nr. ' + nrR : ''), bezahlt: bez, bezahltAm: bez ? heute : null, quelle: schluessel });
+      k.rechnungen.push({ id: uid(), datum: heute, betrag: brutto, notiz: 'Rechnung' + (nrR ? ' lt. Prüfbericht Nr. ' + nrR : ''), bezahlt: bez, bezahltAm: bez ? heute : null, quelle: schluessel, nettoLeistung: aufT.leistung, nettoMaterial: aufT.material, nettoFahrt: aufT.fahrt });
     }
     dbPut('kunden', k, function(){});
     toast('Rechnung ' + lsEur(brutto) + ' beim Kunden eingetragen (' + (bez ? 'bezahlt' : 'offen') + ')');
@@ -30601,7 +30744,7 @@ function umsatzKarteHtml(k){
   if(liste.length) h += '<div class="meta" style="margin-top:4px;">Dieses Jahr: <b>' + eurText(summeJahr) + '</b> &middot; ' + liste.length + ' Rechnung' + (liste.length === 1 ? '' : 'en') + (summeOffen > 0 ? ' &middot; <b style="color:#c23f12;">Offen: ' + eurText(summeOffen) + '</b>' : ' &middot; alles bezahlt') + '</div>';
   else h += '<div class="meta" style="margin-top:4px;">Noch keine Rechnung eingetragen</div>';
   liste.forEach(function(r){
-    h += '<div class="row" style="padding:7px 0; border-bottom:1px solid var(--line);"><div style="flex:1; min-width:0;"><b>' + eurText(r.betrag) + '</b><div class="meta">' + fmtDate(r.datum) + (r.notiz ? ' &middot; ' + escapeHtml(r.notiz) : '') + (r.bezahlt && r.bezahltAm ? ' &middot; bezahlt am ' + fmtDate(r.bezahltAm) : '') + '</div></div>';
+    h += '<div class="row" style="padding:7px 0; border-bottom:1px solid var(--line);"><div style="flex:1; min-width:0;"><b>' + eurText(r.betrag) + '</b><div class="meta">' + fmtDate(r.datum) + (r.notiz ? ' &middot; ' + escapeHtml(r.notiz) : '') + (r.nettoLeistung !== undefined ? '<br>netto: Arbeit ' + eurText(r.nettoLeistung) + ' &middot; Material ' + eurText(r.nettoMaterial || 0) + (r.nettoFahrt ? ' &middot; Fahrt ' + eurText(r.nettoFahrt) : '') : '') + (r.bezahlt && r.bezahltAm ? ' &middot; bezahlt am ' + fmtDate(r.bezahltAm) : '') + '</div></div>';
     h += '<button type="button" class="badge ' + (r.bezahlt ? 'ok' : 'warn') + '" data-rgpaid="' + escapeHtml(r.id) + '" style="border:0; cursor:pointer; padding:6px 11px; font-size:12px;">' + (r.bezahlt ? '&#10003; Bezahlt' : 'Offen &ndash; tippen = bezahlt') + '</button>';
     h += '<button class="btn small secondary" data-rgdel="' + escapeHtml(r.id) + '">&times;</button></div>';
   });
