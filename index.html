@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-31 23:45';
-var APP_VERSION_TEXT = '31.12. 23:45';
+var APP_VERSION = '2027-01-01 12:30';
+var APP_VERSION_TEXT = '01.01. 12:30';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16079,11 +16079,16 @@ function st6MaengelHtml(){
   var avg = beh.length ? Math.round(beh.reduce(function(x, y){ return x + y; }, 0) / beh.length) : null;
   var gl = Object.keys(gruppen).map(function(k){ return gruppen[k]; }).sort(function(a, c){ return c.l.length - a.l.length; });
   window.__st6Mg = gl;
-  var h = '<div class="st6Sec">&#128295; MÄNGEL</div><div class="st6Card"><div class="st6Big"><div><b>' + alle.length + '</b><span>offen (jetzt)</span></div><div><b>' + (avg === null ? '–' : avg + ' Tage') + '</b><span>Ø bis behoben' + (beh.length ? ' (' + beh.length + ')' : '') + '</span></div><div><b>' + alt + '</b><span>älter 3 Mon.</span></div></div>';
+  var zr1 = lvZeitraum();
+  var h = '<div class="st6Sec">&#128295; MÄNGEL</div><div class="st6Card"><div style="font-size:15px; line-height:1.5; margin-bottom:8px;">';
+  h += (alle.length ? 'Im Moment ' + (alle.length === 1 ? 'ist' : 'sind') + ' <b style="color:#c62828;">' + st6Pl(alle.length, 'Mangel', 'Mängel') + ' offen</b>' + (alt ? ', <b>' + alt + '</b> davon schon länger als 3 Monate' : '') + '.' : '&#10004; Im Moment ist <b>kein Mangel offen</b>.');
+  if(avg !== null) h += '<div style="margin-top:5px;">' + st6Pl(beh.length, 'Mangel wurde', 'Mängel wurden') + ' ' + (zr1.art === 'jahr' ? 'in diesem Jahr' : (zr1.art === 'woche' ? 'in dieser Woche' : 'in diesem Monat')) + ' behoben &ndash; sie waren im Schnitt <b>' + avg + ' Tage</b> offen.</div>';
+  if(gl.length) h += '<div style="margin-top:5px;">Am häufigsten kommt vor (antippen zeigt die Kunden):</div>';
+  h += '</div>';
   var mx = gl.length ? gl[0].l.length : 1;
   gl.slice(0, 10).forEach(function(g, i){ var pct = Math.round(g.l.length * 100 / mx); h += '<div class="st6Click st6MgZ" data-i="' + i + '"><div style="display:flex; justify-content:space-between; font-size:14px;"><span>' + escapeHtml(g.text) + ' <span style="color:#999;">&rsaquo;</span></span><b>' + g.l.length + '</b></div><div class="st6Bar"><i style="width:' + pct + '%; background:' + (pct > 70 ? '#c23f12' : '#c98a1c') + ';"></i></div></div>'; });
   if(!gl.length) h += '<div class="st6M">Keine offenen Mängel.</div>';
-  h += '<div class="st6Info">&#8505;&#65039; Offene Mängel gelten immer für jetzt. „Ø bis behoben“ zählt Mängel, die im gewählten Zeitraum behoben wurden. Antippen &rarr; betroffene Kunden.</div></div>';
+  h += '<div class="st6Info">&#8505;&#65039; Offene Mängel gelten immer für heute, egal welcher Monat oben gewählt ist.</div></div>';
   return h;
 }
 function st6MgDetail(i){
@@ -16108,7 +16113,7 @@ function st6MaDaten(b){
 }
 function st6MaHtml(){
   var b = st6Bereich(lvZeitraum()), m = st6MaDaten(b), ziel = zlZielLohn();
-  var offAlt = state.lvOffset || 0; state.lvOffset = offAlt - 1; var bV = st6Bereich(lvZeitraum()); state.lvOffset = offAlt;
+  var offAlt = state.lvOffset; state.lvOffset = lvEffOffset() - 1; var bV = st6Bereich(lvZeitraum()); state.lvOffset = offAlt;
   var mV = st6MaDaten(bV);
   var l = Object.keys(m).map(function(k){ var x = m[k]; x.key = k; return x; }).filter(function(x){ return x.fl || x.ber || x.fahrt; }).sort(function(a, c){ return c.fl - a.fl || c.ber - a.ber; });
   window.__st6Ma = l;
@@ -16160,8 +16165,11 @@ function st6FahrtHtml(){
   var b = st6Bereich(lvZeitraum()), l = st6Fahrten(b), km = 0, min = 0, proK = {}, ohneKm = 0;
   l.forEach(function(f){ var k1 = st6FahrtKm(f); km += k1; if(!k1) ohneKm++; min += st6FahrtMin(f); if(f.kundeId){ if(!proK[f.kundeId]) proK[f.kundeId] = { n: 0, km: 0, tage: {} }; proK[f.kundeId].n++; proK[f.kundeId].km += k1; proK[f.kundeId].tage[String(f.datum || '').substring(0, 10)] = 1; } });
   var mehr = Object.keys(proK).map(function(id){ return { k: kundeById(id), x: proK[id] }; }).filter(function(e){ return e.k && Object.keys(e.x.tage).length >= 2; }).sort(function(a, c){ return c.x.km - a.x.km; });
-  var h = '<div class="st6Sec">&#128663; FAHRTEN &amp; KILOMETER</div><div class="st6Card"><div class="st6Big"><div><b>' + Math.round(km).toLocaleString('de-AT') + ' km</b><span>gefahren</span></div><div><b>' + st6Std(min) + '</b><span>Fahrzeit</span></div><div><b>' + l.length + '</b><span>Fahrten</span></div></div>';
-  if(mehr.length){ h += '<div class="st6M" style="margin-bottom:2px;">An mehreren Tagen angefahren &ndash; zusammenlegen?</div>'; mehr.slice(0, 6).forEach(function(e){ h += '<div class="st6Row"><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">an ' + Object.keys(e.x.tage).length + ' Tagen &middot; ' + Math.round(e.x.km) + ' km</span></span><span class="st6Pill st6Y">zusammenlegen?</span></div>'; }); }
+  var h = '<div class="st6Sec">&#128663; FAHRTEN &amp; KILOMETER</div><div class="st6Card"><div style="font-size:15px; line-height:1.5; margin-bottom:6px;">';
+  h += l.length ? 'Es gab <b>' + st6Pl(l.length, 'Firmenfahrt', 'Firmenfahrten') + '</b> &ndash; zusammen <b>' + Math.round(km).toLocaleString('de-AT') + ' km</b>' + (min ? ' und <b>' + (Math.floor(min / 60) ? Math.floor(min / 60) + ' Std. ' : '') + Math.round(min % 60) + ' Min.</b> im Auto' : '') + '.' : 'In diesem Zeitraum wurden keine Firmenfahrten eingetragen.';
+  if(mehr.length) h += '<div style="margin-top:5px;">Diese Kunden wurden an <b>mehreren Tagen</b> angefahren &ndash; vielleicht lässt sich das nächstes Mal an einem Tag erledigen:</div>';
+  h += '</div>';
+  if(mehr.length){ mehr.slice(0, 6).forEach(function(e){ h += '<div class="st6Row"><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">an ' + Object.keys(e.x.tage).length + ' Tagen &middot; ' + Math.round(e.x.km) + ' km</span></span><span class="st6Pill st6Y">zusammenlegen?</span></div>'; }); }
   h += '<div class="st6Info">&#8505;&#65039; Nur Firmenfahrten (ohne privat).' + (ohneKm ? ' ' + ohneKm + ' Fahrt(en) ohne Kilometerstand sind bei den km nicht dabei.' : '') + ' Kunden-Zuordnung nur bei Fahrten, wo ein Kunde eingetragen ist.</div></div>';
   return h;
 }
@@ -16187,7 +16195,10 @@ function st6PuenktHtml(){
   var avg = d.spaet.length ? Math.round(d.spaet.reduce(function(x, y){ return x + y.tage; }, 0) / d.spaet.length) : 0;
   var proK = {}; d.ueber.forEach(function(u){ var id = u.p.kundeId; if(!proK[id]) proK[id] = { n: 0, tage: 0, f: u.p.datum }; proK[id].n++; if(u.tage > proK[id].tage){ proK[id].tage = u.tage; proK[id].f = u.p.datum; } });
   var kl = Object.keys(proK).map(function(id){ return { k: kundeById(id), x: proK[id] }; }).filter(function(e){ return e.k; }).sort(function(a, c){ return c.x.tage - a.x.tage; });
-  var h = '<div class="st6Sec">&#9200; PÜNKTLICHKEIT</div><div class="st6Card"><div class="st6Big"><div style="background:#eef7f0; border-color:#b9dcc3; border-left-color:#2f7a4f;"><b style="color:#1e5e37;">' + (quote === null ? '–' : quote + ' %') + '</b><span>rechtzeitig</span></div><div style="background:#fff4ee; border-color:#f3c9b4; border-left-color:#e8541f;"><b style="color:#c2410c;">' + (d.spaet.length ? avg + ' Tage' : '–') + '</b><span>Ø zu spät</span></div><div><b>' + d.ueber.length + '</b><span>jetzt überfällig</span></div></div>';
+  var h = '<div class="st6Sec">&#9200; PÜNKTLICHKEIT</div><div class="st6Card"><div style="font-size:15px; line-height:1.5; margin-bottom:6px;">';
+  h += d.erl.length ? 'Es ' + (d.erl.length === 1 ? 'wurde' : 'wurden') + ' <b>' + st6Pl(d.erl.length, 'Prüfung', 'Prüfungen') + '</b> erledigt. <b style="color:' + (quote >= 90 ? '#1e7a3c' : '#c62828') + ';">' + quote + ' %</b> davon rechtzeitig, also im Monat, in dem sie fällig waren.' : 'In diesem Zeitraum wurden keine Prüfungen erledigt.';
+  if(d.spaet.length) h += '<div style="margin-top:5px;"><b>' + d.spaet.length + '</b> ' + (d.spaet.length === 1 ? 'war' : 'waren') + ' zu spät &ndash; im Schnitt <b>' + avg + ' Tage</b>.</div>';
+  h += '<div style="margin-top:5px;">' + (d.ueber.length ? 'Jetzt ' + (d.ueber.length === 1 ? 'ist' : 'sind') + ' <b style="color:#c62828;">' + st6Pl(d.ueber.length, 'Gerät', 'Geräte') + ' überfällig</b>' + (kl.length ? ', bei diesen Kunden:' : '.') : '&#10004; Jetzt ist <b>nichts überfällig</b>.') + '</div></div>';
   kl.slice(0, 8).forEach(function(e){ h += '<div class="st6Row st6Click st6PkK" data-kid="' + e.k.id + '"><span>' + escapeHtml(kundeAnzeigeName(e.k)) + '<br><span class="st6M">' + e.x.n + ' Gerät(e) &middot; fällig ' + escapeHtml(fmtDate(e.x.f)) + ' &middot; ' + e.x.tage + ' Tage</span></span><span class="st6Pill st6R">überfällig</span></div>'; });
   if(kl.length > 8) h += '<div class="st6M">… und ' + (kl.length - 8) + ' weitere Kunden</div>';
   h += '<button type="button" class="btn block" id="st6PkPdf" style="margin-top:10px;">PDF-Nachweis erstellen</button>';
@@ -16234,6 +16245,60 @@ function st6Binden(){
   document.querySelectorAll('.st6MgZ').forEach(function(z){ z.onclick = function(){ st6MgDetail(parseInt(z.getAttribute('data-i'), 10)); }; });
   document.querySelectorAll('.st6PkK').forEach(function(z){ z.onclick = function(){ state.activeKundeId = z.getAttribute('data-kid'); state.tab = 'kundeDetail'; render(); }; });
   if(document.getElementById('st6PkPdf')) document.getElementById('st6PkPdf').onclick = st6PuenktPdf;
+  var jrJ = function(){ var J0 = new Date().getFullYear(); return state.jrJahr || (new Date().getMonth() === 0 ? J0 - 1 : J0); };
+  if(document.getElementById('jrZurueck')) document.getElementById('jrZurueck').onclick = function(){ state.jrJahr = jrJ() - 1; render(); };
+  if(document.getElementById('jrVor')) document.getElementById('jrVor').onclick = function(){ if(jrJ() < new Date().getFullYear()){ state.jrJahr = jrJ() + 1; render(); } };
+}
+// Effektiver Zeitraum-Offset: in den ersten 5 Tagen eines Monats automatisch den Vormonat zeigen
+function st6Pl(n, ein, mehr){ return n + ' ' + (n === 1 ? ein : mehr); }
+function lvEffOffset(){
+  if(state.lvOffset !== undefined && state.lvOffset !== null) return state.lvOffset;
+  return ((state.lvZeitraum || 'monat') === 'monat' && new Date().getDate() <= 5) ? -1 : 0;
+}
+// Jahresrueckblick in Saetzen
+function st6JahrHtml(){
+  var J0 = new Date().getFullYear(), J = state.jrJahr || (new Date().getMonth() === 0 ? J0 - 1 : J0);
+  var imJ = function(iso, y){ return String(iso || '').substring(0, 4) === String(y); };
+  var daten = function(y){
+    var d = { pr: 0, proKat: {}, kunden: {}, proMon: [0,0,0,0,0,0,0,0,0,0,0,0], umsatz: 0, umMon: [0,0,0,0,0,0,0,0,0,0,0,0], maengel: 0, mTexte: {}, aussch: 0, km: 0, berichte: 0, neu: 0, neuK: 0 };
+    (state.pruefungen || []).forEach(function(p){
+      if(!zaehltAlsGeprueft(p) || !imJ(p.erledigtAm, y)) return;
+      var g = geraetFuerPruefung(p), kat = String((g && g.kategorie) || 'Feuerlöscher').trim();
+      d.pr++; d.proKat[kat] = (d.proKat[kat] || 0) + 1; if(p.kundeId) d.kunden[p.kundeId] = 1;
+      var mo = parseInt(String(p.erledigtAm).substring(5, 7), 10) - 1; if(mo >= 0 && mo < 12) d.proMon[mo]++;
+      var e = String(p.ergebnis || '');
+      if(e === 'Reparatur nötig'){ d.maengel++; var t = String(p.maengel || p.notiz || '').split(/[.;\n]/)[0].trim(); if(t){ var k = t.toLowerCase().substring(0, 40); if(!d.mTexte[k]) d.mTexte[k] = { t: t, n: 0 }; d.mTexte[k].n++; } }
+      if(/aussch|ausgesch/i.test(e)) d.aussch++;
+    });
+    (state.kunden || []).forEach(function(k){
+      if(imJ(k.erstelltAm, y)) d.neuK++;
+      (k.rechnungen || []).forEach(function(r){ if(imJ(r.datum, y)){ var b = (Number(r.betrag) || 0) / 1.2; d.umsatz += b; var mo = parseInt(String(r.datum).substring(5, 7), 10) - 1; if(mo >= 0 && mo < 12) d.umMon[mo] += b; } });
+    });
+    (state.fahrten || []).forEach(function(f){ if(!f.privat && imJ(f.datum || f.startZeit, y)) d.km += st6FahrtKm(f); });
+    (state.sammelberichte || []).forEach(function(sb){ if(!imJ(sb.datum, y)) return; d.berichte++; (sb.geraeteSnapshot || []).forEach(function(g){ var n = false; try{ n = lsSnapIstNeukauf(g, sb); }catch(e){} if(n) d.neu++; }); });
+    return d;
+  };
+  var d = daten(J), v = daten(J - 1);
+  var zahl = function(n){ return Math.round(n).toLocaleString('de-AT'); };
+  var vergl = function(a, b, einheit){ if(!b) return ''; var p = Math.round((a - b) * 100 / b); return ' <span style="color:' + (p >= 0 ? '#1e7a3c' : '#c62828') + ';">(' + (p >= 0 ? '+' : '') + p + ' % zu ' + (J - 1) + ')</span>'; };
+  var MON = ['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+  var bestM = 0; d.proMon.forEach(function(n, i){ if(n > d.proMon[bestM]) bestM = i; });
+  var bestU = 0; d.umMon.forEach(function(n, i){ if(n > d.umMon[bestU]) bestU = i; });
+  var z = function(t){ return '<div style="margin-top:7px;">' + t + '</div>'; };
+  var h = '<div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;"><button type="button" class="btn small secondary" id="jrZurueck">&lsaquo;</button><div style="flex:1; text-align:center; font-weight:900; font-size:20px; color:#f5efe6;">Jahr ' + J + '</div><button type="button" class="btn small secondary" id="jrVor"' + (J >= J0 ? ' disabled' : '') + '>&rsaquo;</button></div>';
+  h += '<div class="st6Sec">&#127881; JAHRESRÜCKBLICK ' + J + '</div><div class="st6Card"><div style="font-size:15px; line-height:1.5;">';
+  if(!d.pr && !d.umsatz){ h += 'Für ' + J + ' gibt es noch keine Daten.</div></div>'; return h; }
+  var kats = Object.keys(d.proKat).sort(function(a, b){ return d.proKat[b] - d.proKat[a]; });
+  h += z('&#9989; ' + J + ' wurden <b>' + st6Pl(d.pr, 'Prüfung', 'Prüfungen').replace(/^\d+/, zahl(d.pr)) + '</b> gemacht' + vergl(d.pr, v.pr) + ' &ndash; davon ' + kats.slice(0, 4).map(function(k){ return '<b>' + zahl(d.proKat[k]) + '</b> ' + escapeHtml(k); }).join(', ') + '.');
+  h += z('&#128101; Dabei ' + (Object.keys(d.kunden).length === 1 ? 'wurde' : 'wurden') + ' <b>' + st6Pl(Object.keys(d.kunden).length, 'Kunde', 'Kunden') + '</b> betreut' + (d.neuK ? ', <b>' + d.neuK + '</b> davon sind neu dazugekommen' : '') + '.');
+  if(d.umsatz) h += z('&#128176; Umsatz laut eingetragenen Rechnungen: <b>' + eurText(d.umsatz) + ' netto</b>' + vergl(d.umsatz, v.umsatz) + '.');
+  if(d.proMon[bestM]) h += z('&#127942; Bester Monat war der <b>' + MON[bestM] + '</b> mit ' + zahl(d.proMon[bestM]) + ' Prüfungen' + (d.umsatz && bestU !== bestM ? ', am meisten verrechnet im <b>' + MON[bestU] + '</b>' : '') + '.');
+  h += z('&#128203; Es ' + (d.berichte === 1 ? 'wurde' : 'wurden') + ' <b>' + st6Pl(d.berichte, 'Sammelbericht', 'Sammelberichte') + '</b> erstellt' + (d.neu ? ' und <b>' + zahl(d.neu) + ' Neugeräte</b> ausgeliefert' : '') + '.');
+  if(d.maengel){ var mt = Object.keys(d.mTexte).map(function(k){ return d.mTexte[k]; }).sort(function(a, b){ return b.n - a.n; }).slice(0, 3); h += z('&#128295; <b>' + st6Pl(d.maengel, 'Mangel', 'Mängel') + '</b> ' + (d.maengel === 1 ? 'wurde' : 'wurden') + ' gefunden' + (mt.length ? ', am häufigsten: ' + mt.map(function(m){ return escapeHtml(m.t) + ' (' + m.n + '×)'; }).join(', ') : '') + '.'); }
+  if(d.aussch) h += z('&#128465; <b>' + st6Pl(d.aussch, 'Gerät', 'Geräte') + '</b> ' + (d.aussch === 1 ? 'wurde' : 'wurden') + ' ausgeschieden.');
+  if(d.km) h += z('&#128663; Für die Firma wurden <b>' + zahl(d.km) + ' km</b> gefahren' + vergl(d.km, v.km) + '.');
+  h += '</div><div class="st6Info">&#8505;&#65039; Prozent in Klammern = Vergleich zum Vorjahr. Umsatz nur aus Rechnungen, die beim Kunden eingetragen sind.</div></div>';
+  return h;
 }
 function renderStatistik(){
   var html = '';
@@ -16291,12 +16356,25 @@ function renderStatistik(){
   if(istVollsicht()) subTabs.splice(2, 0, {key:'lagerverbrauch', label:'&#128201; Lager-Verbrauch'});
   subTabs.push({key:'getraenke', label:'&#127866; Soda / Bier / CO2'});
   if(istVollsicht()) subTabs.push({key:'st6maengel', label:'&#128295; Mängel'}, {key:'st6ma', label:'&#128119; Mitarbeiter'}, {key:'st6fahrt', label:'&#128663; Fahrten'}, {key:'st6puenkt', label:'&#9200; Pünktlichkeit'}, {key:'st6rev', label:'&#128302; Revision/Tausch'});
-  html += '<div class="statTabs">';
-  subTabs.forEach(function(t){
-    var tm = String(t.label).match(/^(&#\d+;(?:&#65039;)?)\s*(.*)$/);
-    html += '<button class="filter-btn' + (subTab === t.key ? ' active' : '') + '" data-statsubtab="' + t.key + '">' + (tm ? '<span class="stIc">' + tm[1] + '</span><span>' + tm[2] + '</span>' : t.label) + '</button>';
+  if(istVollsicht()) subTabs.push({key:'st6jahr', label:'&#127881; Jahresrückblick'});
+  // Kacheln in Gruppen: Ueberblick / Geld / Arbeit / Lager & Geraete
+  var ST_GRUPPEN = [
+    ['&#128202; Überblick', ['st6jahr', 'pruefungen', 'jahre', 'auswertung', 'ausblick']],
+    ['&#128176; Geld', ['lohn', 'kunden', 'chancen']],
+    ['&#128119; Arbeit', ['st6ma', 'st6fahrt', 'st6puenkt', 'st6maengel', 'st6rev']],
+    ['&#128230; Lager &amp; Geräte', ['lagerverbrauch', 'lager', 'material', 'bestand', 'neukauf', 'fuellungen', 'getraenke', 'portal']]
+  ];
+  var tabBtn = function(t){ var tm = String(t.label).match(/^(&#\d+;(?:&#65039;)?)\s*(.*)$/); return '<button class="filter-btn' + (subTab === t.key ? ' active' : '') + '" data-statsubtab="' + t.key + '">' + (tm ? '<span class="stIc">' + tm[1] + '</span><span>' + tm[2] + '</span>' : t.label) + '</button>'; };
+  var verwendet = {};
+  ST_GRUPPEN.forEach(function(gr){
+    var ts = gr[1].map(function(k){ return subTabs.filter(function(t){ return t.key === k; })[0]; }).filter(function(t){ return t; });
+    if(!ts.length) return;
+    html += '<div style="color:#ffd9a8; font-weight:900; font-size:14px; letter-spacing:.5px; margin:12px 4px 6px;">' + gr[0] + '</div><div class="statTabs">';
+    ts.forEach(function(t){ verwendet[t.key] = 1; html += tabBtn(t); });
+    html += '</div>';
   });
-  html += '</div>';
+  var rest = subTabs.filter(function(t){ return !verwendet[t.key]; });
+  if(rest.length){ html += '<div class="statTabs" style="margin-top:8px;">'; rest.forEach(function(t){ html += tabBtn(t); }); html += '</div>'; }
 
   if(subTab === 'pruefungen'){
     html += statPruefKopfHtml();
@@ -16623,8 +16701,8 @@ function renderStatistik(){
   if(/^st6/.test(subTab) && istVollsicht()){
     try{
       html += ST6_STIL;
-      if(subTab !== 'st6rev') html += st6Kopf();
-      html += ({ st6rent: st6RentHtml, st6maengel: st6MaengelHtml, st6ma: st6MaHtml, st6fahrt: st6FahrtHtml, st6puenkt: st6PuenktHtml, st6rev: st6RevHtml })[subTab]();
+      if(subTab !== 'st6rev' && subTab !== 'st6jahr') html += st6Kopf();
+      html += ({ st6jahr: st6JahrHtml, st6rent: st6RentHtml, st6maengel: st6MaengelHtml, st6ma: st6MaHtml, st6fahrt: st6FahrtHtml, st6puenkt: st6PuenktHtml, st6rev: st6RevHtml })[subTab]();
     }catch(eS6){ html += '<div class="empty">Fehler: ' + escapeHtml(eS6.message) + '</div>'; }
   }
   if(subTab === 'lagerverbrauch' && istVollsicht()){
@@ -30790,7 +30868,7 @@ function awKatModal(kat){
 function lvZeitraum(){
   var art = state.lvZeitraum || 'monat';
   var j = new Date(), von, bis, titel;
-  var off = state.lvOffset || 0;
+  var off = lvEffOffset();
   if(art === 'woche'){
     var wt = (j.getDay() + 6) % 7;
     von = new Date(j.getFullYear(), j.getMonth(), j.getDate() - wt + off * 7);
@@ -32236,8 +32314,8 @@ function bindDynamic(){
   try{ st6Binden(); }catch(eB6){}
   document.querySelectorAll('.lvArtZeile').forEach(function(z){ z.onclick = function(){ lvDetailZeigen(z.getAttribute('data-aid')); }; });
   document.querySelectorAll('.lvArt').forEach(function(b){ b.onclick = function(){ state.lvZeitraum = b.getAttribute('data-art'); state.lvOffset = 0; render(); }; });
-  if(document.getElementById('lvZurueck')) document.getElementById('lvZurueck').onclick = function(){ state.lvOffset = (state.lvOffset || 0) - 1; render(); };
-  if(document.getElementById('lvVor')) document.getElementById('lvVor').onclick = function(){ if((state.lvOffset || 0) < 0){ state.lvOffset++; render(); } };
+  if(document.getElementById('lvZurueck')) document.getElementById('lvZurueck').onclick = function(){ state.lvOffset = lvEffOffset() - 1; render(); };
+  if(document.getElementById('lvVor')) document.getElementById('lvVor').onclick = function(){ var o = lvEffOffset(); if(o < 0){ state.lvOffset = o + 1; render(); } };
   document.querySelectorAll('.lvTb').forEach(function(z){ z.onclick = function(){ modalTagesberichtAnsicht(z.getAttribute('data-tb')); }; });
   document.querySelectorAll('.lvLoesch').forEach(function(b){ b.onclick = function(ev){
     ev.stopPropagation();
