@@ -66,8 +66,8 @@ if(!window.BSV_SERVER_MODUS){
 </script>
 <script>
 // Versionsnummer dieser Datei (bei jeder neuen Version aendern)
-var APP_VERSION = '2026-12-31 20:30';
-var APP_VERSION_TEXT = '31.12. 20:30';
+var APP_VERSION = '2026-12-31 23:45';
+var APP_VERSION_TEXT = '31.12. 23:45';
 // Offline-Speicher einschalten (sw.js): App startet auch ohne Netz, mit Netz kommt immer die neueste Version
 try {
   if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
@@ -16113,20 +16113,33 @@ function st6MaHtml(){
   var l = Object.keys(m).map(function(k){ var x = m[k]; x.key = k; return x; }).filter(function(x){ return x.fl || x.ber || x.fahrt; }).sort(function(a, c){ return c.fl - a.fl || c.ber - a.ber; });
   window.__st6Ma = l;
   var h = '<div class="st6Sec">&#128119; LEISTUNG PRO MITARBEITER</div><div class="st6Card">';
-  h += '<div class="st6Row st6M"><span style="flex:2">Mitarbeiter</span><span style="flex:1; text-align:right;">Min./Löscher</span><span style="flex:1.2; text-align:right;">€ pro Std.</span><span style="flex:.8; text-align:right;">Nachtr.</span></div>';
+  if(!l.length) h += '<div class="st6M">Keine Scans, Berichte oder Fahrten in diesem Zeitraum.</div>';
+  var zr0 = lvZeitraum(), wann = zr0.art === 'jahr' ? 'im Jahr ' + zr0.titel.replace(/\D/g, '') : (zr0.art === 'woche' ? 'in dieser Woche' : 'im ' + zr0.titel.replace(/\s*\d{4}$/, ''));
+  var zahl = function(v){ return String(Math.round(v * 10) / 10).replace('.', ','); };
+  var dauer = function(min){ var hh = Math.floor(min / 60), mm = Math.round(min % 60); return (hh ? hh + ' Std. ' : '') + mm + ' Min.'; };
   l.forEach(function(x, i){
     var hat = x.fl > 0 && x.min >= 10;
-    var proL = hat ? x.min / x.fl : null, eh = hat ? x.netto / (x.min / 60) : null;
+    var vor = String(x.name).split(' ').length > 1 ? (/^janiba wolfgang$/i.test(x.name) || /^wolfgang janiba$/i.test(x.name) ? 'Wolfgang' : x.name) : x.name;
+    h += '<div' + (hat ? ' class="st6Click st6MaZ"' : '') + ' data-i="' + i + '" style="padding:12px 2px;' + (i ? ' border-top:1.5px solid #eee3d8;' : '') + '">';
+    if(!hat){ h += '<b style="font-size:17px;">&#9898; ' + escapeHtml(x.name) + '</b><div style="font-size:15px; margin-top:4px; line-height:1.45;">Hat ' + wann + ' keine Löscher mit dem QR-Code gescannt' + (x.ber ? ' (aber ' + x.ber + ' Bericht' + (x.ber > 1 ? 'e' : '') + ' gemacht)' : '') + '. Ohne Scan kann die App die Zeit nicht messen.</div></div>'; return; }
+    var eh = x.netto / (x.min / 60), proL = x.min / x.fl, gut = eh >= ziel;
     var v = mV[x.key], ehV = v && v.fl > 0 && v.min >= 10 ? v.netto / (v.min / 60) : null;
-    var trend = (eh !== null && ehV !== null) ? (eh >= ehV * 1.03 ? ' <span style="color:#1e7a3c;">&#9650;</span>' : (eh <= ehV * 0.97 ? ' <span style="color:#b3261e;">&#9660;</span>' : '')) : '';
-    var c = eh === null ? '' : (eh >= ziel ? 'st6G' : (eh >= ziel * 0.8 ? 'st6Y' : 'st6R'));
-    var anteil = (x.min + x.fahrt) > 0 && x.fahrt > 0 ? ' &middot; Prüfen ' + Math.round(x.min * 100 / (x.min + x.fahrt)) + ' % / Fahren ' + Math.round(x.fahrt * 100 / (x.min + x.fahrt)) + ' %' : '';
-    h += '<div class="st6Row' + (hat ? ' st6Click st6MaZ' : '') + '" data-i="' + i + '"' + (hat ? '' : ' style="opacity:.6;"') + '><span style="flex:2">' + escapeHtml(x.name) + (hat ? ' <span style="color:#999;">&rsaquo;</span>' : '') + '<br><span class="st6M">' + (hat ? x.fl + ' Löscher &middot; ' + st6Std(x.min) + anteil : (x.ber ? x.ber + ' Bericht(e), aber keine QR-Scans' : 'keine Scans im Zeitraum')) + '</span></span>';
-    h += '<b style="flex:1; text-align:right;">' + (proL === null ? '–' : String(Math.round(proL * 10) / 10).replace('.', ',')) + '</b>';
-    h += '<span style="flex:1.2; text-align:right;">' + (eh === null ? '–' : '<span class="st6Pill ' + c + '">' + Math.round(eh) + ' €</span>' + trend) + '</span>';
-    h += '<span style="flex:.8; text-align:right;"><span class="st6Pill ' + (x.nach === 0 ? 'st6G' : (x.nach < 3 ? 'st6Y' : 'st6R')) + '">' + x.nach + '</span></span></div>';
+    var zeile = function(t){ return '<div style="margin-top:5px;">' + t + '</div>'; };
+    h += '<b style="font-size:18px;">' + (gut ? '&#128994;' : '&#128308;') + ' ' + escapeHtml(x.name) + '</b><div style="font-size:15px; line-height:1.45;">';
+    h += zeile('Hat ' + wann + ' <b>' + x.fl + ' Feuerlöscher</b> geprüft.');
+    h += zeile('Gebraucht: <b>' + dauer(x.min) + '</b> &ndash; also <b>' + zahl(proL) + ' Minuten pro Löscher</b>.');
+    h += zeile('Verdient: <b>' + eurText(x.netto) + '</b> &ndash; das sind <b style="color:' + (gut ? '#1e7a3c' : '#c62828') + ';">' + Math.round(eh) + ' € pro Stunde</b>.');
+    h += zeile(gut ? '&#10004; Ziel ' + Math.round(ziel) + ' € pro Stunde <b>erreicht</b>.' : '&#10008; Ziel wären ' + Math.round(ziel) + ' € pro Stunde &ndash; <b>' + Math.round(ziel - eh) + ' € zu wenig</b>. Dafür müsste ein Löscher in ca. ' + zahl((x.netto / x.fl) / ziel * 60) + ' Minuten fertig sein.');
+    if(ehV !== null) h += zeile('Im ' + (zr0.art === 'jahr' ? 'Vorjahr' : (zr0.art === 'woche' ? 'der Vorwoche' : 'Vormonat')) + ' waren es ' + Math.round(ehV) + ' € pro Stunde ' + (eh >= ehV ? '&rarr; jetzt <b>besser</b> &#9650;' : '&rarr; jetzt <b>schlechter</b> &#9660;') + '.');
+    if(x.fahrt > 0){ var fz = Math.round(x.fahrt * 100 / (x.min + x.fahrt)); h += zeile('Im Auto: ' + dauer(x.fahrt) + ' &ndash; das ist <b>' + fz + ' %</b> der Zeit' + (fz >= 50 ? ', mehr als beim Prüfen.' : '.')); }
+    if(x.nach) h += zeile('&#9888; ' + x.nach + (x.nach === 1 ? ' Löscher wurde' : ' Löscher wurden') + ' vergessen und später nachgetragen.');
+    // langsamste Kunden
+    var proK = {}; x.besuche.forEach(function(b0){ var e0 = proK[b0.kundeId] || (proK[b0.kundeId] = { fl: 0, min: 0 }); e0.fl += b0.ger; e0.min += b0.min; });
+    var langsam = Object.keys(proK).map(function(id){ return { k: kundeById(id), m: proK[id].min / proK[id].fl, fl: proK[id].fl }; }).filter(function(q){ return q.k && q.fl >= 3; }).sort(function(a1, b1){ return b1.m - a1.m; }).slice(0, 2);
+    if(langsam.length > 1 || (langsam.length === 1 && Object.keys(proK).length > 1)) h += zeile('Am längsten gedauert: ' + langsam.map(function(q){ return '<b>' + escapeHtml(kundeAnzeigeName(q.k)) + '</b> (' + zahl(q.m) + ' Min. pro Löscher)'; }).join(', ') + '.');
+    h += '<div class="st6M" style="margin-top:6px;">Antippen &rarr; alle Kunden einzeln &rsaquo;</div></div></div>';
   });
-  h += '<div class="st6Info">&#8505;&#65039; Wie in der Preisanalyse: Zeit = erster bis letzter QR-Scan je Kunde und Tag &middot; € pro Std. = Prüfpreis des Kunden &times; Löscher &divide; Prüfzeit, Ziel ' + Math.round(ziel) + ' € (grün ab Ziel, gelb ab 80 %) &middot; &#9650;&#9660; = besser/schlechter als im ' + (lvZeitraum().art === 'jahr' ? 'Vorjahr' : (lvZeitraum().art === 'woche' ? 'Vorwoche' : 'Vormonat')) + ' &middot; Nachtr. = vergessene, später nachgetragene Geräte. Antippen &rarr; Kunden einzeln.</div></div>';
+  h += '<div class="st6Info" style="background:#fdf6e3; color:#5a4a20; border:1px solid #f0dfae;">&#128161; Die Zeit misst die App vom ersten bis zum letzten QR-Scan beim Kunden. Verdient = Prüfpreis des Kunden &times; Anzahl Löscher (ohne Material).</div></div>';
   return h;
 }
 function st6MaDetail(i){
